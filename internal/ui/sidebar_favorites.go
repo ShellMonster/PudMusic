@@ -34,20 +34,42 @@ import (
 
 const favGroups = 2
 
-// 原型 `.fav-item` / `.fav-cover` / `.fav-text` 的尺寸。
+// 原型 `.pl-item` / `.pl-cover` / `.pl-meta` 的尺寸。
 const (
-	favCoverSize = 32
-	favCoverGap  = space.Px10
+	favCoverSize = 28
+	favCoverGap  = space.Px8
 )
 
-// favGroupLabels 是两组的小标题（原型 `.side-label`）：我创建的 = 「收藏夹」，
+// favGroupLabels 是两组的小标题（原型 `.side-group-btn`）：我创建的 = 「自建收藏夹」，
 // 我收藏的 = 「收藏的合集」。
-var favGroupLabels = [favGroups]string{"收藏夹", "收藏的合集"}
+var favGroupLabels = [favGroups]string{"自建收藏夹", "收藏的合集"}
 
-// viewFavorites 是侧栏里的收藏夹那一片。
+// favGroupFolded 报 g 这一组此刻是不是折叠着。
+func favGroupFolded(st app.Settings, g app.FavoriteGroup) bool {
+	if g == app.FavoritesCollected {
+		return st.SideMenuCollectionFolded.Collected
+	}
+	return st.SideMenuCollectionFolded.Created
+}
+
+// toggleFavGroupFolded 切换并持久化 g 这一组的折叠状态。
+func (s *Shell) toggleFavGroupFolded(g app.FavoriteGroup) {
+	if _, err := s.app.UpdateSettings(func(cur *app.Settings) {
+		if g == app.FavoritesCollected {
+			cur.SideMenuCollectionFolded.Collected = !cur.SideMenuCollectionFolded.Collected
+		} else {
+			cur.SideMenuCollectionFolded.Created = !cur.SideMenuCollectionFolded.Created
+		}
+	}); err != nil {
+		s.addToast("分组折叠状态存不住："+err.Error(), notice.Danger)
+	}
+	s.wake.invalidate()
+}
+
+// viewFavorites 是侧栏里的「我的歌单」收藏夹区。
 //
-// 折叠态：不画小标题和说明，只画一列封面（行高 44）。登录前只有小标题和一句
-// 「登录后能看到收藏夹。去登录」（原型 `loggedOut` 那一支）。
+// 折叠态：不画组标题和说明，只画一列居中 28×28 封面。
+// 展开态：可折叠的「▾ 自建收藏夹」（带 + 新建按钮）与「▾ 收藏的合集」。
 func (s *Shell) viewFavorites(c *ui.Context, st app.Settings, collapsed bool) {
 	hidden := hiddenMenuKeys(st.HiddenMenuKeys)
 	items := make([][]app.Favorite, favGroups)
@@ -59,14 +81,15 @@ func (s *Shell) viewFavorites(c *ui.Context, st app.Settings, collapsed bool) {
 	ui.Column(c).Key("fav-area").FillWidth().Children(func() {
 		for g := range favGroups {
 			grp := app.FavoriteGroup(g)
-			// 「收藏的合集」没有内容就不出现（原型 `subs.length ?`）；「收藏夹」总在。
+			// 「收藏的合集」没有内容就不出现；「自建收藏夹」总在。
 			if g == int(app.FavoritesCollected) && len(items[g]) == 0 {
 				continue
 			}
+			folded := favGroupFolded(st, grp)
 			if !collapsed {
-				s.viewFavoriteLabel(c, grp, loggedIn || len(items[g]) > 0)
+				s.viewFavoriteLabel(c, grp, folded, loggedIn || len(items[g]) > 0)
 			}
-			if len(items[g]) > 0 {
+			if len(items[g]) > 0 && (collapsed || !folded) {
 				s.viewFavoriteList(c, grp, items[g], collapsed)
 			}
 		}
@@ -74,29 +97,48 @@ func (s *Shell) viewFavorites(c *ui.Context, st app.Settings, collapsed bool) {
 			return
 		}
 		s.viewFavoritesRefreshing(c)
-		// 空状态只有一句，且只在「收藏夹」（第一组）为空时说：它说的是这一片的状态。
-		if len(items[app.FavoritesCreated]) == 0 && len(items[app.FavoritesCollected]) == 0 {
+		// 空状态只有一句，且只在「自建收藏夹」未折叠且两组均为空时显示。
+		if !favGroupFolded(st, app.FavoritesCreated) &&
+			len(items[app.FavoritesCreated]) == 0 && len(items[app.FavoritesCollected]) == 0 {
 			s.viewFavoritesNote(c, s.favEmptyText(loggedIn))
 		}
 	})
 }
 
-// viewFavoriteLabel 是组的小标题（原型 `.side-label`：12 / 500 / text-3、字距 0.04em、
-// 左右 12、上 16 下 8），「收藏夹」右边有一枚 24×24 的 + 键（圆角 4，text-3）。
-func (s *Shell) viewFavoriteLabel(c *ui.Context, g app.FavoriteGroup, canNew bool) {
+// viewFavoriteLabel 是可折叠组标题（原型 `.side-group-title` + `.side-group-btn`）：
+// 「▾ 自建收藏夹」/「▸ 自建收藏夹」+ 右侧 22×22 的「+」新建按钮。
+func (s *Shell) viewFavoriteLabel(c *ui.Context, g app.FavoriteGroup, folded, canNew bool) {
 	p := tok.Of(c.Theme())
+	prefix := "▾ "
+	if folded {
+		prefix = "▸ "
+	}
 	ui.Row(c).Key("fav-label:"+strconv.Itoa(int(g))).FillWidth().AlignItems(ui.Center).
-		Padding(space.Px16, space.Px12, space.Px8, space.Px12).Children(func() {
-		ui.Text(c, favGroupLabels[g]).FontSize(scale.Font(c, scale.Size12)).FontWeight(500).
-			LetterSpacing(0.48).TextColor(p.Text3).SingleLine().Grow(1)
+		Padding(space.Px12, space.Px8, space.Px4, space.Px8).Children(func() {
+		toggle := ui.ButtonBase(c).Key("fav-toggle:"+strconv.Itoa(int(g))).
+			Label(favGroupLabels[g]).Radius(tok.R4).Padding(space.Px2, space.Px4).
+			AlignItems(ui.Center).Grow(1)
+		fg := p.Text3
+		if toggle.Hovered() {
+			fg = p.Text
+		}
+		toggle.Children(func() {
+			ui.Text(c, prefix+favGroupLabels[g]).FontSize(scale.Font(c, scale.Size11)).FontWeight(600).
+				TextColor(fg).SingleLine()
+		})
+		if toggle.Clicked() {
+			s.toggleFavGroupFolded(g)
+		}
 		if g != app.FavoritesCreated || !canNew {
 			return
 		}
-		// 原型 `.side-label button`（index.html:180）没有悬停样式：一直是 text-3、无底。
-		b := ui.ButtonBase(c).Key("fav-new").Label("新建收藏夹").Size(24, 24).Radius(tok.R4).
+		b := ui.ButtonBase(c).Key("fav-new").Label("新建收藏夹").Size(22, 22).Radius(tok.R4).
 			AlignItems(ui.Center).Justify(ui.Center)
+		if b.Hovered() {
+			b = b.Background(p.Hover)
+		}
 		b.Children(func() {
-			ui.Icon(c, icon(pudPlus)).FontSize(14).TextColor(p.Text3)
+			ui.Icon(c, icon(pudPlus)).FontSize(13).TextColor(p.Text3)
 		})
 		s.withMenuTip(c, b, "新建收藏夹")
 		if b.Clicked() {
@@ -110,23 +152,21 @@ func (s *Shell) viewFavoriteLabel(c *ui.Context, g app.FavoriteGroup, canNew boo
 func (s *Shell) viewFavoritesNote(c *ui.Context, text string) {
 	p := tok.Of(c.Theme())
 	_, label, run := s.favEmptyAction(s.app.LoggedIn())
-	ui.Column(c).Key("fav-empty").FillWidth().Padding(space.None, space.Px12).Children(func() {
-		ui.Row(c).Wrap().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, text+"。").FontSize(scale.Font(c, scale.Size13)).TextColor(p.Text2)
-			if label == "" {
-				return
-			}
-			b := ui.ButtonBase(c).Key("fav-empty-act").Label(label).AlignItems(ui.Center)
-			b.Children(func() {
-				t := ui.Text(c, label).FontSize(scale.Font(c, scale.Size13)).TextColor(p.AccentText).SingleLine()
-				if b.Hovered() {
-					t.Underline()
-				}
-			})
-			if b.Clicked() {
-				run()
+	ui.Column(c).Key("fav-empty").FillWidth().Padding(space.None, space.Px12).Gap(space.Px4).AlignItems(ui.Start).Children(func() {
+		ui.Text(c, text+"。").FontSize(scale.Font(c, scale.Size13)).TextColor(p.Text2)
+		if label == "" {
+			return
+		}
+		b := ui.ButtonBase(c).Key("fav-empty-act").Label(label).AlignItems(ui.Center)
+		b.Children(func() {
+			t := ui.Text(c, label).FontSize(scale.Font(c, scale.Size13)).TextColor(p.AccentText).SingleLine()
+			if b.Hovered() {
+				t.Underline()
 			}
 		})
+		if b.Clicked() {
+			run()
+		}
 	})
 }
 
@@ -341,17 +381,17 @@ func (s *Shell) viewFavoriteRow(c *ui.Context, g app.FavoriteGroup, f app.Favori
 	if label == "" {
 		label = "（没名字）"
 	}
-	row := ui.Row(c).Key(favRowKey(g, f.ID)).Grow(1).Radius(tok.R8).AlignItems(ui.Center)
+	row := ui.Row(c).Key(favRowKey(g, f.ID)).Grow(1).Radius(tok.R6).AlignItems(ui.Center)
 	if collapsed {
 		row = row.Height(sideIconCell).Justify(ui.Center).Label(label)
 	} else {
-		row = row.Gap(favCoverGap).Padding(space.Px6, space.Px12)
+		row = row.Gap(favCoverGap).Padding(space.Px6, space.Px8)
 	}
 	// 🔴 这一行也得能进键盘焦点（票 #453）。
 	row = sideFocusable(row)
 	switch {
 	case cur:
-		row = row.Background(p.Surface2)
+		row = row.Background(p.ActiveBg).Border(1, p.LineSoft)
 	case row.Hovered():
 		row = row.Background(p.Hover)
 	}

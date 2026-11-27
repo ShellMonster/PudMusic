@@ -1,12 +1,11 @@
-// 顶栏（原型 `.top`，DESIGN.md §0′.T1）。
+// 顶栏（PC 声学工作台原型 `.topbar`）：极简统一顶栏。
 //
-// 高 60，左右内边距 24，缝 12。从左到右：后退 / 前进（两枚 36 图标键，缝 4）、搜索胶囊
-// （440×38，右边一枚「/」键帽，见 `navbar_search.go`）、弹性空白，然后是动态铃铛（登录后才有，
-// 有新动态时右上角一个主色点）、命令面板、深浅切换（深色时画太阳、浅色时画月亮）、迷你模式、
-// 头像（未登录时是一枚主色小号「登录」键）。
+// 高 `tok.TopH`（52），左右内边距 20，缝 12；仅在主内容区滚过 4px 时在底边露出 1px `p.Line`。
+// 从左到右：后退 / 前进、统一搜索框（含 `⌘K` 命令面板入口与即时搜索浮层）、弹性空白、
+// 浅/深色快速切换、迷你播放器开关、用户头像胶囊（未登录时为主色「扫码登录」按钮）。
 //
-// 原型没有的入口已删：打开文件、听歌统计（进了侧栏）、皮肤（并进设置的「外观」）。
-// 整条顶栏可拖窗口（控件叠在它上面），联想面板或头像下拉开着时不拖，免得吃掉点击。
+// 动态未读轮询仍在 `underlay.go` 的 `syncFeedDot` 中每帧驱动，用于点亮侧栏「关注动态」的主色点；
+// 顶栏不再重复摆单独的铃铛图标。
 package ui
 
 import (
@@ -31,13 +30,12 @@ func (s *Shell) viewNav(c *ui.Context) {
 	bar := c.TitleBar()
 
 	nav := ui.Row(c).Key("nav").Height(max(bar.Height, tok.TopH)).
-		Padding(space.None, bar.Right+space.Px24, space.None, space.Px24).
+		Padding(space.None, bar.Right+space.Px20, space.None, space.Px20).
 		Gap(space.Px12).AlignItems(ui.Center)
 	if !s.searchSuggest && !s.avatarMenuOpen {
 		nav = nav.DragWindow()
 	}
-	// 原型 index.html:219-220 / app.js:1686：平时下边框透明，内容区滚过 4 像素才露出 1 像素
-	// `line`。叠画在顶栏底边（不占高），回到顶上就消失。
+	// 平时下边框透明，内容区滚过 4px 才露出 1px `p.Line`。
 	if s.pageScrolled() {
 		line := tok.Of(c.Theme()).Line
 		nav = nav.DrawOver(func(pp *ui.Painter, r ui.Rect) {
@@ -45,17 +43,12 @@ func (s *Shell) viewNav(c *ui.Context) {
 		})
 	}
 	nav.Children(func() {
-		ui.Row(c).Key("nav-arrows").Gap(space.Px4).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Key("nav-arrows").Gap(space.Px2).AlignItems(ui.Center).Children(func() {
 			s.viewNavBack(c, back)
 			s.viewNavForward(c, back)
 		})
 		s.viewSearchBox(c)
 		ui.Column(c).Grow(1).DragWindow()
-		s.viewDynamicDot(c)
-		c.Key("nav-palette")
-		if s.withTip(c, pud.IconBtn(c, "nav-palette-btn", "cmd", "命令面板（⌘K）", pud.IconOpts{}), "命令面板").Clicked() {
-			s.toggleCommandPalette()
-		}
 		themeIcon, themeTip := "moon", "切换到深色"
 		if c.Theme().Dark {
 			themeIcon, themeTip = "sun", "切换到浅色"
@@ -70,8 +63,7 @@ func (s *Shell) viewNav(c *ui.Context) {
 	})
 }
 
-// toggleDarkLight 是顶栏上的深浅切换：把设置里的主题模式落成和现在相反的那一档
-// （跟随系统的人点一下也就固定成相反的那一档，和原型 `toggleTheme` 一样）。
+// toggleDarkLight 是顶栏上的深浅切换：把设置里的主题模式落成和现在相反的那一档。
 func (s *Shell) toggleDarkLight(nowDark bool) {
 	mode := app.ThemeModeDark
 	if nowDark {
@@ -83,7 +75,7 @@ func (s *Shell) toggleDarkLight(nowDark bool) {
 	s.wake.invalidate()
 }
 
-// viewNavBack 是后退键（原型 `.icon-btn` + `left`，没有历史时 35% 不透明）。
+// viewNavBack 是后退键。
 func (s *Shell) viewNavBack(c *ui.Context, back func()) {
 	b := pud.IconBtn(c, "nav-back", "left", navBackLabel, pud.IconOpts{Disabled: !s.router.CanGoBack()})
 	if s.withTip(c, b, navBackLabel).Clicked() {

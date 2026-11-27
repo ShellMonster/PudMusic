@@ -111,9 +111,8 @@ const (
 	// `Find` 找的是「显示着这个字或者标着这个名字」的元素。
 	searchLabel = "搜索"
 
-	// searchPlaceholder 是没有热词时框里的占位字（原型 app.js:465 `placeholder="搜索歌曲、视频、UP 主"`）。
-	// 无障碍名字仍是 `searchLabel`。
-	searchPlaceholder = "搜索歌曲、视频、UP 主"
+	// searchPlaceholder 是没有热词时框里的占位字。
+	searchPlaceholder = "搜索歌曲、本地库、UP 主，或按 ⌘K…"
 
 	// searchActionLabel 是那枚放大镜的无障碍名字。
 	//
@@ -123,19 +122,14 @@ const (
 	// （而放大镜是「拿框里的词去搜」）。
 	searchActionLabel = "开始搜索"
 
-	// searchHeight 是搜索框多高。2026-11 重设计从 28 提到 36：顶栏 64 高，
-	// 上下各留 14（旧口径 28 是设计规范 v0.1 §7.4 那一档）。
-	searchHeight = 38
+	// searchHeight 是搜索框多高（原型 `.search-box { height: 34px; border-radius: 9px }`）。
+	searchHeight = 34
 
-	// searchRadius 是搜索框的圆角：胶囊（高度的一半）。刻意不跟主题圆角走——胶囊是这个框的形状，
-	// 用户把全局圆角拖到 0 它也还是胶囊。
-	searchRadius = searchHeight / 2
+	// searchRadius 是搜索框的圆角（原型 9px）。
+	searchRadius = 9
 
-	// searchPadX / searchGap 是搜索框里那三样之间的留白：左右内边距、放大镜与
-	// 输入框之间的缝。上游 Input 的 md 档是 `px-3 gap-3`（12 / 12）——
-	// 12 + 18 的放大镜 + 12，输入框的字从框左边 42 起（上游的放大镜是 16，
-	// 我们这几枚图标统一 18，见 icons.go 的 iconMd）。
-	searchPadX = space.Px12
+	// searchPadX / searchGap 是搜索框里的留白。
+	searchPadX = space.Px10
 	searchGap  = space.Px8
 
 	// 搜索框的底色：次要字色压 20%，hover / focus 抬到 30%（顶栏的 440×38
@@ -150,25 +144,18 @@ const (
 	iconCloseHit   = 26
 )
 
-// searchFieldBg 是搜索框这一刻的底色：平时 `surface-2`，聚焦时 `surface`（原型 index.html:231-232）。
-//
-// 判据是**底色**，不是描边：上游那一条 `classNames.inputWrapper` 里只有
-// `hover:bg-…/30` 和 `group-data-[focus=true]:bg-…/30`，没有 border 那一项。
-// 浮层的开关仍然只认「按了 / 敲了字」，这里只画样子（见 viewSearchBox）。
-func searchFieldBg(t *ui.Theme, hot bool) ui.Color {
-	p := tok.Of(t)
-	if hot {
-		return p.Surface
-	}
-	return p.Surface2
+// searchFieldBg 是搜索框的底色（原型 `.search-box { background: var(--surface) }`）。
+func searchFieldBg(t *ui.Theme, _ bool) ui.Color {
+	return tok.Of(t).Surface
 }
 
-// searchFieldBorder 是搜索框的描边（原型 `.search-box`：平时透明，聚焦时 `line-strong`）。
+// searchFieldBorder 是搜索框的描边（原型 `.search-box`：平时 `line`，聚焦时 `accent`）。
 func searchFieldBorder(t *ui.Theme, focused bool) ui.Color {
+	p := tok.Of(t)
 	if focused {
-		return tok.Of(t).LineStrong
+		return p.Accent
 	}
-	return ui.Color{}
+	return p.Line
 }
 
 // 搜索页那条路由是 `searchPath`（在 searchpage.go 里），这里直接用它，不另立一份
@@ -410,9 +397,20 @@ func (s *Shell) viewSearchBox(c *ui.Context) {
 		if s.searchKeyword != "" {
 			s.viewSearchClear(c)
 		}
-		// 原型 `.search-box .kbd`：右边一枚「/」键帽；焦点不在文本输入框时按裸 `/`
-		// 会聚焦搜索框。输入框和模态浮层优先处理输入，所以框内的 `/` 仍是文本。
-		pud.Kbd(c, "/").Shrink(0)
+		// 原型 `.search-box .kbd-hint`：右边一枚可点的「⌘K」键帽按钮，打开命令面板。
+		palBtn := ui.ButtonBase(c).Key("nav-palette-btn").Label("命令面板（⌘K）").Shrink(0).
+			Padding(space.Px1, space.Px6).Radius(tok.R4).
+			Background(tok.Of(t).Surface2).Border(1, tok.Of(t).Line).
+			AlignItems(ui.Center).Justify(ui.Center)
+		if palBtn.Hovered() {
+			palBtn = palBtn.BorderColor(tok.Of(t).LineStrong)
+		}
+		palBtn.Children(func() {
+			ui.Text(c, "⌘K").FontSize(10.5).TextColor(tok.Of(t).Text3).SingleLine()
+		})
+		if s.withTip(c, palBtn, "打开命令面板 (⌘K)").Clicked() {
+			s.toggleCommandPalette()
+		}
 		s.viewSuggest(c, row)
 	})
 
@@ -463,6 +461,8 @@ func (s *Shell) viewSuggest(c *ui.Context, anchor ui.Element) {
 	// 摆一句自己的话（`suggestFailedNote`），而不是空着——空着的话「B 站没给
 	// 联想」和「这一趟没拉到」在画面上长得一模一样。
 	failed := state.Failed && len(terms) == 0
+	// 框里敲了字时先做本地曲库即时命中（0 延迟点播，最多 4 条）。
+	localHits := s.localSearchHits(s.searchKeyword, 4)
 	// 框里还没敲字：多一档「热门搜索」（热榜前几首），免得面板空着。敲了字就是联想的天下。
 	var hot []string
 	if strings.TrimSpace(s.searchKeyword) == "" {
@@ -470,7 +470,7 @@ func (s *Shell) viewSuggest(c *ui.Context, anchor ui.Element) {
 		rec.RefreshHotSongs(s.wake.invalidate)
 		hot = rec.HotSongTitles()
 	}
-	if !showHistory && len(terms) == 0 && !failed && len(hot) == 0 {
+	if len(localHits) == 0 && !showHistory && len(terms) == 0 && !failed && len(hot) == 0 {
 		// 面板**还不存在**（两档都空着）：等有内容了、它第一次出现在画面上，
 		// 那一下才是「进场」。
 		//
@@ -568,6 +568,9 @@ func (s *Shell) viewSuggest(c *ui.Context, anchor ui.Element) {
 				// idx 是这一条在 `nav.items` 里的下标——历史在前、联想在后、「热门
 				// 搜索」最后，`navPicked` 拿它比 `nav.sel`。
 				idx := 0
+				if len(localHits) > 0 {
+					s.viewSuggestLocalHits(c, localHits)
+				}
 				s.viewSuggestSubmitRow(c)
 				if showHistory {
 					s.viewSuggestHeader(c)

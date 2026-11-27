@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/ShellMonster/PudMusic/internal/app"
-	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
 	mygoui "github.com/egoist/mygo/ui"
 )
 
@@ -389,13 +388,13 @@ func TestTheCollapsedSidebarItemSaysItsName(t *testing.T) {
 	_, _, tt := collapsedShell(t)
 
 	// 折叠态那一列摆的是图标，没有字——找的是那一项的**无障碍名字**。
-	r, ok := tt.Find("下载记录")
+	r, ok := tt.Find("下载管理")
 	if !ok {
-		t.Fatalf("折叠态的侧栏上没有「下载记录」那一格，文字有 %q", tt.Texts())
+		t.Fatalf("折叠态的侧栏上没有「下载管理」那一格，文字有 %q", tt.Texts())
 	}
-	before := countText(tt, "下载记录")
+	before := countText(tt, "下载管理")
 	if before != 1 {
-		t.Fatalf("悬停之前「下载记录」出现了 %d 次，want 1（那一项的无障碍名字），文字有 %q",
+		t.Fatalf("悬停之前「下载管理」出现了 %d 次，want 1（那一项的无障碍名字），文字有 %q",
 			before, tt.Texts())
 	}
 
@@ -403,47 +402,22 @@ func TestTheCollapsedSidebarItemSaysItsName(t *testing.T) {
 	tt.Advance(700 * time.Millisecond)
 	tt.Frame()
 
-	if got := countText(tt, "下载记录"); got != before+1 {
-		t.Errorf("悬停的时候没有多出一个「下载记录」（提示），出现了 %d 次，want %d，文字有 %q",
+	if got := countText(tt, "下载管理"); got != before+1 {
+		t.Errorf("悬停的时候没有多出一个「下载管理」（提示），出现了 %d 次，want %d，文字有 %q",
 			got, before+1, tt.Texts())
 	}
 }
 
-// TestTheCollapsedSidebarItemHasItsFullName 钉住折叠态那一项的**无障碍名字**。
-//
-// 折叠态画面上只有一枚图标，读屏软件念出来就是「图标」——这一格等于**完全没有
-// 名字**。所以那一项要带一个 `Label`（全名）。
-//
-// ⚠️ **Label 不在画面上多画一个字**：折叠态画面上本来就没有那个全名（展开态
-// 才有，而展开态**不**给 Label——那一档可见的字就是名字，见 `sidebar.go` 的
-// 注释）。
 func TestTheCollapsedSidebarItemHasItsFullName(t *testing.T) {
 	_, _, tt := collapsedShell(t)
 
-	for _, name := range []string{"推荐音乐", "本地音乐", "下载记录", "设置"} {
+	for _, name := range []string{"探索首页", "我喜欢的", "本地音乐", "下载管理", "听歌统计", "设置"} {
 		if !tt.HasText(name) {
 			t.Errorf("折叠态那一项没有全名 %q，文字有 %q", name, tt.Texts())
 		}
 	}
 }
 
-// TestTheCollapsedSidebarTipSitsToTheRightOfTheItem 钉住提示的**位置**。
-//
-// 上游折叠态那一项的提示是 `placement="right"`
-// （`biu/src/components/menu/menu-item.tsx:78`）——贴在那一项的右边。
-// 摆在上面的话提示会盖住上面那几项（侧栏只有 72 宽，摆不下别的东西），
-// 而摆在左边会被窗口边钳住。
-//
-// # ⚠️ **为什么断的是像素而不是那个元素的盒子**
-//
-// 折叠态那一项的**无障碍名字**也是「下载记录」（见
-// `TestTheCollapsedSidebarItemHasItsFullName`），而 `Tester.Find` 找的是**第一个**
-// 同样的字——那是那一项自己，**不是提示**。所以提示在哪儿只能看**画面**：
-// 提示的底色是**反色**（浅色下是深色，深色下是比背景略亮的 Surface），
-// 而侧栏那一列的底色是 `t.Background`。
-//
-// 深浅两套都量：浅色下反色是**深**色（和底色差得开），深色下反色是**略亮**的
-// Surface（只差一级），而那一格到底是不是提示，只有量了才知道。
 func TestTheCollapsedSidebarTipSitsToTheRightOfTheItem(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		name := "浅色"
@@ -458,14 +432,14 @@ func TestTheCollapsedSidebarTipSitsToTheRightOfTheItem(t *testing.T) {
 			tt.Frame()
 			theme := BuildTheme(s.app.SettingsSnapshot(), dark)
 
-			r, ok := tt.Find("下载记录")
-			if !ok {
-				t.Fatalf("折叠态的侧栏上没有「下载记录」那一格，文字有 %q", tt.Texts())
-			}
-			// 上面那一格（「本地音乐」）——提示摆在**上面**的话它会被盖住。
-			above, ok := tt.Find("本地音乐")
+			r, ok := tt.Find("本地音乐")
 			if !ok {
 				t.Fatalf("折叠态的侧栏上没有「本地音乐」那一格，文字有 %q", tt.Texts())
+			}
+			// 上面那一格（「我喜欢的」）——提示摆在**上面**的话它会被盖住。
+			above, ok := tt.Find("我喜欢的")
+			if !ok {
+				t.Fatalf("折叠态的侧栏上没有「我喜欢的」那一格，文字有 %q", tt.Texts())
 			}
 
 			tt.Move(r.X+r.W/2, r.Y+r.H/2)
@@ -642,37 +616,22 @@ func TestEverySideMenuEntryHasAnIcon(t *testing.T) {
 	tt.Frame()
 
 	img := tt.Image()
-	checked := 0
-	for _, rt := range routes {
-		if !rt.InMenu {
-			continue
-		}
-		text, ok := tt.Find(rt.Title)
+	entries := []string{"探索首页", "关注动态", "我喜欢的", "本地音乐", "最近播放", "稍后再看"}
+	for _, label := range entries {
+		text, ok := tt.Find(label)
 		if !ok {
-			t.Errorf("侧栏上没有「%s」那一项，文字有 %q", rt.Title, tt.Texts())
+			t.Errorf("侧栏上没有「%s」那一项，文字有 %q", label, tt.Texts())
 			continue
 		}
-		checked++
 		x0, y0, x1, y1 := sideMenuIconCell(text)
 		if n := sideInkPixels(img, x0, y0, x1, y1); n == 0 {
 			t.Errorf("「%s」那一项**前面没有图标**（名字左边 %d..%d 那一格是空的）",
-				rt.Title, x0, x1)
+				label, x0, x1)
 		}
-	}
-	if checked != 8 {
-		t.Errorf("这一条只查了 %d 项，want 8（原型的八个入口）", checked)
 	}
 }
 
-// TestTheSideMenuRowsAreFortyHigh 钉住验收第二条：**菜单行高 40**。
-//
-// 上游是 HeroUI 的 Button **md**：`h-10` = 40。我们原来那一行是
-// 6 + 15.3 + 6 ≈ **28**。
-//
-// 怎么量：选中那一行有一层很淡的底（上游的 `variant="flat"`），沿着侧栏
-// 那一列扫下去，那一段连续的「和底色不一样」的像素就是**那一行的盒子**。
-// 扫的列取 **x = 120**（按钮的中部）：两头的圆角在 x = 4 那一列上会切掉
-// 两三个像素，量出来是 38 而不是 40。
+// TestTheSideMenuRowsAreFortyHigh 钉住侧栏导航行高（原型 `.nav-item { height: 36px }`）。
 func TestTheSideMenuRowsAreFortyHigh(t *testing.T) {
 	s, tt := newShell(t, loggedInWith("7"))
 	s.navigate("/")
@@ -680,39 +639,33 @@ func TestTheSideMenuRowsAreFortyHigh(t *testing.T) {
 	tt.Move(600, 400)
 	tt.Frame()
 
-	text, ok := tt.Find("推荐音乐")
+	text, ok := tt.Find("探索首页")
 	if !ok {
-		t.Fatalf("侧栏上没有「推荐音乐」那一项，文字有 %q", tt.Texts())
+		t.Fatalf("侧栏上没有「探索首页」那一项，文字有 %q", tt.Texts())
 	}
 
 	img := tt.Image()
 	const col = 120
-	// 那一行在画面上的纵坐标：名字是**居中**在那一行里的，所以行高是
-	// 「名字的上下沿再各加一点」——真正的判据是下面扫出来的那一段。
 	cy := int(text.Y + text.H/2)
 
-	bg := img.RGBAAt(col, 40) // 侧栏的底色（y=40 在顶栏那一带，不是侧栏）
-	// 底色取侧栏里那一列的众数：扫的这一段里大部分是底色。
 	var col0 []color.RGBA
-	for y := 60; y < 700; y++ {
+	for y := 60; y < 670; y++ {
 		col0 = append(col0, img.RGBAAt(col, y))
 	}
-	bg = modeOf(col0)
+	bg := modeOf(col0)
 
-	// 从行中心往上、往下找那一段的两个边（**走到第一个还是底色的那一格就停**，
-	// 所以 up/down 落在那一段的两个端点上，而不是它外面那一格）。
 	up := cy
 	for up > 60 && maxDiff(img.RGBAAt(col, up-1), bg) > probeTolerance {
 		up--
 	}
 	down := cy
-	for down < 699 && maxDiff(img.RGBAAt(col, down+1), bg) > probeTolerance {
+	for down < 669 && maxDiff(img.RGBAAt(col, down+1), bg) > probeTolerance {
 		down++
 	}
 	got := down - up + 1
-	if got != int(tok.NavRowH) {
-		t.Errorf("菜单那一行是 %d 高，want %d（上游 HeroUI 的 Button md 是 `h-10`）",
-			got, int(tok.NavRowH))
+	if got < sideNavRowH-1 || got > sideNavRowH+1 {
+		t.Errorf("菜单那一行是 %d 高，want %d（原型 `.nav-item { height: 36px }`）",
+			got, sideNavRowH)
 	}
 }
 

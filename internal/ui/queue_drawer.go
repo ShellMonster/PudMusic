@@ -423,15 +423,7 @@ func (s *Shell) viewQueueDrawer(c *ui.Context) {
 	// 的话这里会是 2——而画面上看着没差。
 	s.builds.drawer++
 	qSnapshot := s.app.Queue().Snapshot()
-	if s.queueRowsRevision != qSnapshot.Revision() {
-		nextRows := queueRowsForSnapshot(qSnapshot, &s.queueRowIDs)
-		if !queueRowsSameShape(s.queueRows, nextRows) {
-			s.queueGroupOpen = map[string]bool{}
-			s.queueGroupGen++
-		}
-		s.queueRows = nextRows
-		s.queueRowsRevision = qSnapshot.Revision()
-	}
+	s.syncQueueRowsSnapshot(qSnapshot)
 	t := c.Theme()
 	p := tok.Of(t)
 	ui.Overlay(c, func() {

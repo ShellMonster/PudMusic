@@ -36,10 +36,14 @@
 package ui
 
 import (
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/ShellMonster/PudMusic/internal/app"
+	"github.com/ShellMonster/PudMusic/internal/notice"
+	"github.com/ShellMonster/PudMusic/internal/service/localmusic"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/pud"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/scale"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/space"
@@ -265,6 +269,92 @@ func viewSuggestHeading(c *ui.Context, key, title string, trailing func()) {
 				trailing()
 			}
 		})
+}
+
+// suggestLocalHeading / suggestLocalKey 是即时搜索里「本地曲库即时命中」一段的标题与键。
+const (
+	suggestLocalHeading    = "本地曲库即时命中"
+	suggestLocalHeadingKey = "suggest-local-header"
+	suggestLocalKey        = "suggest-local"
+)
+
+// localSearchHits 在已挂载的本地曲库中按歌名或艺人做零延迟子串匹配，最多返回 limit 条。
+func (s *Shell) localSearchHits(raw string, limit int) []localmusic.Track {
+	q := strings.ToLower(strings.TrimSpace(raw))
+	if q == "" || limit <= 0 || !s.app.LocalMusicMounted() {
+		return nil
+	}
+	tracks := s.app.LocalMusicState().Tracks
+	if len(tracks) == 0 {
+		return nil
+	}
+	out := make([]localmusic.Track, 0, min(limit, len(tracks)))
+	for _, tr := range tracks {
+		base := filepath.Base(tr.Path)
+		if strings.Contains(strings.ToLower(tr.Title), q) ||
+			strings.Contains(strings.ToLower(base), q) {
+			out = append(out, tr)
+			if len(out) >= limit {
+				break
+			}
+		}
+	}
+	return out
+}
+
+// viewSuggestLocalHits 画即时搜索浮层顶部的「本地曲库即时命中」列表，点击直接播放。
+func (s *Shell) viewSuggestLocalHits(c *ui.Context, hits []localmusic.Track) {
+	p := tok.Of(c.Theme())
+	ui.Column(c).Key(suggestLocalKey).FillWidth().Children(func() {
+		viewSuggestHeading(c, suggestLocalHeadingKey, suggestLocalHeading, nil)
+		for _, tr := range hits {
+			title := tr.Title
+			if title == "" {
+				title = strings.TrimSuffix(filepath.Base(tr.Path), filepath.Ext(tr.Path))
+			}
+			ext := strings.ToUpper(strings.TrimPrefix(filepath.Ext(tr.Path), "."))
+			row := ui.ButtonBase(c).Key("suggest-local:"+tr.ID).Label(title).FillWidth().
+				Radius(tok.R6).Padding(space.Px6, space.Px8).Gap(space.Px10).AlignItems(ui.Center)
+			if row.Hovered() {
+				row = row.Background(p.Hover)
+			}
+			row.Children(func() {
+				ui.Box(c).Size(28, 28).Radius(tok.R4).Background(p.Surface2).
+					AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
+					ui.Icon(c, icon(pudFolder)).FontSize(14).TextColor(p.AccentText)
+				})
+				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+					ui.Text(c, title).FontSize(scale.Font(c, scale.Size13)).FontWeight(600).
+						TextColor(p.Text).SingleLine().Ellipsis("…")
+					sub := "本地音乐"
+					if tr.Root != "" {
+						sub = filepath.Base(tr.Root)
+					}
+					ui.Text(c, sub).FontSize(scale.Font(c, scale.Size11)).TextColor(p.Text3).
+						SingleLine().Ellipsis("…")
+				})
+				if ext != "" {
+					ui.Box(c).Padding(space.Px1, space.Px6).Radius(tok.R4).
+						Background(p.AccentSoft).Border(1, p.AccentBorder).Shrink(0).Children(func() {
+						typo.Mono(ui.Text(c, ext)).FontSize(10).FontWeight(600).
+							TextColor(p.AccentText).SingleLine()
+					})
+				}
+			})
+			if row.Clicked() {
+				s.searchSuggest = false
+				s.nav.sel, s.nav.armed = -1, false
+				item := app.LocalItem(tr.Path)
+				if tr.Title != "" {
+					item.Title = tr.Title
+				}
+				if err := s.app.Enqueue(item); err != nil {
+					s.addToast("放不了这一首："+err.Error(), notice.Danger)
+				}
+			}
+		}
+		pud.PopSep(c)
+	})
 }
 
 // viewSuggestSubmitRow 是输入了字之后的第一行（原型：放大镜 + 「搜索「xxx」」 + ↵ 键帽）。

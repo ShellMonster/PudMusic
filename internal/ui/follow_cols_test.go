@@ -11,7 +11,7 @@ func TestTheFollowGroupColumnIs200WideAndSplitGapIs40(t *testing.T) {
 	uiFollowSearch(b, "", nil)
 	uiFollowTag(b, 0, []any{})
 
-	s, tt, _ := newSpaceShell(t, b, true, "77", at(1400, 900))
+	s, tt, _ := newSpaceShell(t, b, true, "77", at(1600, 900))
 	s.navigate(followPath)
 	tt.Frame()
 	f := s.followPageOf()

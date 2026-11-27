@@ -535,6 +535,14 @@ func (s *Shell) openFullPlayer() {
 	// ⚠️ **播放条上那个分集抽屉也得收掉**：满屏开着的时候播放条根本不画，于是那个键不在、
 	// 浮层也不建，而 `partOpen` 还留着 true，退回普通窗口时这一列会自己弹出来。
 	s.partOpen = false
+	// 主工作区 Context Rail 不自动弹出成满屏覆盖抽屉；保留 inspectorOpen/inspectorTab
+	// 供退出全屏后恢复，满屏内需要时再由顶栏按钮单独打开队列/评论浮层。
+	s.drawerOpen = false
+	s.commentsOpen = false
+	s.drawerPhase = drawerGone
+	s.commentsPhase = drawerGone
+	s.lastDrawerOpen = false
+	s.lastCommentsOpen = false
 }
 
 // ---- 背景 ----

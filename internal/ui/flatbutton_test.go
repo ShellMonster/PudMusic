@@ -213,7 +213,7 @@ type sideRun struct{ y0, y1 int }
 // 同样只该有侧栏底色，一并断掉。
 const (
 	sideScanY0 = 55
-	sideScanY1 = 700
+	sideScanY1 = 670 // 停在侧栏固定底栏（.side-footer，y≈675）之前，覆盖全部菜单行与收藏夹区
 )
 
 // sideScanX 是扫侧栏的第几像素。

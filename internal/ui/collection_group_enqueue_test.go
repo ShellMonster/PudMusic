@@ -139,8 +139,14 @@ func TestTheCollectionLeadEnqueueCarriesTheGroup(t *testing.T) {
 	if !ok {
 		t.Fatalf("合集页头标题不在：%q", tt.Texts())
 	}
+	lead, ok := tt.Find("收藏夹的头图")
+	if !ok {
+		t.Fatalf("合集页头区域不在：%q", tt.Texts())
+	}
 	// 页头文字列内的空白也属于页头双击区域，走真实的 Lead.OnDoubleClick。
-	x, y := title.X+title.W+200, title.Y+title.H/2
+	// 右侧停靠 Context Rail 会缩窄中心舞台，取标题右缘与页头右界之间的中点。
+	x := (title.X + title.W + lead.X + lead.W) / 2
+	y := title.Y + title.H/2
 	tt.ClickAt(x, y)
 	tt.ClickAt(x, y)
 	for range 8 {
@@ -148,6 +154,9 @@ func TestTheCollectionLeadEnqueueCarriesTheGroup(t *testing.T) {
 	}
 
 	queueItems := s.app.Queue().Items()
+	if len(queueItems) == 0 {
+		t.Fatalf("页头双击 (%.1f, %.1f) 后队列仍为空（title=%v lead=%v）", x, y, title, lead)
+	}
 	last := queueItems[len(queueItems)-1]
 	if last.GroupKey == "" {
 		t.Errorf("页头双击真实回调入队的第一集 GroupKey = %q，队列里它该是合集的一集", last.GroupKey)

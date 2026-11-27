@@ -220,6 +220,7 @@ var avatarMenuItems = []avatarMenuItem{
 	{label: "登录", icon: pudUser, onlyGuest: true, run: func(s *Shell, _ *ui.Context) { s.goLogin(homePath) }},
 	{label: "听歌统计", icon: pudStats, run: func(s *Shell, _ *ui.Context) { s.navigate(statsPath) }},
 	{label: "设置", icon: pudSettings, run: func(s *Shell, _ *ui.Context) { s.navigate(settingsPath) }},
+	{label: "切换主题", icon: pudSun, run: func(s *Shell, c *ui.Context) { s.toggleDarkLight(c.Theme().Dark) }},
 	{label: "刷新数据", icon: pudRefresh, onlyLoggedIn: true, run: func(s *Shell, _ *ui.Context) {
 		s.app.RefreshFavorites()
 	}},
@@ -507,40 +508,45 @@ const (
 // ⚠️ **顶栏另外那几枚图标键的命中区还是 32**（`iconHitMd`）——这一票只动
 // 头像这一格。
 func (s *Shell) viewAvatar(c *ui.Context) {
-	// 原型 `renderTop`：未登录是一枚主色小号「登录」按钮，已登录才是头像。
+	p := tok.Of(c.Theme())
+	// 原型：未登录是一枚主色小号「扫码登录」按钮，已登录是头像 + 昵称胶囊。
 	if !s.app.LoggedIn() && !s.avatarMenuOpen {
-		ui.Column(c).Key("avatar").Children(func() {
-			if pud.Button(c, "nav-login", pud.Primary, pud.Sm, "登录", "user").Label(avatarLabel).Clicked() {
+		ui.Column(c).Key("avatar").Label(avatarLabel).Children(func() {
+			if pud.Button(c, "nav-login", pud.Primary, pud.Sm, "扫码登录", "user").Label("登录").Clicked() {
 				s.goLogin(homePath)
 			}
 		})
 		return
 	}
-	// Key 挂在外面这一格上：里面那一枚是**按钮**，而 Key 挂在「创建时处理过
-	// 输入」的控件上会 panic（`ui/element.go:658`）。
+	const pillAvatarSize = float32(24)
+	nick := s.avatar.nameNow()
+	if nick == "" {
+		nick = "已登录"
+	}
+	// Key 挂在外面这一格上：里面那一枚是按钮，而 Key 挂在「创建时处理过输入」的控件上会 panic。
 	ui.Column(c).Key("avatar").Margin(space.None, space.None, space.None, space.Px4).Children(func() {
-		hit := ui.ButtonBase(c).Size(avatarHit, avatarHit).Padding(space.None).Radius(avatarHit / 2).
-			Label(avatarLabel)
-		// 原型 `.top-me`（index.html:256-258）：悬停 2 像素 `line-strong` 环，展开 / 聚焦时 2 像素
-		// `accent` 环；环是 36 按钮外面的 `box-shadow 0 0 0 2px`（36 → 40），和 32 头像之间空 2。
-		on := hit.Hovered()
-		hit = avatarRing(c, hit, on, s.avatarMenuOpen, float32(avatarSize), avatarRingGap)
+		hit := ui.ButtonBase(c).Height(32).Padding(space.Px2, space.Px10, space.Px2, space.Px3).
+			Gap(space.Px6).Radius(tok.Pill).Background(p.Surface).
+			AlignItems(ui.Center).Label(avatarLabel)
+		border := p.Line
+		switch {
+		case s.avatarMenuOpen:
+			border = p.Accent
+		case hit.Hovered():
+			border = p.LineStrong
+		}
+		hit = hit.Border(1, border)
 		hit.Children(func() {
-			// 那一枚圆：**裁成圆的**（里面的图要按圆裁）。
-			face := ui.Box(c).Size(avatarSize, avatarSize).Radius(avatarSize / 2).Clip()
-			face.Children(func() { s.viewAvatarFace(c) })
+			face := ui.Box(c).Size(pillAvatarSize, pillAvatarSize).Radius(pillAvatarSize / 2).Clip().Shrink(0)
+			face.Children(func() { s.viewAvatarFaceAt(c, pillAvatarSize, true) })
+			ui.Text(c, nick).FontSize(scale.Font(c, scale.Size12)).FontWeight(500).
+				TextColor(p.Text).MaxWidth(96).SingleLine().Ellipsis("…")
 		})
 		if hit.Clicked() {
 			s.avatarMenuOpen = !s.avatarMenuOpen
-			// ⚠️ **打开的时候从「什么也没选中」开始**：「一打开就亮着第一项」的话，回车
-			// 直接触发第一项。
 			s.avatarMenuIndex = -1
-			// ⚠️ **指针停在第几项也要清掉**：留着上一次那一份的话，浮层刚打开时指针明明
-			// 停在一项上，却因为「和上一帧一样」而不亮。
 			s.avatarMenuHover = -1
 		}
-		// ⚠️ **键盘那一半排在浮层前面**：方向键改的是「当前是第几项」，而浮层里那几行
-		// 是照着那个下标画亮底的。
 		s.viewAvatarMenuKeys(c, hit)
 		s.viewAvatarMenu(c, hit)
 		s.viewAvatarLogoutConfirm(c)
