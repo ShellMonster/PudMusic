@@ -639,3 +639,41 @@ func TestPartRowsAreKeyedByTheirCid(t *testing.T) {
 		t.Errorf("rows = %+v", rows)
 	}
 }
+
+// TestFullPlayerDesktopLyricsButtonTogglesWindowAndPersists 锁定全屏播放器底栏「词」键走
+// toggleDesktopLyrics：既持久化 DesktopLyricsOpen，也同步驱动独立桌面悬浮歌词窗生命周期。
+func TestFullPlayerDesktopLyricsButtonTogglesWindowAndPersists(t *testing.T) {
+	s, tt, _ := fullLyricsTester(t)
+	if err := s.app.MountSettings(filepath.Join(t.TempDir(), app.SettingsFileName)); err != nil {
+		t.Fatalf("挂载临时设置文件：%v", err)
+	}
+	t.Cleanup(func() {
+		s.dropDesktopLyrics()
+		_ = s.app.CloseSettings()
+	})
+	openFullDirect(t, s, tt)
+
+	if err := tt.Click("桌面悬浮歌词"); err != nil {
+		t.Fatalf("满屏上点不到「桌面悬浮歌词」：%v", err)
+	}
+	tt.Frame()
+	if !s.app.SettingsSnapshot().DesktopLyricsOpen || !s.desktopLyricsOpenNow() {
+		t.Fatalf("点满屏「词」后桌面悬浮歌词未开启：settings=%v now=%v",
+			s.app.SettingsSnapshot().DesktopLyricsOpen, s.desktopLyricsOpenNow())
+	}
+	if s.desktopLyrics == nil {
+		t.Fatal("点满屏「词」未创建独立桌面歌词外壳")
+	}
+
+	if err := tt.Click("桌面悬浮歌词"); err != nil {
+		t.Fatalf("满屏上再次点不到「桌面悬浮歌词」：%v", err)
+	}
+	tt.Frame()
+	if s.app.SettingsSnapshot().DesktopLyricsOpen || s.desktopLyricsOpenNow() {
+		t.Fatalf("再次点满屏「词」后桌面悬浮歌词未关闭：settings=%v now=%v",
+			s.app.SettingsSnapshot().DesktopLyricsOpen, s.desktopLyricsOpenNow())
+	}
+	if s.desktopLyrics != nil {
+		t.Fatal("再次点满屏「词」未销毁独立桌面歌词外壳")
+	}
+}

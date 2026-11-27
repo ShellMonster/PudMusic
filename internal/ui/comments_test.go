@@ -1146,9 +1146,12 @@ func TestTheCommentsKeyDoesNotTouchTheProgressBar(t *testing.T) {
 		if !ok {
 			t.Fatalf("宽度 %d：画面上找不到进度条，文字有 %q", width, tt.Texts())
 		}
-		if key.X+key.W > bar.X {
-			t.Errorf("宽度 %d：「评论」键的右沿在 %.1f，而进度行从 %.1f 开始——"+
-				"它们碰上了", width, key.X+key.W, bar.X)
+		// 新版播放坞把进度条放在顶缘通栏（y=0..12），评论键在下方的右列控制行，
+		// 两者二维包围盒不能相交。
+		overlapsX := key.X < bar.X+bar.W && key.X+key.W > bar.X
+		overlapsY := key.Y < bar.Y+bar.H && key.Y+key.H > bar.Y
+		if overlapsX && overlapsY {
+			t.Errorf("宽度 %d：「评论」键 %v 与顶部进度条 %v 重叠了", width, key, bar)
 		}
 
 		// 🔴 **悬停要出那句话**：命中链的第一个环是悬停（点击更难断）——

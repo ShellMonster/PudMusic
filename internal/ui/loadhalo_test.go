@@ -93,8 +93,8 @@ func haloPixels(t *testing.T, s *Shell, tt *mygoui.Tester) []float64 {
 			dx, dy := float64(x)-cx, float64(y)-cy
 			r := math.Hypot(dx, dy)
 			// 光圈的那一圈（见 loadhalo.go 的 loadHaloRadius）。
-			lo := float64(loadHaloRadius(tok.PlayBtn) - loadHaloWidth(tok.PlayBtn)/2)
-			hi := lo + float64(loadHaloWidth(tok.PlayBtn)) + 1
+			lo := float64(loadHaloRadius(dockPlayBtn) - loadHaloWidth(dockPlayBtn)/2)
+			hi := lo + float64(loadHaloWidth(dockPlayBtn)) + 1
 			if r < lo || r > hi {
 				continue
 			}
@@ -147,8 +147,8 @@ func TestThePlayKeyIsStillPlayWhileLoading(t *testing.T) {
 	if !ok {
 		t.Fatalf("取流的时候播放键不叫「暂停」了，文字有 %q——它被换成别的东西了", tt.Texts())
 	}
-	if key.W != tok.PlayBtn || key.H != tok.PlayBtn {
-		t.Errorf("播放键是 %v，want %.0f×%.0f", key, tok.PlayBtn, tok.PlayBtn)
+	if key.W != dockPlayBtn || key.H != dockPlayBtn {
+		t.Errorf("播放键是 %v，want %.0f×%.0f", key, dockPlayBtn, dockPlayBtn)
 	}
 }
 

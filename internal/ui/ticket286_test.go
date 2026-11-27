@@ -143,10 +143,10 @@ func TestTheLogoSitsWhereUpstreamPutsIt(t *testing.T) {
 			}
 			bg := modeOf(col)
 
-			// 墨迹的包围盒：logo 那一块（x < 62，y < 80）。
+			// 墨迹的包围盒：品牌标志那一块（跳过顶部窗口栏 y=0..44，止于分组标题「探索」y≥96 之前）。
 			minX, minY, maxX, maxY := 9999, 9999, -1, -1
-			for y := 0; y < 110; y++ {
-				for x := 0; x < 62; x++ {
+			for y := 44; y < 92; y++ {
+				for x := 0; x < 50; x++ {
 					if maxDiff(img.RGBAAt(x, y), bg) <= 12 {
 						continue
 					}
@@ -158,14 +158,13 @@ func TestTheLogoSitsWhereUpstreamPutsIt(t *testing.T) {
 			if maxX < 0 {
 				t.Fatalf("左上角那块没有图")
 			}
-			// 原型 `.traffic` 高 44 + `.brand` 上内边距 16，标志 32×32 在约 41 高的文字列旁垂直居中，
-			// 盒子 y≈64.5..96.5、x=20..52，唱片外圈内缩 1px，所以墨迹约在 y=65..95、x=21..51。
-			// 留 2 像素的容差（抗锯齿那一圈在不同平台上差一两个像素）。
-			if minY < 63 || maxY > 98 {
-				t.Errorf("logo 那一块墨在 y=%d..%d，want ≈ 65..95（原型 .traffic 44 + .brand 上 16）", minY, maxY)
+			// 新版声学工作台侧栏：`viewSideChrome` 44（macOS 红黄绿）+ `viewSideBrand` 上内边距 4、
+			// 左内边距 14、28×28 唱片标志与文字垂直居中，墨迹落在 x≈14..42、y≈48..84。
+			if minY < 46 || maxY > 86 {
+				t.Errorf("logo 那一块墨在 y=%d..%d，want ≈ 48..84（窗口栏 44 + 品牌区上 4）", minY, maxY)
 			}
-			if minX < 19 || maxX > 53 {
-				t.Errorf("logo 那一块墨在 x=%d..%d，want ≈ 21..51（原型 .brand 左 20）", minX, maxX)
+			if minX < 12 || maxX > 46 {
+				t.Errorf("logo 那一块墨在 x=%d..%d，want ≈ 14..42（品牌区左 14）", minX, maxX)
 			}
 		})
 	}

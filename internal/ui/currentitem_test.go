@@ -69,9 +69,10 @@ func assertCurrentIsFlat(t *testing.T, sp currentSpot, img *image.RGBA, dark boo
 	ink := farthestFrom(img, sp.cur, cur)
 	t.Logf("%s：当前那一格 底 %v 字 %v，旁边那一格 底 %v", sp.name, cur, ink, sib)
 
-	want := rgbaOf(tok.Of(BuildTheme(app.DefaultSettings(""), dark)).Surface2)
+	pal := tok.Of(BuildTheme(app.DefaultSettings(""), dark))
+	want := over(pal.ActiveBg, pal.Side)
 	if !nearRGBA(cur, want, 3) {
-		t.Errorf("%s：当前那一格的底色是 %v，want %v（原型 surface-2）", sp.name, cur, want)
+		t.Errorf("%s：当前那一格的底色是 %v，want %v（声学工作台 active-bg）", sp.name, cur, want)
 	}
 	if got := wcagContrast(cur, ink); got < 4.5 {
 		t.Errorf("%s：当前那一格的字对底只有 %.2f:1（< 4.5:1）", sp.name, got)

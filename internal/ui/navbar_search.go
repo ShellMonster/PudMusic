@@ -144,9 +144,13 @@ const (
 	iconCloseHit   = 26
 )
 
-// searchFieldBg 是搜索框的底色（原型 `.search-box { background: var(--surface) }`）。
-func searchFieldBg(t *ui.Theme, _ bool) ui.Color {
-	return tok.Of(t).Surface
+// searchFieldBg 是搜索框的底色：平时用 `surface-2` 与顶栏画布拉开层次，聚焦时抬升到 `surface`。
+func searchFieldBg(t *ui.Theme, focused bool) ui.Color {
+	p := tok.Of(t)
+	if focused {
+		return p.Surface
+	}
+	return p.Surface2
 }
 
 // searchFieldBorder 是搜索框的描边（原型 `.search-box`：平时 `line`，聚焦时 `accent`）。

@@ -265,7 +265,7 @@ func (s *Shell) viewFullTransport(c *ui.Context, st app.State) {
 // viewFullDesktopLyricsToggle 是居中主控区右侧的桌面悬浮歌词快捷切换键（「词」）。
 func (s *Shell) viewFullDesktopLyricsToggle(c *ui.Context) {
 	p := tok.OfFull(c.Theme())
-	on := s.app.SettingsSnapshot().DesktopLyricsOpen
+	on := s.desktopLyricsOpenNow()
 	b := ui.ButtonBase(c).Key("full:dlyrics").Label("桌面悬浮歌词").
 		Size(tok.IconHit, tok.IconHit).Radius(tok.R8).Shrink(0).
 		AlignItems(ui.Center).Justify(ui.Center)
@@ -281,9 +281,7 @@ func (s *Shell) viewFullDesktopLyricsToggle(c *ui.Context) {
 		ui.Text(c, "词").FontSize(scale.Font(c, scale.Size13)).FontWeight(700).TextColor(fg).SingleLine()
 	})
 	if s.withTip(c, b, "桌面悬浮歌词").Clicked() {
-		s.applySetting("桌面悬浮歌词", func(cur *app.Settings) {
-			cur.DesktopLyricsOpen = !on
-		})
+		s.toggleDesktopLyrics()
 	}
 }
 

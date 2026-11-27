@@ -70,14 +70,7 @@ func pbDockIconBtn(c *ui.Context, key any, iconName, label string, o pbDockBtnOp
 		fg = o.Color
 	}
 	hot := b.Hovered() && !o.Disabled
-	if o.On {
-		bg := p.AccentSoft
-		if hot {
-			bg = p.AccentSoft.Mix(p.Accent, 0.08)
-		}
-		b = b.Background(bg)
-		fg = p.AccentText
-	} else if hot {
+	if hot {
 		b = b.Background(p.Hover)
 		switch {
 		case o.HoverColor.A != 0:
@@ -85,6 +78,9 @@ func pbDockIconBtn(c *ui.Context, key any, iconName, label string, o pbDockBtnOp
 		case o.Color.A == 0:
 			fg = p.Text
 		}
+	}
+	if o.On {
+		fg = p.AccentText
 	}
 	if o.Disabled {
 		b = b.Opacity(0.7) // 框架对 Disabled 再乘 0.5 → 0.35
@@ -278,26 +274,30 @@ func (s *Shell) viewPlayBarRight(c *ui.Context, st app.State, winW float32) {
 	})
 }
 
-// viewLyricsKey 是右列「词」键（点击打开全屏歌词舞台）。
-func (s *Shell) viewLyricsKey(c *ui.Context, st app.State) {
+// viewLyricsKey 是右列「词」键（切换右侧工作栏的「歌词」页签；封面/歌名点击打开全屏舞台）。
+func (s *Shell) viewLyricsKey(c *ui.Context, _ app.State) {
 	p := tok.Of(c.Theme())
-	disabled := !st.HasTrack
+	on := s.inspectorOpen && s.inspectorTab == app.InspectorTabLyrics
 	b := ui.ButtonBase(c).Key("pb-lyrics").Label("歌词").Size(dockIconHit, dockIconHit).Radius(tok.R6).
-		AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Disabled(disabled)
+		AlignItems(ui.Center).Justify(ui.Center).Shrink(0)
 	fg := p.Text2
-	if b.Hovered() && !disabled {
+	if on {
+		bg := p.AccentSoft
+		if b.Hovered() {
+			bg = p.AccentSoft.Mix(p.Accent, 0.08)
+		}
+		b = b.Background(bg)
+		fg = p.AccentText
+	} else if b.Hovered() {
 		b = b.Background(p.Hover)
 		fg = p.Text
-	}
-	if disabled {
-		b = b.Opacity(0.7)
 	}
 	b = b.Transition(motion.Fade)
 	b.Children(func() {
 		ui.Text(c, "词").FontSize(12.5).FontWeight(700).TextColor(fg).SingleLine()
 	})
 	if s.withTip(c, b, "歌词").Clicked() {
-		s.openFullPlayer()
+		s.toggleInspectorTab(app.InspectorTabLyrics)
 	}
 }
 
