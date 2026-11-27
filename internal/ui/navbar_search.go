@@ -193,8 +193,7 @@ func (s *Shell) viewSearchBox(c *ui.Context) {
 	// 钉成 0 之后它能缩到八十来像素（放大镜和字都还在），右边那几枚键留在
 	// 窗口里。平时不受影响：内容区够宽时它还是 280（`Width` 写死的那个宽
 	// 只在**放不下**的时候才让）。
-	row := ui.Row(c).Key("search").Width(searchWidth).Height(searchHeight).
-		MinWidth(0).
+	row := ui.Row(c).Key("search").Grow(1).Shrink(1).MinWidth(0).MaxWidth(searchWidth).Height(searchHeight).
 		Radius(searchRadius).Background(searchFieldBg(t, false)).
 		// 🔴 **描边是这一档的焦点指示**（理由见 searchFieldBorder）：
 		// 框里那个输入框是 `TextInputBase`——没有描边，而框架对输入框一律不画
@@ -224,11 +223,12 @@ func (s *Shell) viewSearchBox(c *ui.Context) {
 
 		// ⚠️ **不许给输入框加 Key**：Key 只能挂在「创建时没有处理输入」的控件上，
 		// 挂上去直接 panic（`ui/element.go:658`）。外面这一格有 Key 就够了。
+		// `Shrink(1).MinWidth(0)` 让输入框随胶囊平滑收缩，不顶撞右侧「⌘K」键帽。
 		field := ui.TextInputBase(c, &s.searchKeyword).
 			Label(searchLabel).Role(ui.RoleSearch).Placeholder(searchPlaceholder).
 			// 原型 index.html:236 `input::placeholder { color: var(--text-3) }`；框架默认是 TextMuted（text-2）。
 			PlaceholderColor(tok.Of(t).Text3).
-			Grow(1).Shrink(0)
+			Grow(1).Shrink(1).MinWidth(0)
 		if c.Shortcut(0, ui.KeySlash) && !field.Focused() {
 			field.Focus()
 			s.searchSuggest = true

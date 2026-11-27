@@ -43,26 +43,33 @@ func (s *Shell) viewNav(c *ui.Context) {
 		})
 	}
 	nav.Children(func() {
-		ui.Row(c).Key("nav-arrows").Gap(space.Px2).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Key("nav-arrows").Gap(space.Px2).AlignItems(ui.Center).Shrink(0).Children(func() {
 			s.viewNavBack(c, back)
 			s.viewNavForward(c, back)
 		})
-		s.viewSearchBox(c)
-		ui.Column(c).Grow(1).DragWindow()
-		themeIcon, themeTip := "moon", "切换到深色"
-		if c.Theme().Dark {
-			themeIcon, themeTip = "sun", "切换到浅色"
+		searchSlot := ui.Row(c).Key("nav-search-slot").Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center)
+		if !s.searchSuggest && !s.avatarMenuOpen {
+			searchSlot = searchSlot.DragWindow()
 		}
-		if s.withTip(c, pud.IconBtn(c, "nav-theme-btn", themeIcon, themeTip, pud.IconOpts{}), themeTip).Clicked() {
-			s.toggleDarkLight(c.Theme().Dark)
-		}
-		if s.withTip(c, pud.IconBtn(c, "nav-dlyrics-btn", "lyrics", "桌词", pud.IconOpts{On: s.desktopLyricsOpenNow()}), "桌面悬浮歌词").Clicked() {
-			s.toggleDesktopLyrics()
-		}
-		if s.withTip(c, pud.IconBtn(c, "nav-mini-btn", "mini", "迷你", pud.IconOpts{}), "迷你播放器").Clicked() {
-			s.toggleMiniPlayer()
-		}
-		s.viewAvatar(c)
+		searchSlot.Children(func() {
+			s.viewSearchBox(c)
+		})
+		ui.Row(c).Key("nav-actions").Gap(space.Px6).AlignItems(ui.Center).Shrink(0).Children(func() {
+			themeIcon, themeTip := "moon", "切换到深色"
+			if c.Theme().Dark {
+				themeIcon, themeTip = "sun", "切换到浅色"
+			}
+			if s.withTip(c, pud.IconBtn(c, "nav-theme-btn", themeIcon, themeTip, pud.IconOpts{}), themeTip).Clicked() {
+				s.toggleDarkLight(c.Theme().Dark)
+			}
+			if s.withTip(c, pud.IconBtn(c, "nav-dlyrics-btn", "lyrics", "桌词", pud.IconOpts{On: s.desktopLyricsOpenNow()}), "桌面悬浮歌词").Clicked() {
+				s.toggleDesktopLyrics()
+			}
+			if s.withTip(c, pud.IconBtn(c, "nav-mini-btn", "mini", "迷你", pud.IconOpts{}), "迷你播放器").Clicked() {
+				s.toggleMiniPlayer()
+			}
+			s.viewAvatar(c)
+		})
 	})
 }
 

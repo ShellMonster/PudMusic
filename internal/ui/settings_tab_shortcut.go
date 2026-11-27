@@ -51,14 +51,14 @@ func (s *Shell) settingsShortcutsFiltered(c *ui.Context, kw string) bool {
 			})
 
 			// 表头（`.keys th`：12 号 500 text-3，上 12 下 4、左右 20）。
-			ui.Row(c).Key("keys-head").FillWidth().Padding(space.Px12, setRowPadX, space.Px4, setRowPadX).Children(func() {
+			ui.Row(c).Key("keys-head").FillWidth().Padding(space.Px12, setRowPadX, space.Px4, setRowPadX).Gap(space.Px8).Children(func() {
 				head := func(s string) ui.Element {
 					return ui.Text(c, s).FontSize(scale.Font(c, scale.Size12)).LineHeight(leading.Body).FontWeight(500).TextColor(p.Text3).SingleLine()
 				}
 				head("命令").Grow(1).Shrink(1).MinWidth(0)
 				// 原型的 `th` 里「应用内快捷键」是右对齐的、下面的键却是左对齐（行内 `text-align:right`），照样。
-				ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Justify(ui.End).Children(func() { head("应用内快捷键") })
-				ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Justify(ui.End).Children(func() { head("全局快捷键") })
+				ui.Row(c).Grow(1).Shrink(0).MinWidth(shortcutFieldWidth).Justify(ui.End).Children(func() { head("应用内快捷键") })
+				ui.Row(c).Grow(1).Shrink(0).MinWidth(shortcutFieldWidth).Justify(ui.End).Children(func() { head("全局快捷键") })
 			})
 
 			// 焦点那一截在循环**之外**按，见 `keepRecordingFocus` 的注释。
@@ -91,7 +91,7 @@ func (s *Shell) shortcutRow(c *ui.Context, in, global shortcutItem, all shortcut
 	if divider {
 		ui.Box(c).Key("shortcut-div:" + in.ID).FillWidth().Height(1).Background(p.Line)
 	}
-	ui.Row(c).Key("shortcut:"+in.ID).FillWidth().Padding(space.Px14, setRowPadX).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Key("shortcut:"+in.ID).FillWidth().Padding(space.Px14, setRowPadX).Gap(space.Px8).AlignItems(ui.Center).Children(func() {
 		shortcutName := ui.Text(c, name).FontSize(scale.Font(c, scale.Size14)).LineHeight(leading.Body).TextColor(p.Text).
 			Grow(1).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
 		s.withTip(c, shortcutName, name)
@@ -99,14 +99,14 @@ func (s *Shell) shortcutRow(c *ui.Context, in, global shortcutItem, all shortcut
 		inSlot := shortcutSlot{id: in.ID}
 		globalSlot := shortcutSlot{global: true, id: in.ID}
 		other, bad := conflictOf(all.Shortcuts, in.ID, in.Shortcut)
-		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+		ui.Row(c).Grow(1).Shrink(0).MinWidth(shortcutFieldWidth).Children(func() {
 			if inCell := s.recorderCell(c, in, inSlot, conflictText(other, bad), ro); inCell.Valid() {
 				rec = inCell
 			}
 		})
 
 		other, bad = conflictOf(all.GlobalShortcuts, global.ID, global.Shortcut)
-		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Justify(ui.End).Children(func() {
+		ui.Row(c).Grow(1).Shrink(0).MinWidth(shortcutFieldWidth).Justify(ui.End).Children(func() {
 			s.recorderCell(c, global, globalSlot, conflictText(other, bad), ro)
 		})
 	})

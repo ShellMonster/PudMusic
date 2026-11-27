@@ -206,20 +206,23 @@ func avatarBox(tt *mygoui.Tester) (mygoui.Rect, bool) { return tt.Find(avatarLab
 
 // avatarCircleBox 是头像那一枚**圆**的位置。
 //
-// ⚠️ **命中区是 48×48，那一枚圆是 40，居中**（票 #260：圆放大到上游 Biu 的
-// 40 见方，命中区跟着长到 48——**点得到的那一块不许比画出来的那一枚小**，否则
-// 圆的外沿那几像素点不到）。
-//
-// 所以量「画出来的那一枚圆」不能直接用那个 48 的框：那一格里有 48×48−40×40
-// 多的空白，量它等于量「那一格有多大」。
+// 声学工作台下顶栏已登录态是 32px 高的横向胶囊（左内边距 3 + 1px 描边，里面左侧是
+// `avatarPillSize` 24×24 的头像圆，右侧是昵称），未登录态是 32px 高的「扫码登录」按钮。
+// 此前用 `inset := (hit.W - 32) / 2` 同时偏移 X 和 Y 只在按钮被挤扁成 ~36px 宽时碰巧
+// 落中；修复顶栏胶囊不再被挤压后，`hit.W` 恢复真实宽度，采样框必须按左缘 4px、垂直居中
+// 定位这枚 24×24 的头像圆。
 func avatarCircleBox(tt *mygoui.Tester) (mygoui.Rect, bool) {
 	hit, ok := avatarBox(tt)
 	if !ok {
 		return mygoui.Rect{}, false
 	}
-	side := float32(avatarSize)
-	inset := (hit.W - side) / 2
-	return mygoui.Rect{X: hit.X + inset, Y: hit.Y + inset, W: side, H: side}, true
+	side := avatarPillSize
+	insetY := (hit.H - side) / 2
+	insetX := float32(4)
+	if hit.W < side+2*insetX {
+		insetX = (hit.W - side) / 2
+	}
+	return mygoui.Rect{X: hit.X + insetX, Y: hit.Y + insetY, W: side, H: side}, true
 }
 
 // ⚠️⚠️ **下面三个函数每一帧都会被问一次，而 `tt.Image()` 是贵的那一个**
@@ -290,9 +293,9 @@ const (
 	avatarFigureMinInk = 3.5  // × avatarSize
 )
 
-// avatarFigureMin 是「画出来的是人形」那两个界（跟着 `avatarSize` 走）。
+// avatarFigureMin 是「画出来的是人形」那两个界（跟着顶栏胶囊内头像圆尺寸 `avatarPillSize` 走）。
 func avatarFigureMin() (run, ink int) {
-	side := float32(avatarSize)
+	side := avatarPillSize
 	return int(side * float32(avatarFigureMinRun)), int(side * float32(avatarFigureMinInk))
 }
 
@@ -580,10 +583,10 @@ func staleAvatarGen(t *testing.T, s *Shell) uint64 {
 // （把两档画成同一个样子）会让那一整块圆变色，差 90% 以上——中间空得很开，
 // 阈值挪到十分之一也一样成立。
 func TestTheAvatarNeverLooksTheSameTwoWays(t *testing.T) {
-	// 未登录。
+	// 未登录：声学工作台顶栏画的是主色「扫码登录」按钮（不再画旧版人形剪影）。
 	guest := newAvatarFixture(t)
 	_, guestTT := newAvatarShell(t, guest, "")
-	waitFrames(t, guestTT, "未登录那一格", func() bool { return avatarHasFigure(guestTT) })
+	waitFrames(t, guestTT, "未登录那一格", func() bool { return guestTT.HasText("扫码登录") })
 	guestShot := avatarShot(t, guestTT)
 
 	// 已登录，图下不下来：出了毛病的那一档。
