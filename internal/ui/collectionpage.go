@@ -597,34 +597,54 @@ func (cl *collectionList) buildRowMenu(mn *ui.Menu, shown []list.Music, idx int)
 			return
 		}
 	}
-	switch {
-	case mn.Item("立即播放").Disabled(!canPlay).Chosen():
+	if mn.Item("立即播放").Disabled(!canPlay).Chosen() {
 		if cl.acts.PlayNow != nil {
 			cl.acts.PlayNow(m.Item)
 		}
-	case mn.Item("从这一首往后听").Disabled(!canPlay).Chosen():
+	}
+	if mn.Item("从这一首往后听").Disabled(!canPlay).Chosen() {
 		cl.playFromVisible(shown, idx)
-	case mn.Item("下一首播放").Disabled(!canPlay).Chosen():
+	}
+	if mn.Item("下一首播放").Disabled(!canPlay).Chosen() {
 		if cl.acts.PlayNext != nil {
 			cl.acts.PlayNext(m.Item)
 		}
-	case mn.Item("添加到队列").Disabled(!canPlay).Chosen():
+	}
+	if mn.Item("添加到队列").Disabled(!canPlay).Chosen() {
 		if cl.acts.Add != nil {
 			cl.acts.Add([]app.Item{m.Item})
 		}
-	case mn.Item(list.OpenLabel(m.Item)).Chosen():
+	}
+	if mn.Item(list.OpenLabel(m.Item)).Chosen() {
 		if cl.acts.Open != nil {
 			cl.acts.Open(m.Item)
 		}
-	case mn.Item("收藏").Disabled(m.Item.Invalid).Chosen():
+	}
+	if mn.Item("收藏").Disabled(m.Item.Invalid).Chosen() {
 		if cl.acts.FavSelect != nil {
 			cl.acts.FavSelect(m.Item)
 		}
-	case mn.Item("下载音频").Disabled(!canPlay).Chosen():
+	}
+	// 「喜欢」紧挨着「收藏」，走绑定歌单路径（而非收藏夹多选框）；方向在打开菜单时定死。
+	if cl.acts.SetFavorite != nil && app.CanFavorite(m.Item) {
+		fav, known := false, false
+		if cl.acts.FavoriteInBound != nil {
+			fav, known = cl.acts.FavoriteInBound(m.Item)
+		}
+		likeLabel, likeOn := "喜欢", true
+		if known && fav {
+			likeLabel, likeOn = "取消喜欢", false
+		}
+		if mn.Item(likeLabel).Disabled(m.Item.Invalid).Chosen() {
+			cl.acts.SetFavorite(m.Item, likeOn)
+		}
+	}
+	if mn.Item("下载音频").Disabled(!canPlay).Chosen() {
 		if cl.acts.Download != nil {
 			cl.acts.Download(m.Item)
 		}
-	case mn.Item("复制歌曲信息").Chosen():
+	}
+	if mn.Item("复制歌曲信息").Chosen() {
 		if cl.acts.Copy != nil {
 			cl.acts.Copy(m.Title)
 		}

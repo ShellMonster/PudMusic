@@ -244,7 +244,6 @@ func TestEveryPageHasTheSameHorizontalMargin(t *testing.T) {
 	// 16 是上游的 `px-4`（DESIGN.md 的 `spacing.page_horizontal`）；行里再 8，
 	// 内容离内容区边缘 24。
 	const wantPad = 16
-	want := int(sideW) + wantPad
 	if pagePadX != wantPad {
 		t.Errorf("pagePadX = %d，want %d——七页的横向页边距取的是 16（上游的"+
 			" `px-4`，理由见 pagerhythm.go 顶上那一段）", pagePadX, wantPad)
@@ -259,22 +258,24 @@ func TestEveryPageHasTheSameHorizontalMargin(t *testing.T) {
 	// 最靠左的是居中的那一格（不是内容区的左缘）。等它加载完，头图区和下面
 	// 那一排「播放全部」都在左缘上。
 	t.Run("收藏夹", func(t *testing.T) {
-		_, _, tt := collectionShellOpts(t, nil, "", "12345", mediaOf(1, "歌 一"))
-		// 头部是通栏取色底（原型 `margin: 0 -40px`），从内容区左缘就有墨；页边距看的是它下面
-		// 那一排操作条：「播放全部」键贴着页边距（窗口宽 1200 → 40）。
-		play, ok := tt.Find("播放全部")
+		_, s, tt := collectionShellOpts(t, nil, "", "12345", mediaOf(1, "歌 一"))
+		// 声学工作台歌单页使用 `studioStagePadX(stageW)`（1200 宽含停靠右侧工作栏时为 26px）。
+		// 量曲目表头那一行（「#」），彻底避开上方 Hero 封面 `shadow.LargeCover` 向下左扩散的柔影。
+		headRow, ok := tt.Find("#")
 		if !ok {
-			t.Fatalf("找不到「播放全部」，文字有 %q", tt.Texts())
+			t.Fatalf("找不到表头「#」，文字有 %q", tt.Texts())
 		}
-		want := want - wantPad + int(space.PageHorizontalForWindow(float32(tt.Image().Bounds().Dx())))
-		area := image.Rect(area.Min.X, int(play.Y)-12, area.Max.X, int(play.Y+play.H)+12)
+		stageW := float32(tt.Image().Bounds().Dx()) - float32(sideW) - s.inspectorDrawnW
+		pad := int(studioStagePadX(stageW))
+		want := int(sideW) + pad
+		area := image.Rect(area.Min.X, int(headRow.Y), int(float32(tt.Image().Bounds().Dx())-s.inspectorDrawnW)-2, int(headRow.Y+headRow.H)+12)
 		got := leftmostInk(tt.Image(), area)
 		if got < 0 {
 			t.Fatalf("这一页上一点墨都没有，文字有 %q", tt.Texts())
 		}
 		if got < want-2 || got > want+2 {
-			t.Errorf("收藏夹的内容从 x=%d 开始，want %d（侧栏 %d + 页边距 %d）——"+
-				"七页的横向内边距必须是同一个数", got, want, int(sideW), wantPad)
+			t.Errorf("收藏夹的内容从 x=%d 开始，want %d（侧栏 %d + 页边距 %d）",
+				got, want, int(sideW), pad)
 		}
 	})
 }
@@ -457,7 +458,8 @@ func mentionsTitle(call *ast.CallExpr, title string) bool {
 //
 // 精确的字号由 `TestEveryPageTitleUsesTheSharedSize`（AST）钉住。
 func TestEveryPageTitleIsTheSameSizeOnScreen(t *testing.T) {
-	want := scale.PageTitleFluid(testWinW)
+	wantFluid := scale.PageTitleFluid(testWinW)
+	const wantStudioTitle float32 = 22
 	// 深浅两套都量：深色下字形和底色挨得近，量出来的墨迹边界可能不同。
 	for _, dark := range []bool{false, true} {
 		theme := "浅色"
@@ -465,21 +467,55 @@ func TestEveryPageTitleIsTheSameSizeOnScreen(t *testing.T) {
 			theme = "深色"
 		}
 		t.Run(theme, func(t *testing.T) {
-			area := contentArea(float64(tok.SideW)) // 侧栏宽按原型的 232
+			area := contentArea(float64(tok.SideW))
+			// ① 声学工作台标准页头（`studioPageHeader`，无英文 Eyebrow，统一 22px 粗体）。
+			for _, page := range []struct {
+				title string
+				path  string
+				opts  []shellOpt
+			}{
+				{title: "本地音乐库与下载", path: localMusicPath},
+				{title: "稍后再看", path: laterPath, opts: blockedBiliOpts(t, true)},
+				{title: "最近播放", path: historyPath, opts: blockedBiliOpts(t, true)},
+				{title: "下载管理", path: downloadListPath},
+			} {
+				refSpan, refHeight := studioTitleInkOf(t, page.title, wantStudioTitle, dark)
+
+				b := newTestShell(t, append(page.opts, systemIsDark(dark))...)
+				s, tt := b.s, b.tt
+				s.navigate(page.path)
+				tt.Frame()
+
+				img := tt.Image()
+				// 只罩住左上角标题那一行（高 42、宽 220），完整包住 22px 粗体字形且避开右侧按钮与下方副标题。
+				stageArea := image.Rect(area.Min.X, area.Min.Y, min(area.Min.X+220, int(float32(testWinW)-s.inspectorDrawnW)-2), area.Min.Y+42)
+				lo, hi, ok := firstBand(img, stageArea)
+				if !ok {
+					t.Fatalf("%s：内容区顶部没有标题墨迹，文字有 %q", page.title, tt.Texts())
+				}
+				x0, x1, ok := firstRun(inkColumns(img, stageArea, lo, hi))
+				if !ok {
+					t.Fatalf("%s：标题那一行里没有墨，文字有 %q", page.title, tt.Texts())
+				}
+				span := x1 - x0 + 1
+				height := runHeight(img, stageArea, lo, hi, x0, x1)
+				if abs(span-refSpan) > 3 || abs(height-refHeight) > 2 {
+					t.Errorf("%s：「%s」的标题墨迹宽 %d 高 %d，按 %.0fpx 单独画出来是宽 %d 高 %d"+
+						"——声学工作台页标题字号必须统一", theme, page.title, span, height, wantStudioTitle, refSpan, refHeight)
+				}
+			}
+
+			// ② 带英文 Eyebrow 的展示页头（`pud.PageHead`，统一 `PageTitleFluid`）。
 			for _, page := range []struct {
 				title   string
-				eyebrow string // 标题上面那一行 Eyebrow，用来定位标题行
+				eyebrow string
 				path    string
 				opts    []shellOpt
 			}{
-				{title: "本地音乐", eyebrow: "Local files", path: localMusicPath},
-				{title: "稍后再看", eyebrow: "Watch later", path: laterPath, opts: blockedBiliOpts(t, true)},
-				{title: "历史记录", eyebrow: "History", path: historyPath, opts: blockedBiliOpts(t, true)},
-				{title: "下载记录", eyebrow: "Downloads", path: downloadListPath},
 				{title: "听歌统计", eyebrow: "Listening", path: statsPath},
 				{title: "我的关注", eyebrow: "Following", path: followPath, opts: blockedBiliOpts(t, true)},
 			} {
-				refSpan, refHeight := titleInkOf(t, page.title, want, dark)
+				refSpan, refHeight := titleInkOf(t, page.title, wantFluid, dark)
 
 				b := newTestShell(t, append(page.opts, systemIsDark(dark))...)
 				s, tt := b.s, b.tt
@@ -491,8 +527,7 @@ func TestEveryPageTitleIsTheSameSizeOnScreen(t *testing.T) {
 					t.Fatalf("%s：找不到 Eyebrow「%s」，文字有 %q", page.title, page.eyebrow, tt.Texts())
 				}
 				img := tt.Image()
-				// 只罩住标题那一行：再往下是导语（本地音乐页 y≈187 起），左端的字会和标题接成一段。
-				titleArea := image.Rect(area.Min.X, int(eb.Y+eb.H), area.Max.X, int(eb.Y+eb.H)+int(1.55*want))
+				titleArea := image.Rect(area.Min.X, int(eb.Y+eb.H), int(float32(testWinW)-s.inspectorDrawnW)-2, int(eb.Y+eb.H)+int(1.55*wantFluid))
 				lo, hi, ok := firstBand(img, titleArea)
 				if !ok {
 					t.Fatalf("%s：Eyebrow 下面一点墨都没有，文字有 %q", page.title, tt.Texts())
@@ -505,11 +540,35 @@ func TestEveryPageTitleIsTheSameSizeOnScreen(t *testing.T) {
 				height := runHeight(img, titleArea, lo, hi, x0, x1)
 				if abs(span-refSpan) > 2 || abs(height-refHeight) > 1 {
 					t.Errorf("%s：「%s」的标题墨迹宽 %d 高 %d，按 %.1fpx 单独画出来是宽 %d 高 %d"+
-						"——页标题的字号必须是同一个数", theme, page.title, span, height, want, refSpan, refHeight)
+						"——页标题的字号必须是同一个数", theme, page.title, span, height, wantFluid, refSpan, refHeight)
 				}
 			}
 		})
 	}
+}
+
+// studioTitleInkOf 在隔离视图里按 `studioPageHeader` 同一调法画一行标题，量墨迹宽和高。
+func studioTitleInkOf(t *testing.T, title string, size float32, dark bool) (span, height int) {
+	t.Helper()
+	b := newTestShell(t, systemIsDark(dark), withView(func(s *Shell) func(*mygoui.Context) {
+		return func(c *mygoui.Context) {
+			s.applyFrameTheme(c)
+			mygoui.Column(c).Padding(space.Px40, space.Px40, space.None, space.Px40).Children(func() {
+				typo.Display(mygoui.Text(c, title), scale.Font(c, size)).FontWeight(700).SingleLine()
+			})
+		}
+	}))
+	img := b.tt.Image()
+	box := image.Rect(0, 0, img.Bounds().Dx(), img.Bounds().Dy())
+	lo, hi, ok := firstBand(img, box)
+	if !ok {
+		t.Fatalf("参照标题「%s」一点墨都没画出来", title)
+	}
+	x0, x1, ok := firstRun(inkColumns(img, box, lo, hi))
+	if !ok {
+		t.Fatalf("参照标题「%s」里没有墨", title)
+	}
+	return x1 - x0 + 1, runHeight(img, box, lo, hi, x0, x1)
 }
 
 // titleInkOf 在一个隔离视图里按 size 画一行 `typo.Display` 的标题（和 `pud.PageHead` 同一个调法），
@@ -834,12 +893,12 @@ func TestTheCollectionTitleIsTheBigOne(t *testing.T) {
 	_, s, tt := collectionShellWithTitle(t, long)
 	_ = s
 
-	// 先确认那个名字**真的折成了两行**（否则下面的竖距验的是一行）。
+	// 先确认那个名字**真的折成了两行**（声学工作台紧凑 Hero 标题 26px，单行约 31px，两行约 62px）。
 	title, ok := tt.Find(long)
 	if !ok {
 		t.Fatalf("头图区里找不到那个大标题，文字有 %q", tt.Texts())
 	}
-	if title.H < 100 {
+	if title.H < 50 {
 		t.Fatalf("那个名字没有折成两行（高 %.1f）——下面那几条就成了一句空话", title.H)
 	}
 
@@ -849,7 +908,7 @@ func TestTheCollectionTitleIsTheBigOne(t *testing.T) {
 	}
 	blocks := []block{{"标题", title}}
 	for _, item := range []struct{ what, key string }{
-		{"元信息", "1 首"},
+		{"元信息", "1 首曲目"},
 		{"简介", "早上听"},
 	} {
 		r, ok := tt.Find(item.key)
@@ -1418,23 +1477,24 @@ func TestTheCollectionHeaderStaysInsideTheCoverOnOneLine(t *testing.T) {
 	}
 }
 
-// TestThePrototypePagesShareTheWindowBasedMargin 钉住按原型改版的列表页（稍后再看 / 历史 / 本地 / 下载 /
-// 搜索 / 统计；收藏夹、UP 空间、关注、动态的页边距见各自的测试）：左右页边距按**窗口宽**（`.page` 的 40 / 32 / 16，默认 1200 → 40），标题是同一档
-// （`clamp(32, 3.4vw, 48)` → 1200 时 40.8）——六页的墨迹左缘一致、标题墨迹高度一致。
+// TestThePrototypePagesShareTheWindowBasedMargin 钉住列表页的左右页边距与标题字号一致性：
+//   - 声学工作台标准列表页（稍后再看 / 历史记录 / 本地音乐 / 下载记录）统一使用 `studioStagePadX(stageW)`
+//     （默认 1200 宽含停靠右侧工作栏时为 26px），且顶部标题墨迹高度一致；
+//   - 搜索页使用 `pudPage` 窗口级页边距（1200 → 40px）。
 func TestThePrototypePagesShareTheWindowBasedMargin(t *testing.T) {
-	sideW := float64(tok.SideW) // 侧栏固定 232
+	sideW := float64(tok.SideW)
 	area := contentArea(sideW)
-	want := int(sideW) + 40
 	heights := map[string]int{}
 	for _, page := range []struct {
-		name string
-		path string
-		opts []shellOpt
+		name   string
+		path   string
+		opts   []shellOpt
+		studio bool
 	}{
-		{name: "稍后再看", path: laterPath, opts: libraryPageOpts(t)},
-		{name: "历史记录", path: historyPath, opts: libraryPageOpts(t)},
-		{name: "本地音乐", path: localMusicPath},
-		{name: "下载记录", path: downloadListPath},
+		{name: "稍后再看", path: laterPath, opts: libraryPageOpts(t), studio: true},
+		{name: "历史记录", path: historyPath, opts: libraryPageOpts(t), studio: true},
+		{name: "本地音乐", path: localMusicPath, studio: true},
+		{name: "下载记录", path: downloadListPath, studio: true},
 		{name: "搜索", path: searchPath + "?q=%E5%A4%9C%E7%A9%BA"},
 	} {
 		b := newTestShell(t, page.opts...)
@@ -1442,22 +1502,37 @@ func TestThePrototypePagesShareTheWindowBasedMargin(t *testing.T) {
 		s.navigate(page.path)
 		tt.Frame()
 		img := tt.Image()
-		got := leftmostInk(img, area)
-		if got < want-2 || got > want+2 {
-			t.Errorf("%s 的内容从 x=%d 开始，want %d（侧栏 %d + 页边距 40）", page.name, got, want, int(sideW))
+		stageArea := image.Rect(area.Min.X, area.Min.Y, int(float32(testWinW)-s.inspectorDrawnW)-2, area.Max.Y)
+		stageW := float32(testWinW) - float32(sideW) - s.inspectorDrawnW
+		pad := int(space.PageHorizontalForWindow(testWinW))
+		if page.studio {
+			pad = int(studioStagePadX(stageW))
 		}
-		// 标题那一行：Eyebrow 之后第一段墨（粗筛：高度一致）。
-		r, ok := tt.Find(page.name)
+		want := int(sideW) + pad
+		got := leftmostInk(img, stageArea)
+		if got < want-2 || got > want+2 {
+			t.Errorf("%s 的内容从 x=%d 开始，want %d（侧栏 %d + 页边距 %d）", page.name, got, want, int(sideW), pad)
+		}
+		if !page.studio {
+			continue
+		}
+		// 直接量内容区左上角页标题墨迹带（避开右侧操作按钮与下方副标题，且不误命中侧栏/路由容器）。
+		titleBand := image.Rect(stageArea.Min.X, stageArea.Min.Y, min(stageArea.Min.X+220, stageArea.Max.X), stageArea.Min.Y+42)
+		lo, hi, ok := firstBand(img, titleBand)
+		if !ok {
+			t.Errorf("%s 的内容区顶部没有标题墨迹", page.name)
+			continue
+		}
+		x0, x1, ok := firstRun(inkColumns(img, titleBand, lo, hi))
 		if !ok {
 			continue
 		}
-		x0, x1 := int(r.X), int(r.X+r.W)
-		heights[page.name] = runHeight(img, area, int(r.Y), int(r.Y+r.H), x0, x1)
+		heights[page.name] = runHeight(img, titleBand, lo, hi, x0, x1)
 	}
 	for name, h := range heights {
 		for other, oh := range heights {
-			if name != other && (oh > h+2 || oh < h-2) && name != "搜索" && other != "搜索" {
-				t.Errorf("「%s」标题墨迹 %d 行，「%s」是 %d 行——同一个 `.h-page` 字号", name, h, other, oh)
+			if name != other && (oh > h+2 || oh < h-2) {
+				t.Errorf("「%s」标题墨迹 %d 行，「%s」是 %d 行——声学工作台标准页头应使用同一字号", name, h, other, oh)
 			}
 		}
 	}

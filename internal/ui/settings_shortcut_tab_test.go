@@ -247,6 +247,21 @@ func TestAShortcutFileFromANewerVersionIsRefusedOnThePage(t *testing.T) {
 // 每一格是不是真的画出来了
 // ─────────────────────────────────────────────────────────────────────────────
 
+// findTextInBox 在指定录制格 bounds 内找无障碍角色为 RoleText、名字等于 text 的键文字节点。
+// 避免只查「格内任意墨迹」而被行标题或格子描边蒙混过关，也避免与顶栏命令面板上的「⌘K」芯片撞名。
+func findTextInBox(tt *mygoui.Tester, text string, box mygoui.Rect) (mygoui.Rect, bool) {
+	for _, a := range tt.AccessAll() {
+		if a.Role != mygoui.RoleText || a.Name != text {
+			continue
+		}
+		r := a.Bounds
+		if r.X >= box.X-1 && r.X+r.W <= box.X+box.W+1 && r.Y >= box.Y-1 && r.Y+r.H <= box.Y+box.H+1 {
+			return r, true
+		}
+	}
+	return mygoui.Rect{}, false
+}
+
 // TestEveryRecorderCellActuallyDrawsItsKey 验十二个录制格里**那个键真的画在框里**。
 //
 // 这条是被一条真 bug 逼出来的：`ui.Text(...).Grow(1)` 后面跟一个 `ui.Button`，
@@ -254,7 +269,7 @@ func TestAShortcutFileFromANewerVersionIsRefusedOnThePage(t *testing.T) {
 // `Find` 也找得到（返回一个 0x0 的框），可是**一个字都没画出来**。
 //
 // 所以这一条只能读**像素**：`HasText` 验不到（标签是画不画都在的），`Find` 验不到
-// （框在、字不在）。数那一格里的深色像素，十二格都得有。
+// （框在、字不在）。数那一格里实际键文字节点范围内的深色像素，十二格都得有。
 //
 // ⚠️ 那个 × 只在「不录的时候」才画，所以**正在录的那一格不会**中招——症状是
 // 「打开这一页全是空框，一格一个键都看不见」。
@@ -267,16 +282,21 @@ func TestEveryRecorderCellActuallyDrawsItsKey(t *testing.T) {
 	for _, group := range []struct {
 		items  []shortcutItem
 		header string
+		prefix string
 	}{
-		{cur.Shortcuts, "应用内"},
-		{cur.GlobalShortcuts, "全局"},
+		{cur.Shortcuts, "应用内", "应用内快捷键："},
+		{cur.GlobalShortcuts, "全局", "全局快捷键："},
 	} {
 		for _, it := range group.items {
 			text := keycapText(accelerator(it.Shortcut))
-			// ⚠️ **先滚进来再量**：这一页在 Scroll 里，底下的几行在窗口
-			// 底边之外——框还在（Find 找得到），但那一帧根本没画，量到的
-			// 就是「一个字都没有」的假红（理由见 settingRect）。
-			r := settingRect(t, tt, s, text)
+			// ⚠️ **先用录制框的唯一无障碍名滚进可视区，再在格内定位对应的 RoleText 节点**：
+			// 既避免与顶栏命令面板上的「⌘K」芯片撞名，也防止格子描边把空字伪装成有墨迹。
+			cell := settingRect(t, tt, s, group.prefix+it.Name)
+			r, ok := findTextInBox(tt, text, cell)
+			if !ok {
+				t.Errorf("%s「%s」那一格（%v）里找不到键文字节点 %q", group.header, it.Name, cell, text)
+				continue
+			}
 			if r.H <= 1 {
 				t.Errorf("%s「%s」那一格里的字塌成了 %.1f DIP 高"+
 					"（`Grow(1)` 的 Text 后面跟一个 Button 就是这个下场，见 shortcutRecorder）",
@@ -424,10 +444,15 @@ func TestEveryRecorderCellIsA32TallBoxWithItsKeyCentered(t *testing.T) {
 			if item.Shortcut == "" {
 				continue // 没设键的那一格显示「未设置」
 			}
-			// 键就是格子里的那段等宽字（默认值里两列的键各不相同，按键名找得到唯一一处）。
-			k, ok := tt.Find(keycapText(accelerator(item.Shortcut)))
+			// 键就是该录制格里对应的 RoleText 等宽字节点（通过 cell 边界精确锁定，不与顶栏「⌘K」芯片撞名）。
+			text := keycapText(accelerator(item.Shortcut))
+			k, ok := findTextInBox(tt, text, cell)
 			if !ok {
-				t.Errorf("「%s%s」那一格里找不到键 %q", col.label, item.Name, item.Shortcut)
+				t.Errorf("「%s%s」那一格（%v）里找不到键文字节点 %q", col.label, item.Name, cell, text)
+				continue
+			}
+			if k.H <= 1 {
+				t.Errorf("「%s%s」那一格里的键文字 %q 塌成了 %.1f DIP 高", col.label, item.Name, text, k.H)
 				continue
 			}
 			mid := func(r mygoui.Rect) float32 { return r.Y + r.H/2 }
@@ -436,6 +461,14 @@ func TestEveryRecorderCellIsA32TallBoxWithItsKeyCentered(t *testing.T) {
 			}
 			if k.X < cell.X || k.X+k.W > cell.X+cell.W {
 				t.Errorf("「%s%s」那一格里的键掉出了格子", col.label, item.Name)
+			}
+			inkRect, hasInk := inkBox(tt.Image(), k)
+			if !hasInk {
+				t.Errorf("「%s%s」那一格里的键文字 %q 区域内没有墨迹", col.label, item.Name, text)
+				continue
+			}
+			if d := mid(inkRect) - mid(cell); d > 3 || d < -3 {
+				t.Errorf("「%s%s」那一格里的键墨迹没有上下居中：墨迹中线 %.1f，格子中线 %.1f", col.label, item.Name, mid(inkRect), mid(cell))
 			}
 		}
 	}

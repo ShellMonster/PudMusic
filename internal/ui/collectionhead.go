@@ -136,7 +136,7 @@ func (s *Shell) viewCollectionHeader(c *ui.Context, p *collectionPage) {
 					ts = scale.Font(c, 22)
 				}
 				typo.Display(ui.Text(c, collectionTitleText(p.ref.Type, info)), ts).
-					FontWeight(800).LineHeight(leading.Compact).TextColor(pl.Text).MaxLines(2).Ellipsis("…").
+					FontWeight(700).LineHeight(leading.Compact).TextColor(pl.Text).MaxLines(2).Ellipsis("…").
 					Margin(space.Px4, space.None, space.Px4, space.None)
 
 				if info.Intro != "" {
@@ -207,7 +207,7 @@ func (s *Shell) viewCollectionMeta(c *ui.Context, p *collectionPage, info app.Co
 			TextColor(pl.Text3).SingleLine()
 		if txt := sum.HiddenText(p.keyword != ""); txt != "" {
 			dot()
-			ui.Text(c, txt).FontSize(fs).TextColor(pl.Text3).SingleLine()
+			ui.Text(c, txt).FontSize(fs).LineHeight(leading.Copy).TextColor(pl.Text3).SingleLine()
 		}
 		if sum.Complete() && sum.Duration > 0 {
 			dot()

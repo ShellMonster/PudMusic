@@ -482,7 +482,7 @@ func (h *homePage) viewQuickCard(c *ui.Context, card quickCardSpec, w float32) {
 			}
 		})
 		if hot {
-			ui.Box(c).Size(32, 32).Radius(16).Background(p.PrimaryBg).
+			ui.Box(c).Size(32, 32).Radius(tok.Pill).Background(p.PrimaryBg).
 				AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
 				ui.Icon(c, pud.Icon("play")).FontSize(13).TextColor(p.PrimaryFg)
 			})

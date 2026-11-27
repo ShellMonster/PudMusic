@@ -478,7 +478,8 @@ func TestTheSettingsPageUsesTheTypographicScale(t *testing.T) {
 			name = "深色"
 		}
 		t.Run(name, func(t *testing.T) {
-			b := newTestShell(t, systemIsDark(dark))
+			// 宽窗下给设置说明留足一行宽度，避免右侧停靠工作栏把说明折成两行（26px = 2 × 13px）。
+			b := newTestShell(t, systemIsDark(dark), at(1600, 900))
 			// 这几个字在常规页上各自唯一（「播放」「默认音质」「切换后会重新取流…」），
 			// `Tester.Find` 拿的是第一个匹配。
 			b.s.navigate(settingsPath)

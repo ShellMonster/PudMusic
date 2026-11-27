@@ -228,7 +228,7 @@ func (s *Shell) viewSettingsSearch(c *ui.Context, p tok.Palette) {
 			Label(settingsSearchLabel)
 		if s.settings.searchQuery != "" {
 			clearBtn := ui.ButtonBase(c).Key("set-search-clear").Label("清空设置搜索").
-				Size(20, 20).Radius(10).AlignItems(ui.Center).Justify(ui.Center)
+				Size(20, 20).Radius(tok.R10).AlignItems(ui.Center).Justify(ui.Center)
 			if clearBtn.Hovered() {
 				clearBtn = clearBtn.Background(p.Hover)
 			}

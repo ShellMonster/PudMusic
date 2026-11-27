@@ -57,8 +57,8 @@ func TestTheCollectionPageShowsThePlayCountAndTheCollectionTime(t *testing.T) {
 		"", "77", m)
 	waitSongs(t, tt, s, 1)
 
-	// 表头（原型 `.tl-head`）：「播放 / 弹幕」和「专辑」——时间（这一页是收藏时间）写在「专辑」那一列里。
-	for _, want := range []string{"播放 / 弹幕", "专辑"} {
+	// 表头（声学工作台歌单表头）：「播放 / 来源」和「收藏时间」。
+	for _, want := range []string{"播放 / 来源", "收藏时间"} {
 		if !uiShows(tt, want) {
 			t.Errorf("收藏夹的表头上没有「%s」，文字有 %q", want, tt.Texts())
 		}
@@ -67,10 +67,11 @@ func TestTheCollectionPageShowsThePlayCountAndTheCollectionTime(t *testing.T) {
 		t.Errorf("收藏夹那一页画的是 fav_time，表头却写着「投稿时间」：%q", tt.Texts())
 	}
 
-	// 行里：播放量折过之后是「12.3万」；时间那一格是收藏时间的「3天前」，
+	// 行里：播放量折过之后是「12.3万 播放」；时间那一格是收藏时间的「3天前」，
 	// **不是**发布时间（100 天前 → 「07-13」）。
-	if !uiShows(tt, list.PlayCountText(123_400)) {
-		t.Errorf("行里没有播放量 %q：%q", list.PlayCountText(123_400), tt.Texts())
+	wantPlayText := list.PlayCountText(123_400) + " 播放"
+	if !uiShows(tt, wantPlayText) {
+		t.Errorf("行里没有播放量 %q：%q", wantPlayText, tt.Texts())
 	}
 	if want := list.PubTimeText(playtimeNow.AddDate(0, 0, -3), playtimeNow); !uiShows(tt, want) {
 		t.Errorf("行里没有收藏时间 %q：%q", want, tt.Texts())
@@ -118,7 +119,8 @@ func TestTheCollectionGridCarriesThePlayCountIntoTheGradient(t *testing.T) {
 // 这里用一份**返回真映射结果**的假拉页器：`searchVideoMusic` 是数据源到
 // 行的那一段，拿真的它才验得到 `VideoHit.PubDate` 有没有翻过去。
 func TestTheSearchVideoTabShowsThePlayCountAndTheUploadTime(t *testing.T) {
-	s, tt := newShell(t, withClock(newFakeClock(playtimeNow)))
+	// 窗口摆宽一点：右侧停靠工作栏打开时需让列表净宽达 `HideAlbumBelow` 以上才显示时间列。
+	s, tt := newShell(t, withClock(newFakeClock(playtimeNow)), at(1600, 900))
 	s.search.fetch = func(tab int, _ context.Context, page int) (list.Page, error) {
 		if tab != searchTabSong || page > 1 {
 			return list.Page{}, nil
@@ -325,26 +327,27 @@ func TestTheColumnsLeaveTheTitleVisibleInTheNarrowestWindow(t *testing.T) {
 				t.Errorf("侧栏 %.0f：行里没有 UP 名（标题列被挤没了）：%q",
 					tc.side, tt.Texts())
 			}
-			// 原型表头：窗口 ≤1180 隐掉「专辑」那一列（时间写在里面），「播放 / 弹幕」留着。
+			// 声学工作台表头：保留「播放 / 来源」播放量列。
 			if got := uiShows(tt, "专辑"); got {
 				t.Errorf("侧栏 %.0f：最窄窗口里「专辑」那一列还在", tc.side)
 			}
-			if got := uiShows(tt, "播放 / 弹幕"); got != tc.wantPlay {
+			if got := uiShows(tt, "播放 / 来源"); got != tc.wantPlay {
 				t.Errorf("侧栏 %.0f：播放量那一列在不在=%v，want %v", tc.side, got, tc.wantPlay)
 			}
 
 			// 表头和行里那一格必须对得上（评审量到过错开 9.9 像素）。
 			if tc.wantPlay {
-				headCount, ok := tt.Find("播放 / 弹幕")
+				headCount, ok := tt.Find("播放 / 来源")
 				if !ok {
-					t.Fatalf("侧栏 %.0f：表头上没有「播放 / 弹幕」，文字有 %q", tc.side, tt.Texts())
+					t.Fatalf("侧栏 %.0f：表头上没有「播放 / 来源」，文字有 %q", tc.side, tt.Texts())
 				}
-				rowCount, ok := tt.Find(list.PlayCountText(123_400))
+				wantPlayText := list.PlayCountText(123_400) + " 播放"
+				rowCount, ok := tt.Find(wantPlayText)
 				if !ok {
 					t.Fatalf("侧栏 %.0f：行里没有播放量 %q：%q",
-						tc.side, list.PlayCountText(123_400), tt.Texts())
+						tc.side, wantPlayText, tt.Texts())
 				}
-				// 两格都是右对齐的 88 宽那一列：右缘必须对上。
+				// 两格同宽同列：左右缘必须对上。
 				if absF((rowCount.X+rowCount.W)-(headCount.X+headCount.W)) > 1 {
 					t.Errorf("侧栏 %.0f：播放量那一格右缘 %.1f，表头右缘 %.1f——错开了",
 						tc.side, rowCount.X+rowCount.W, headCount.X+headCount.W)
@@ -358,7 +361,7 @@ func TestTheColumnsLeaveTheTitleVisibleInTheNarrowestWindow(t *testing.T) {
 					tt.Frame()
 				}
 			}
-			op, ok := tt.Find("更多操作：歌 一")
+			op, ok := tt.Find(list.OperationLabel("歌 一"))
 			if !ok || op.W <= 0 {
 				t.Errorf("侧栏 %.0f：行尾的「⋯」被挤出画面（%v）", tc.side, op)
 			}

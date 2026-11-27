@@ -439,7 +439,7 @@ func (s *Shell) viewFeedAuthorRowBtn(c *ui.Context, f *dynamicFeed, mid int64, n
 	b = b.Transition(motion.Fade)
 	b.Children(func() {
 		if isAll {
-			ui.Box(c).Size(28, 28).Radius(14).Background(pl.PrimaryBg).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
+			ui.Box(c).Size(28, 28).Radius(tok.R14).Background(pl.PrimaryBg).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
 				ui.Text(c, "全").FontSize(scale.Font(c, scale.Size12)).FontWeight(600).TextColor(pl.PrimaryFg).SingleLine()
 			})
 		} else {
@@ -481,7 +481,7 @@ func (s *Shell) viewFeedAuthorCompactBtn(c *ui.Context, f *dynamicFeed, mid int6
 	b = b.Background(bg).Transition(motion.Fade)
 	b.Children(func() {
 		if mid == 0 {
-			ui.Box(c).Size(20, 20).Radius(10).Background(pl.PrimaryBg).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
+			ui.Box(c).Size(20, 20).Radius(tok.R10).Background(pl.PrimaryBg).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
 				ui.Text(c, "全").FontSize(scale.Font(c, scale.Size11)).FontWeight(600).TextColor(pl.PrimaryFg).SingleLine()
 			})
 		} else {

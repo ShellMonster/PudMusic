@@ -2,8 +2,6 @@
 package ui
 
 import (
-	"strconv"
-
 	"github.com/ShellMonster/PudMusic/internal/service/download"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/pud"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/space"
@@ -24,6 +22,14 @@ const dlFilterCount = 4
 
 // dlFilterLabels 是四档状态筛选胶囊：全部 / 进行中 / 已完成 / 失败。
 var dlFilterLabels = [dlFilterCount]string{"全部", "进行中", "已完成", "失败"}
+
+// dlFilterChipKeys 是四档筛选胶囊的稳定静态键，避免每帧拼串。
+var dlFilterChipKeys = [dlFilterCount]string{
+	"downloads:chip:0",
+	"downloads:chip:1",
+	"downloads:chip:2",
+	"downloads:chip:3",
+}
 
 func (f downloadFilter) label() string {
 	if f < 0 || int(f) >= len(dlFilterLabels) {
@@ -65,14 +71,13 @@ func (d *downloadsPage) viewFilter(c *ui.Context, s *Shell) {
 		ui.Row(c).Wrap().Gap(space.Px6).AlignItems(ui.Center).Children(func() {
 			for i, label := range dlFilterLabels {
 				f := downloadFilter(i)
-				n := 0
-				for _, r := range d.all {
-					if f.matches(r) {
-						n++
-					}
+				cnt := d.filterCounts[i]
+				if cnt == "" {
+					cnt = "0"
 				}
-				if studioFilterPill(c, "downloads:chip:"+strconv.Itoa(i), label, strconv.Itoa(n), d.filter == f).Clicked() {
+				if studioFilterPill(c, dlFilterChipKeys[i], label, cnt, d.filter == f).Clicked() {
 					d.filter = f
+					d.applyFilter()
 				}
 			}
 		})

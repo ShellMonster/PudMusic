@@ -118,6 +118,7 @@ var commentsEmpty = emptyState{
 // ⚠️ **只有两档**（理由见文件头）：B 站那个「评论」（`mode=1`）和「最新」是
 // 同一份内容，摆成三档就是骗人。
 var commentsSortLabels = []string{"最热", "最新"}
+var commentsSortKeys = [...]string{"comments:sort:0", "comments:sort:1"}
 
 // 这一页的几个尺寸。
 const (
@@ -314,6 +315,15 @@ type commentsPage struct {
 
 	// slot 是「上一次是给哪一首建的」——换歌就清缓存（rpid 会撞）。
 	slot string
+
+	// 以下几项缓存评论页固定分隔线绘制闭包与作用域标题，避免每帧把整个 `tok.Palette` 逃逸到堆上。
+	toolsLineCol     ui.Color
+	toolsLineDraw    func(pp *ui.Painter, r ui.Rect)
+	composerLineCol  ui.Color
+	composerLineDraw func(pp *ui.Painter, r ui.Rect)
+	scopeType        string
+	scopeTitle       string
+	scopeLine        string
 }
 
 // commentRow 是列表里的一行。
@@ -697,12 +707,17 @@ func (s *Shell) viewCommentsHeader(c *ui.Context, it app.Item) {
 		}
 	})
 
+	if p.scopeLine == "" || p.scopeType != it.Type || p.scopeTitle != it.Title {
+		p.scopeType, p.scopeTitle = it.Type, it.Title
+		p.scopeLine = commentsScopeLine(it)
+	}
+	scopeLine := p.scopeLine
 	pud.DrawerSub(c, func() {
-		ui.Text(c, commentsScopeLine(it)).FontSize(scale.Font(c, scale.Size12)).TextColor(pal.Text2).
+		ui.Text(c, scopeLine).FontSize(scale.Font(c, scale.Size12)).TextColor(pal.Text2).
 			SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		ui.Row(c).Gap(space.Px4).Shrink(0).Children(func() {
 			for i, label := range commentsSortLabels {
-				chip := pud.Chip(c, "comments:sort:"+strconv.Itoa(i), label, "", p.sortIdx == i).
+				chip := pud.Chip(c, commentsSortKeys[i], label, "", p.sortIdx == i).
 					Height(26).Radius(tok.Pill)
 				if chip.Clicked() {
 					p.sortIdx = i
@@ -760,12 +775,17 @@ func commentsScopeLine(it app.Item) string {
 // 提示说清为什么（空表不筛，见 `songname.Table.Empty`）。
 func (s *Shell) viewCommentsTools(c *ui.Context, p *commentsPage) {
 	pal := tok.Of(c.Theme())
+	if p.toolsLineDraw == nil || p.toolsLineCol != pal.Line {
+		line := pal.Line
+		p.toolsLineCol = line
+		p.toolsLineDraw = func(pp *ui.Painter, r ui.Rect) {
+			pp.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 1, W: r.W, H: 1}, line, 0)
+		}
+	}
 	noName := p.names.Empty()
 	ui.Row(c).Key("comments:tools").FillWidth().Padding(space.Px8, space.Px24, space.Px12, space.Px24).
 		Gap(space.Px8).AlignItems(ui.Center).
-		Draw(func(pp *ui.Painter, r ui.Rect) {
-			pp.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 1, W: r.W, H: 1}, pal.Line, 0)
-		}).Children(func() {
+		Draw(p.toolsLineDraw).Children(func() {
 		// 原型 `.c-tools .switch { transform: scale(.8); transform-origin: left center }`：占位 44×26，
 		// 画出来缩到 80%，贴左边。
 		sw := ui.Box(c).Size(tok.SwitchW, tok.SwitchH).Shrink(0).
@@ -795,11 +815,17 @@ func (s *Shell) viewCommentsTools(c *ui.Context, p *commentsPage) {
 // 说明白的禁用键更坏。
 func (s *Shell) viewCommentsComposer(c *ui.Context) {
 	pal := tok.Of(c.Theme())
+	p := &s.comments
+	if p.composerLineDraw == nil || p.composerLineCol != pal.Line {
+		line := pal.Line
+		p.composerLineCol = line
+		p.composerLineDraw = func(pp *ui.Painter, r ui.Rect) {
+			pp.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: 1}, line, 0)
+		}
+	}
 	ui.Row(c).Key("comments:composer").FillWidth().Padding(space.Px12, space.Px16, space.Px16, space.Px16).
 		Gap(space.Px8).AlignItems(ui.Center).Shrink(0).
-		Draw(func(pp *ui.Painter, r ui.Rect) {
-			pp.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: 1}, pal.Line, 0)
-		}).Children(func() {
+		Draw(p.composerLineDraw).Children(func() {
 		if !s.app.LoggedIn() {
 			ui.Text(c, "登录后才能发表评论").FontSize(scale.Font(c, scale.Size13)).TextColor(pal.Text2).
 				SingleLine().Grow(1)

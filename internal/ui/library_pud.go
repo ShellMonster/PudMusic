@@ -56,8 +56,10 @@ func (s *Shell) stageContentWidth(c *ui.Context) float32 {
 }
 
 // studioStagePadX 按主舞台可用宽返回左右页边距。
+// 阈值取 600（而非 640）：默认 1200 宽窗口含侧栏（236+8 拖把）与停靠右侧工作栏（320）后
+// 主舞台可用宽为 636，避免首帧（644）到稳态（636）之间页边距从 26 跳到 16。
 func studioStagePadX(stageW float32) float32 {
-	if stageW > 0 && stageW < 640 {
+	if stageW > 0 && stageW < 600 {
 		return studioPadNarrow
 	}
 	return studioPadWide
@@ -89,7 +91,7 @@ func studioPageHeader(c *ui.Context, key, title, subtitle string, actions func()
 	ui.Row(c).Key(key).FillWidth().Wrap().AlignItems(ui.Center).Justify(ui.SpaceBetween).
 		Gap(space.Px12).Margin(space.Px4, space.None, space.Px14, space.None).Children(func() {
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(180).Gap(space.Px2).Children(func() {
-			typo.Display(ui.Text(c, title), scale.Font(c, 22)).FontWeight(800).
+			typo.Display(ui.Text(c, title), scale.Font(c, 22)).FontWeight(700).
 				TextColor(p.Text).SingleLine().Ellipsis("…")
 			if subtitle != "" {
 				ui.Text(c, subtitle).FontSize(scale.Font(c, scale.Size12)).
@@ -143,15 +145,23 @@ func studioBadge(c *ui.Context, label string, kind studioBadgeKind) ui.Element {
 	})
 }
 
+// 原型 `.pill-tabs` 分段胶囊与 `.inline-search` 的固定形状圆角，不随全局主题圆角漂移：
+// 外槽 9px 包住内标签 7px（保持 2px 视觉余量），行内搜索框 7px 对齐原型 30px 紧凑控件。
+const (
+	pillTabsTrackRadius float32 = 9
+	pillTabsItemRadius  float32 = 7
+	inlineSearchRadius  float32 = 7
+)
+
 // studioPillTabs 画原型 `.pill-tabs` 分段胶囊页签。点击切换 `*selected` 并返回是否变化。
 func studioPillTabs(c *ui.Context, key string, selected *int, labels []string) (changed bool) {
 	p := tok.Of(c.Theme())
-	ui.Row(c).Key(key).Background(p.Surface2).Padding(space.Px4).Radius(9).Gap(space.Px4).
+	ui.Row(c).Key(key).Background(p.Surface2).Padding(space.Px4).Radius(pillTabsTrackRadius).Gap(space.Px4).
 		AlignItems(ui.Center).Shrink(0).FocusGroup(ui.Horizontal).Children(func() {
 		for i, label := range labels {
 			active := i == *selected
 			b := ui.ButtonBase(c).Key(key+":tab:"+strconv.Itoa(i)).Label(label).
-				Height(28).PaddingX(space.Px12).Radius(7).
+				Height(28).PaddingX(space.Px12).Radius(pillTabsItemRadius).
 				AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
 				Role(ui.RoleTab).AccessSelected(active).PositionInSet(i+1, len(labels))
 			fg := p.Text2
@@ -212,7 +222,7 @@ func studioInlineSearch(c *ui.Context, key string, value *string, placeholder st
 	p := tok.Of(c.Theme())
 	var in ui.Element
 	ui.Row(c).Key(key).Height(30).Width(width).PaddingX(space.Px8).Gap(space.Px6).
-		AlignItems(ui.Center).Radius(7).Background(p.Surface).Border(1, p.Line).Shrink(0).Children(func() {
+		AlignItems(ui.Center).Radius(inlineSearchRadius).Background(p.Surface).Border(1, p.Line).Shrink(0).Children(func() {
 		ui.Icon(c, pud.Icon("search")).FontSize(13).TextColor(p.Text3)
 		c.Key(key + ":input")
 		in = ui.TextInputBase(c, value).Label(placeholder).Placeholder(placeholder).
@@ -419,7 +429,11 @@ func studioTableHeader(c *ui.Context, key string, cols studioTableCols, opts stu
 						fg = p.Text
 					}
 					b.Children(func() {
-						ui.Text(c, txt).FontSize(11.5).FontWeight(600).TextColor(fg).SingleLine()
+						t := ui.Text(c, txt).FontSize(11.5).FontWeight(600).TextColor(fg).
+							Width(w).SingleLine().Ellipsis("…")
+						if end {
+							t.TextAlign(ui.End)
+						}
 					})
 					if b.Clicked() {
 						opts.sort.toggle(sortK)

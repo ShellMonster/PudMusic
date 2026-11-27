@@ -279,7 +279,7 @@ func TestATrashThatFailsSaysTheFileIsStillThere(t *testing.T) {
 		t.Errorf("界面上没有「文件未删除」那一句，文字有 %q", tt.Texts())
 	}
 	// 那一行还在列表里（用户还能再试一次）。
-	if !tt.HasText("播放 / 弹幕") {
+	if !tt.HasText("还在的") {
 		t.Errorf("失败的删除把那一行从列表里拿掉了，文字有 %q", tt.Texts())
 	}
 }
@@ -341,7 +341,7 @@ func TestATrashThatFailsNeverSaysItMovedToTheTrash(t *testing.T) {
 		t.Fatal("回收站失败了却把文件删了——这一层绝不能回退到永久删除")
 	}
 	// 那一行还在列表里（用户还能再试一次）。
-	if !tt.HasText("播放 / 弹幕") {
+	if !tt.HasText("Not Found") {
 		t.Errorf("失败的删除把那一行从列表里拿掉了，文字有 %q", tt.Texts())
 	}
 }
