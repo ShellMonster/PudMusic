@@ -216,19 +216,25 @@ const settingsSearchLabel = "搜索设置项"
 
 // viewSettingsSearch 是设置页头右上角的实时关键词筛选框：固定在页头里不随结果重挂，输入时不丢焦点。
 func (s *Shell) viewSettingsSearch(c *ui.Context, p tok.Palette) {
-	ui.Row(c).Key("set-search-wrap").Width(268).Height(36).
+	wrap := ui.Row(c).Key("set-search-wrap").Width(268).Height(36).
 		Padding(space.None, space.Px10).Gap(space.Px8).AlignItems(ui.Center).
-		Radius(tok.R10).Background(p.Surface).Border(1, p.Line).Children(func() {
-		ui.Icon(c, pud.Icon("search")).FontSize(14).TextColor(p.Text3)
-		// 不给 TextInput 挂 Key，避免每次筛选结果变化影响输入焦点。
-		ui.TextInput(c, &s.settings.searchQuery).
-			Grow(1).Shrink(1).MinWidth(0).Height(32).
+		Radius(tok.R10).Background(p.Surface).Border(1, p.Line)
+	var focused bool
+	wrap.Children(func() {
+		ui.Icon(c, pud.Icon("search")).FontSize(14).TextColor(p.Text3).Shrink(0)
+		// 不给 TextInputBase 挂 Key，避免每次筛选结果变化影响输入焦点。
+		// 内层保持透明无边框，只由外层胶囊统一画底色和描边（对齐 navbar_search.go / library_pud.go）。
+		in := ui.TextInputBase(c, &s.settings.searchQuery).
+			Grow(1).Shrink(1).MinWidth(0).
+			Background(ui.Transparent).Border(0, ui.Transparent).
 			FontSize(scale.Font(c, scale.Size13)).TextColor(p.Text).
+			PlaceholderColor(p.Text3).
 			Placeholder("搜索设置项（如：EQ、主题、歌词）…").
 			Label(settingsSearchLabel)
+		focused = in.Focused()
 		if s.settings.searchQuery != "" {
 			clearBtn := ui.ButtonBase(c).Key("set-search-clear").Label("清空设置搜索").
-				Size(20, 20).Radius(tok.R10).AlignItems(ui.Center).Justify(ui.Center)
+				Size(20, 20).Radius(tok.R10).Shrink(0).AlignItems(ui.Center).Justify(ui.Center)
 			if clearBtn.Hovered() {
 				clearBtn = clearBtn.Background(p.Hover)
 			}
@@ -240,6 +246,9 @@ func (s *Shell) viewSettingsSearch(c *ui.Context, p tok.Palette) {
 			}
 		}
 	})
+	if focused {
+		wrap.BorderColor(p.Accent)
+	}
 }
 
 // settingsNav 是左边的分类导航（`.set-nav`）：宽 180 的 Surface 圆角卡片；当前项 AccentSoft 底 + AccentText 600。

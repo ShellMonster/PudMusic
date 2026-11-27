@@ -233,8 +233,16 @@ func (s *Shell) viewStatStrip(c *ui.Context, st *statsPageState, rng statsRange,
 		perRow = 2
 	}
 	numSize := scale.Font(c, scale.Size24)
-	if perRow == 4 && listW >= 820 {
+	unitSize := scale.Font(c, scale.Size13)
+	unitLeft, unitRight := float32(space.Px4), float32(space.Px6)
+	switch {
+	case perRow == 4 && listW >= 820:
 		numSize = scale.Font(c, scale.Size28)
+	case perRow == 4 && listW < 720:
+		// 1200px 带停靠右侧工作栏时四列卡片净宽约 100px，收紧字号与单位间距保证「5 小时 57 分」单行完整显示不折行。
+		numSize = scale.Font(c, scale.Size20)
+		unitSize = scale.Font(c, scale.Size12)
+		unitLeft, unitRight = space.Px2, space.Px4
 	}
 
 	ui.Column(c).Key("stats-strip").FillWidth().Gap(space.Px12).
@@ -251,15 +259,19 @@ func (s *Shell) viewStatStrip(c *ui.Context, st *statsPageState, rng statsRange,
 								Children(func() {
 									ui.Text(c, cell.label).FontSize(scale.Font(c, scale.Size12)).FontWeight(500).
 										TextColor(p.Text3).SingleLine()
-									ui.Row(c).AlignItems(ui.Baseline).Wrap().Children(func() {
+									ui.Row(c).AlignItems(ui.Baseline).Children(func() {
 										for k, part := range cell.parts {
 											if k%2 == 0 {
 												typo.Mono(ui.Text(c, part)).FontSize(numSize).FontWeight(700).
-													TextColor(p.Text).SingleLine()
+													TextColor(p.Text).SingleLine().Shrink(0)
 												continue
 											}
-											ui.Text(c, part).FontSize(scale.Font(c, scale.Size13)).FontWeight(500).
-												TextColor(p.Text2).Margin(space.None, space.Px6, space.None, space.Px4).SingleLine()
+											rightGap := unitRight
+											if k == len(cell.parts)-1 {
+												rightGap = space.None
+											}
+											ui.Text(c, part).FontSize(unitSize).FontWeight(500).
+												TextColor(p.Text2).Margin(space.None, rightGap, space.None, unitLeft).SingleLine().Shrink(0)
 										}
 									})
 									ui.Text(c, cell.sub).FontSize(scale.Font(c, scale.Size12)).TextColor(p.Text3).
@@ -283,7 +295,7 @@ func (s *Shell) viewStatsTwoCol(c *ui.Context, st *statsPageState, rng statsRang
 	const cardPad = float32(space.Px16)
 	leftW, rightW := listW, listW
 	if !stack {
-		leftW = (listW - colGap) * 1.2 / 2.2
+		leftW = (listW - colGap) / 2
 		rightW = listW - colGap - leftW
 	}
 	body := func() {
@@ -425,19 +437,18 @@ func (s *Shell) viewStatsArtistBars(c *ui.Context, rows []statsArtistRow) {
 		if i == 0 {
 			fill = p.Accent
 		}
-		ui.Row(c).Key("stats-artist:"+strconv.FormatInt(r.Mid, 10)).FillWidth().Gap(space.Px8).
-			// 保留 scrollbarGutter 避免右缘分钟数被滚动条盖住。
-			Padding(space.Px6, scrollbarGutter, space.Px6, space.None).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Key("stats-artist:"+strconv.FormatInt(r.Mid, 10)).FillWidth().Gap(space.Px6).
+			Padding(space.Px6, space.None).AlignItems(ui.Center).Children(func() {
 			typo.Mono(ui.Text(c, fmt.Sprintf("%02d", i+1))).FontSize(scale.Font(c, scale.Size12)).TextColor(p.Text3).
-				Width(22).Shrink(0)
-			ui.Text(c, r.Name).FontSize(scale.Font(c, scale.Size13)).FontWeight(500).TextColor(p.Text).Width(84).Shrink(0).
+				Width(18).Shrink(0)
+			ui.Text(c, r.Name).FontSize(scale.Font(c, scale.Size13)).FontWeight(500).TextColor(p.Text).Width(68).Shrink(0).
 				SingleLine().Ellipsis("…")
-			ui.Box(c).Grow(1).Basis(0).Height(6).Draw(func(pp *ui.Painter, rc ui.Rect) {
+			ui.Box(c).Grow(1).Basis(0).MinWidth(48).Height(6).Label("歌手时长条：" + r.Name).Draw(func(pp *ui.Painter, rc ui.Rect) {
 				pp.Fill(rc, p.Surface2, 3)
 				pp.Fill(ui.Rect{X: rc.X, Y: rc.Y, W: rc.W * frac, H: rc.H}, fill, 3)
 			})
 			typo.Mono(ui.Text(c, statsMinutesText(float64(r.Ms))+" 分钟")).FontSize(scale.Font(c, scale.Size12)).
-				TextColor(p.Text3).Width(64).Shrink(0).TextAlign(ui.End).SingleLine()
+				TextColor(p.Text3).Width(54).Shrink(0).TextAlign(ui.End).SingleLine()
 		})
 	}
 }

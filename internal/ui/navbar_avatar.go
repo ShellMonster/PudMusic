@@ -511,7 +511,7 @@ func (s *Shell) viewAvatar(c *ui.Context) {
 	p := tok.Of(c.Theme())
 	// 原型：未登录是一枚主色小号「扫码登录」按钮，已登录是头像 + 昵称胶囊。
 	if !s.app.LoggedIn() && !s.avatarMenuOpen {
-		ui.Column(c).Key("avatar").Label(avatarLabel).Children(func() {
+		ui.Column(c).Key("avatar").Label(avatarLabel).Shrink(0).Children(func() {
 			if pud.Button(c, "nav-login", pud.Primary, pud.Sm, "扫码登录", "user").Label("登录").Clicked() {
 				s.goLogin(homePath)
 			}
@@ -523,9 +523,9 @@ func (s *Shell) viewAvatar(c *ui.Context) {
 		nick = "已登录"
 	}
 	// Key 挂在外面这一格上：里面那一枚是按钮，而 Key 挂在「创建时处理过输入」的控件上会 panic。
-	ui.Column(c).Key("avatar").Margin(space.None, space.None, space.None, space.Px4).Children(func() {
+	ui.Column(c).Key("avatar").Margin(space.None, space.None, space.None, space.Px4).Shrink(0).Children(func() {
 		hit := ui.ButtonBase(c).Height(32).Padding(space.Px2, space.Px10, space.Px2, space.Px3).
-			Gap(space.Px6).Radius(tok.Pill).Background(p.Surface).
+			Gap(space.Px6).Radius(tok.Pill).Background(p.Surface).Shrink(0).
 			AlignItems(ui.Center).Label(avatarLabel)
 		border := p.Line
 		switch {
