@@ -165,6 +165,10 @@ func paletteCommandIcon(id string) string {
 		return "next"
 	case "toggleMiniMode", "toggleNotchMode", "toggleMainWindow":
 		return "mini"
+	case "toggleDesktopLyrics":
+		return "lyrics"
+	case "toggleDesktopLyricsLock":
+		return "lock"
 	case "toggleQueueDrawer":
 		return "queue"
 	case "favoriteCurrent":

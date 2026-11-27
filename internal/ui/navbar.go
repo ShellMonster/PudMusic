@@ -56,6 +56,9 @@ func (s *Shell) viewNav(c *ui.Context) {
 		if s.withTip(c, pud.IconBtn(c, "nav-theme-btn", themeIcon, themeTip, pud.IconOpts{}), themeTip).Clicked() {
 			s.toggleDarkLight(c.Theme().Dark)
 		}
+		if s.withTip(c, pud.IconBtn(c, "nav-dlyrics-btn", "lyrics", "桌词", pud.IconOpts{On: s.desktopLyricsOpenNow()}), "桌面悬浮歌词").Clicked() {
+			s.toggleDesktopLyrics()
+		}
 		if s.withTip(c, pud.IconBtn(c, "nav-mini-btn", "mini", "迷你", pud.IconOpts{}), "迷你播放器").Clicked() {
 			s.toggleMiniPlayer()
 		}

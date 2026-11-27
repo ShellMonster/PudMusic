@@ -358,8 +358,9 @@ func TestTheRecorderCellStillGetsAKeyThatIsARegisteredShortcut(t *testing.T) {
 func TestTheGlobalShortcutsStepAsideWhileRecording(t *testing.T) {
 	s, tt, hot, _ := shellOnShortcutPage(t)
 	s.syncGlobalShortcuts()
-	if len(hot.registered) != 11 {
-		t.Fatalf("开录之前登记了 %d 条，want 11 条（%q）", len(hot.registered), hot.registered)
+	wantGlobal := len(defaultShortcutSettings().GlobalShortcuts)
+	if len(hot.registered) != wantGlobal {
+		t.Fatalf("开录之前登记了 %d 条，want %d 条（%q）", len(hot.registered), wantGlobal, hot.registered)
 	}
 
 	// 点中一个录制格（还没按任何键）。
@@ -375,8 +376,8 @@ func TestTheGlobalShortcutsStepAsideWhileRecording(t *testing.T) {
 	// 按 Esc 退出录制：它们要回来。
 	tt.Key(0, mygoui.KeyEscape)
 	tt.Frame()
-	if len(hot.registered) != 11 {
-		t.Errorf("退出录制之后系统上是 %q，want 11 条", hot.registered)
+	if len(hot.registered) != wantGlobal {
+		t.Errorf("退出录制之后系统上是 %q，want %d 条", hot.registered, wantGlobal)
 	}
 }
 
@@ -482,9 +483,10 @@ func TestTwoSpellingsOfTheSameKeyAreNotBothRegistered(t *testing.T) {
 	if hot.has("Cmd+P") {
 		t.Errorf("Cmd+P 和应用内的 CommandOrControl+P 是同一个键，两套机制都登记了：%q", hot.registered)
 	}
-	// 而另外九条一个都不能少——防的是「认成同一个」把不相干的键也一起吞掉。
-	if len(hot.registered) != 10 {
-		t.Errorf("登记了 %d 条，want 10 条：%q", len(hot.registered), hot.registered)
+	// 而另外几条一个都不能少——防的是「认成同一个」把不相干的键也一起吞掉。
+	wantRest := len(defaultShortcutSettings().GlobalShortcuts) - 1
+	if len(hot.registered) != wantRest {
+		t.Errorf("登记了 %d 条，want %d 条：%q", len(hot.registered), wantRest, hot.registered)
 	}
 	// 而 CommandOrControl+P 与 Ctrl+P 在 mac 上**不是**同一个键（前者 Super、
 	// 后者 Ctrl），不能被错当成同一个。
@@ -639,8 +641,9 @@ func TestTurningGlobalShortcutsOffUnregistersThem(t *testing.T) {
 	}
 	// 再打开要重新登记上：全撤全建而不是逐条改（见 syncGlobalShortcuts 的注释）。
 	clickGlobalToggle(t, tt, s)
-	if len(hot.registered) != 11 {
-		t.Errorf("再打开之后登记了 %d 条，want 11 条", len(hot.registered))
+	wantGlobal := len(defaultShortcutSettings().GlobalShortcuts)
+	if len(hot.registered) != wantGlobal {
+		t.Errorf("再打开之后登记了 %d 条，want %d 条", len(hot.registered), wantGlobal)
 	}
 }
 
@@ -744,8 +747,9 @@ func TestOneGlobalShortcutThatCannotRegisterDoesNotTakeTheRestDown(t *testing.T)
 	if hot.has("CommandOrControl+Alt+P") {
 		t.Error("失败的那一条居然登记上了")
 	}
-	if len(hot.registered) != 10 {
-		t.Errorf("失败一条之后只登记了 %d 条，want 10 条：注册失败把后面的也带走了", len(hot.registered))
+	wantRest := len(defaultShortcutSettings().GlobalShortcuts) - 1
+	if len(hot.registered) != wantRest {
+		t.Errorf("失败一条之后只登记了 %d 条，want %d 条：注册失败把后面的也带走了", len(hot.registered), wantRest)
 	}
 	tt.Frame() // 提示是浮层上的字，得先画一帧才看得见
 	if !hasToastContaining(tt, "播放/暂停") {
@@ -766,18 +770,19 @@ func TestOneGlobalShortcutThatCannotRegisterDoesNotTakeTheRestDown(t *testing.T)
 // 实现写成「第一条失败就 return」而红——而那种写法在真实机器上极常见：用户
 // 自己常用的那个键被别的应用占了，于是六条里一条都登记不上。
 func TestEveryGlobalShortcutThatFailsStillLetsTheOthersRun(t *testing.T) {
+	wantRest := len(defaultShortcutSettings().GlobalShortcuts) - 1
 	for _, fail := range []string{
 		"CommandOrControl+Alt+P", "CommandOrControl+Alt+Left", "CommandOrControl+Alt+Right",
 		"CommandOrControl+Alt+Up", "CommandOrControl+Alt+Down", "CommandOrControl+Alt+Shift+M",
 		"CommandOrControl+Alt+K", "CommandOrControl+Alt+D", "CommandOrControl+Alt+J",
-		"CommandOrControl+Alt+Shift+H",
+		"CommandOrControl+Alt+Shift+H", "CommandOrControl+Alt+Shift+D", "CommandOrControl+Alt+Shift+L",
 	} {
 		t.Run(fail, func(t *testing.T) {
 			s, _, hot, _ := shellWithHotkeys(t)
 			hot.failFor[fail] = true
 			s.syncGlobalShortcuts()
-			if len(hot.registered) != 10 {
-				t.Errorf("%s 失败之后登记了 %d 条，want 10 条", fail, len(hot.registered))
+			if len(hot.registered) != wantRest {
+				t.Errorf("%s 失败之后登记了 %d 条，want %d 条", fail, len(hot.registered), wantRest)
 			}
 		})
 	}
@@ -813,8 +818,9 @@ func TestSyncingTwiceLeavesNoDuplicate(t *testing.T) {
 	s.syncGlobalShortcuts()
 	s.syncGlobalShortcuts()
 
-	if len(hot.registered) != 11 {
-		t.Errorf("同步两次之后登记着 %d 条，want 11 条", len(hot.registered))
+	want := len(defaultShortcutSettings().GlobalShortcuts)
+	if len(hot.registered) != want {
+		t.Errorf("同步两次之后登记着 %d 条，want %d 条", len(hot.registered), want)
 	}
 }
 

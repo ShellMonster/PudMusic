@@ -197,6 +197,21 @@ func windowColumn(s *Shell) []*mygo.MenuItem {
 			Accelerator: s.menuAccelFor("toggleNotchMode"),
 		},
 		mygo.Separator(),
+		{ID: menuCommandIDPrefix + "toggleDesktopLyrics", Label: "开关桌面悬浮歌词",
+			Type: mygo.MenuItemCheckbox,
+			Click: func(*mygo.MenuItem, *mygo.Window) {
+				s.onShortcut("toggleDesktopLyrics")
+			},
+			Accelerator: s.menuAccelFor("toggleDesktopLyrics"),
+		},
+		{ID: menuCommandIDPrefix + "toggleDesktopLyricsLock", Label: "锁定/解锁桌面歌词",
+			Type: mygo.MenuItemCheckbox,
+			Click: func(*mygo.MenuItem, *mygo.Window) {
+				s.onShortcut("toggleDesktopLyricsLock")
+			},
+			Accelerator: s.menuAccelFor("toggleDesktopLyricsLock"),
+		},
+		mygo.Separator(),
 		// 框架「窗口」栏自带的那三项。
 		{Role: mygo.RoleMinimize},
 		{Role: mygo.RoleZoom},
@@ -509,6 +524,9 @@ func (s *Shell) refreshMenuChecked(st app.State) {
 	// 刘海播放器开着 = 勾上了设置里的开关。刘海外壳启动后常驻，
 	// 所以不能用 `s.notch != nil` 判断启用状态。
 	notch := s.app.NotchPlayerEnabled()
+	// 桌面悬浮歌词开着 / 锁定穿透（读外壳缓存，每帧零分配）。
+	desktopLyrics := s.desktopLyricsOpenNow()
+	desktopLyricsLocked := s.desktopLyricsLockedNow()
 	// 「歌曲」那一栏：有歌才有那几项。
 	hasTrack := st.HasTrack
 	// ⚠️ **「显示评论」有自己的判据**（理由见下面改的那几行）：它要这一首
@@ -519,14 +537,16 @@ func (s *Shell) refreshMenuChecked(st app.State) {
 
 	cur := s.menuState
 	if cur.playing == playing && cur.playMode == mode && cur.displayMode == display && cur.sidebar == sidebar &&
-		cur.mini == mini && cur.notch == notch && cur.hasTrack == hasTrack && cur.hasArtist == hasArtist &&
+		cur.mini == mini && cur.notch == notch && cur.desktopLyrics == desktopLyrics &&
+		cur.desktopLyricsLocked == desktopLyricsLocked && cur.hasTrack == hasTrack && cur.hasArtist == hasArtist &&
 		cur.commentsWorthAsking == commentsWorthAsking {
 		// ⚠️ **一样就什么都不做**：每帧都往主线程投一次任务，是白花的钱。
 		return
 	}
 	s.menuState = menuState{
 		playing: playing, playMode: mode, displayMode: display, sidebar: sidebar,
-		mini: mini, notch: notch, hasTrack: hasTrack, hasArtist: hasArtist,
+		mini: mini, notch: notch, desktopLyrics: desktopLyrics, desktopLyricsLocked: desktopLyricsLocked,
+		hasTrack: hasTrack, hasArtist: hasArtist,
 		commentsWorthAsking: commentsWorthAsking,
 	}
 
@@ -561,6 +581,12 @@ func (s *Shell) refreshMenuChecked(st app.State) {
 	}
 	if it := s.menu.ItemByID(menuCommandIDPrefix + "toggleNotchMode"); it != nil {
 		it.SetChecked(notch)
+	}
+	if it := s.menu.ItemByID(menuCommandIDPrefix + "toggleDesktopLyrics"); it != nil {
+		it.SetChecked(desktopLyrics)
+	}
+	if it := s.menu.ItemByID(menuCommandIDPrefix + "toggleDesktopLyricsLock"); it != nil {
+		it.SetChecked(desktopLyricsLocked)
 	}
 
 	// ⚠️ **「歌曲」那一栏的判据不是一个「有没有歌」**：每一项要什么，各有各的。
@@ -624,14 +650,16 @@ func (s *Shell) refreshMenuAccel() {
 // 的来源。状态每次都现读（`app.Snapshot` / `SettingsSnapshot`），这一份只是
 // 用来判「变了没有」。
 type menuState struct {
-	playing     bool
-	playMode    app.PlayMode
-	displayMode app.DisplayMode
-	sidebar     bool
-	mini        bool
-	notch       bool
-	hasTrack    bool
-	hasArtist   bool
+	playing             bool
+	playMode            app.PlayMode
+	displayMode         app.DisplayMode
+	sidebar             bool
+	mini                bool
+	notch               bool
+	desktopLyrics       bool
+	desktopLyricsLocked bool
+	hasTrack            bool
+	hasArtist           bool
 	// commentsWorthAsking 是「当前这一首有没有评论可问」（`App.CommentsWorthAsking`）。
 	commentsWorthAsking bool
 }

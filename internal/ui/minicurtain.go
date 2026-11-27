@@ -854,6 +854,9 @@ func miniCurtainWinHeight(h float32) int {
 
 // miniCurtainTargetHeight 是这一帧**窗该有**多高。
 func (s *Shell) miniCurtainTargetHeight() int {
+	if s.miniCompact {
+		return miniCompactHeight
+	}
 	if !s.miniCurtain.open {
 		return miniHeight
 	}
@@ -911,6 +914,13 @@ func (s *Shell) miniCurtainFullHeight() int {
 // 自己会出帧（`setFrame:` → `SurfaceResize`），所以两边各走各的那一半，
 // 合起来是同步的。
 func (s *Shell) miniCurtainSyncHeight(c *ui.Context) {
+	if s.miniCompact {
+		if s.miniCurtain.resizeForeign.IsZero() && s.miniCurtain.setHeight != miniCompactHeight {
+			s.miniCurtain.setHeight = miniCompactHeight
+			s.miniCurtainSetHeight(miniCompactHeight)
+		}
+		return
+	}
 	// 🔴 **重试「激活应用」那一半**（票 #307 修 F1）。
 	//
 	// ⚠️ **它每帧都要调**：迷你窗是**失焦照画**的（`presence.go` 的
@@ -1050,7 +1060,8 @@ func (s *Shell) viewMiniCurtain(c *ui.Context, st app.State, t *ui.Theme, p tok.
 	if h <= 0 {
 		return
 	}
-	ui.Column(c).Key(miniCurtainAreaKey).FillWidth().Height(h).Clip().
+	ui.Column(c).Key(miniCurtainAreaKey).FillWidth().Height(h).
+		Background(s.coverWash(t, p.Inspector)).Clip().
 		// ⚠️ **名字挂在这块上**：读屏软件念得出「迷你播放器歌词」，而
 		// 无头 Tester 也靠它量卷帘那一块的框。
 		Label("迷你播放器歌词").Children(func() {

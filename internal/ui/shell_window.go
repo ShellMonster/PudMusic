@@ -56,6 +56,7 @@ func (s *Shell) Close() {
 	// 之后装的定时器，第二次 `Close` 收不掉（`feed.arm` 那一处在关掉后仍会被每帧触
 	// 发），于是它一路挂到测试进程结束。
 	s.win = nil
+	s.dropDesktopLyrics()
 
 	// 这一扇窗自己占着的东西——**只收这一扇的**。迷你播放器那个外壳走的是这条路
 	// 而不是 `Close`：它不能停播放、不能关设置（那是整个应用的事）。
@@ -391,6 +392,8 @@ func Run(a *app.App, sess *media.Session) error {
 		if notchSupported() {
 			s.openNotchPlayer()
 		}
+		// 桌面悬浮歌词窗口：按持久化设置决定启动时是否打开。
+		s.syncDesktopLyricsWindow()
 	})
 	return mygo.App.Run()
 }
