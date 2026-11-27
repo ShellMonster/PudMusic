@@ -409,7 +409,7 @@ func TestTheHomePageUsesThePrototypePageMargins(t *testing.T) {
 	if len(rows) == 0 {
 		t.Fatalf("首页顶上一点墨都没有，文字有 %q", b.tt.Texts())
 	}
-	if top := rows[0] - navMinHeight; top < 28 || top > 42 {
+	if top := rows[0] - int(navMinHeight); top < 28 || top > 42 {
 		t.Errorf("首页的第一段墨从顶栏下缘往下 %d 像素开始，want 32 附近（页顶 8 + 问候区 24）", top)
 	}
 }

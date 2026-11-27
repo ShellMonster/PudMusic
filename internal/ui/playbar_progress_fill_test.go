@@ -111,12 +111,12 @@ func TestRenderProgressFillShots(t *testing.T) {
 		st.Position = 40 * time.Second
 
 		// 不悬停：那一段是**前景色**（上游那边是白杠）。
-		tt, _ := playbarTester(t, st, 1200, playbarHeight, dark)
+		tt, _ := playbarTester(t, st, 1200, int(playbarHeight), dark)
 		tt.Frame()
 		save(t, dir, "218-进度条-填过的那一段-不悬停-"+name+".png", tt)
 
 		// 悬停：那一段变**主色**，旋钮也画出来。
-		tt, _ = playbarTester(t, st, 1200, playbarHeight, dark)
+		tt, _ = playbarTester(t, st, 1200, int(playbarHeight), dark)
 		tt.Frame()
 		bar, ok := tt.Find("播放进度")
 		if !ok {

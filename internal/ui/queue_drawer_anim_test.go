@@ -36,6 +36,7 @@ import (
 	"time"
 
 	"github.com/ShellMonster/PudMusic/internal/app"
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
 	mygoui "github.com/egoist/mygo/ui"
 )
 
@@ -105,9 +106,10 @@ func drawerTester(t *testing.T, dark bool) (*Shell, *mygoui.Tester) {
 	return s, tt
 }
 
-// drawerBorder 是这一档主题里抽屉面板左边那道 1 像素边线的颜色。
+// drawerBorder 是这一档主题里抽屉面板左边那道 1 像素边线的颜色（深色下 Line 半透明，叠在面板 Surface 底上）。
 func drawerBorder(s *Shell, dark bool) color.RGBA {
-	return flatColor(BuildTheme(s.app.SettingsSnapshot(), dark).Border)
+	p := tok.Of(BuildTheme(s.app.SettingsSnapshot(), dark))
+	return over(p.Line, p.Surface)
 }
 
 // TestTheQueueDrawerSlidesInFromTheRight 断①：抽屉是**从右边**滑进来的。

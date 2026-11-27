@@ -91,18 +91,45 @@ func TestPickingAnAccentChangesTheWholeTheme(t *testing.T) {
 	}
 }
 
-// TestTheAccentRowHidesWhenCoverAccentIsOn 验开了「封面取色」就隐藏强调色那一行（原型 `!s.coverAccent`）。
+// TestTheAccentRowHidesWhenCoverAccentIsOn 验开了「封面取色」或选了「跟随封面」就隐藏强调色那一行，
+// 且关掉「封面取色」开关后会退出 AccentDynamic 并重新露出强调色色块供切回其他预设。
 func TestTheAccentRowHidesWhenCoverAccentIsOn(t *testing.T) {
 	tt, s, a, _ := shellOnAppearance(t, app.DefaultSettings(""))
 	if !hasExactText(tt, "强调色") {
 		t.Fatalf("起点没有强调色一行：%q", tt.Texts())
 	}
 	clickSetting(t, tt, s, "开关：封面取色")
-	if !a.SettingsSnapshot().CoverAccent {
-		t.Fatal("封面取色没有打开")
+	if got := a.SettingsSnapshot(); !got.CoverAccent || got.Accent != app.AccentDynamic {
+		t.Fatalf("开了封面取色后状态不一致：accent=%q coverAccent=%v", got.Accent, got.CoverAccent)
 	}
 	if hasExactText(tt, "强调色") {
 		t.Errorf("开了封面取色强调色那一行还在：%q", tt.Texts())
+	}
+
+	// 关掉封面取色：退回默认强调色并重新显示强调色色块行。
+	clickSetting(t, tt, s, "开关：封面取色")
+	if got := a.SettingsSnapshot(); got.CoverAccentOn() || got.Accent != app.AccentNeutral {
+		t.Fatalf("关掉封面取色后应退回 neutral：accent=%q coverAccent=%v", got.Accent, got.CoverAccent)
+	}
+	if !hasExactText(tt, "强调色") {
+		t.Fatalf("关掉封面取色后强调色一行没有恢复：%q", tt.Texts())
+	}
+
+	// 点色块「跟随封面」同样同步开启封面取色并隐藏色块行；再关开关可切回「玫瑰红」。
+	clickSetting(t, tt, s, "跟随封面")
+	if got := a.SettingsSnapshot(); !got.CoverAccent || got.Accent != app.AccentDynamic {
+		t.Fatalf("点了跟随封面后状态不一致：accent=%q coverAccent=%v", got.Accent, got.CoverAccent)
+	}
+	if hasExactText(tt, "强调色") {
+		t.Errorf("选了跟随封面后强调色那一行还在：%q", tt.Texts())
+	}
+	clickSetting(t, tt, s, "开关：封面取色")
+	if !hasExactText(tt, "强调色") {
+		t.Fatalf("从跟随封面关闭开关后强调色一行未恢复：%q", tt.Texts())
+	}
+	clickSetting(t, tt, s, "玫瑰红")
+	if got := a.SettingsSnapshot(); got.Accent != app.AccentRose || got.CoverAccentOn() {
+		t.Fatalf("切回玫瑰红失败：accent=%q coverAccent=%v", got.Accent, got.CoverAccent)
 	}
 }
 

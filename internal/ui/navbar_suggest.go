@@ -99,8 +99,8 @@ const (
 	suggestScrollKey = "suggest-scroll"
 
 	// suggestPanelTop 是面板顶边离窗口顶边多远。它挂在搜索框下面（搜索框在顶栏里，
-	// 顶栏是 `navMinHeight` 那一高），这里多留几像素给那一小段间隙。
-	suggestPanelTop = navMinHeight + 8
+	// 顶栏是 `tok.TopH` 那一高），这里多留几像素给那一小段间隙。
+	suggestPanelTop = tok.TopH + 8
 
 	// suggestPanelMargin 是面板底边离屏幕底边留的空白。贴着屏幕底边看起来像被切掉
 	// 了半截。

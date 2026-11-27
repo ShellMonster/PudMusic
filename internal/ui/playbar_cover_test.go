@@ -49,7 +49,7 @@ func hexOf(c color.Color) string {
 // 设计规范 v0.1 §4 / §7.1 的数，原 Biu 是 88 / 56），
 // 它们的真值只来自那份规范，不来自我们的常量。
 const (
-	biuPlaybarHeight = 84 // 原型 `--bar-h`
+	biuPlaybarHeight = 72 // 原型 `--dock-h`（tok.BarH）
 	biuPlaybarPadX   = 20 // 原型 `.bar { padding: 0 20px }`
 	biuCoverSize     = 56 // 原型 `.np-cover` 56×56
 	biuCoverGap      = 12 // 原型 `.np` gap 12
@@ -399,11 +399,11 @@ func assertCoverGeometry(t *testing.T, tt *mygoui.Tester, barTop int) {
 		t.Errorf("封面是 %dx%d，Biu 是 %dx%d（那一格外面还有一圈 1 像素的边），画在 %v",
 			box.Dx(), box.Dy(), biuCoverSize, biuCoverSize, box)
 	}
-	// 原型 `.bar`：84 高，封面垂直居中（上边那条 1 像素的线是叠画的，不占高）。
+	// 原型 `.dock`：72 高，封面垂直居中（上边那条 1 像素的线是叠画的，不占高）。
 	if want := barTop + mid + frame; box.Min.Y != want {
-		t.Errorf("封面的上边在 y=%d，按 %d 高的播放条该在 y=%d（上下留白 (84-56)/2 = 14，"+
+		t.Errorf("封面的上边在 y=%d，按 %d 高的播放条该在 y=%d（上下留白 (%d-%d)/2 = %d，"+
 			"再算上那一圈 1 像素的边）",
-			box.Min.Y, biuPlaybarHeight, want)
+			box.Min.Y, biuPlaybarHeight, want, biuPlaybarHeight, biuCoverSize, mid)
 	}
 	if want := barTop + biuPlaybarHeight - mid - frame; box.Max.Y != want {
 		t.Errorf("封面的下边在 y=%d，离播放条底边留白该是 y=%d", box.Max.Y, want)

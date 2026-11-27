@@ -705,7 +705,7 @@ func TestPagesStartAtTheTop(t *testing.T) {
 			if len(rows) == 0 {
 				t.Fatalf("%s：内容区顶上一点墨都没有，文字有 %q", page.name, tt.Texts())
 			}
-			if top := rows[0] - navMinHeight; top > 40 {
+			if top := rows[0] - int(navMinHeight); top > 40 {
 				t.Errorf("%s 的第一段墨从顶栏下缘往下 %d 像素开始——原型的页面顶上是 8 + 24 加字形留白，"+
 					"want ≤ 40", page.name, top)
 			}

@@ -360,15 +360,28 @@ func (s *shell) appearanceSettings(c *ui.Context, state *settingsPageData, st ap
 							settingsText(c, choice.label, 11, palette.Text2)
 						})
 						if button.Clicked() {
-							s.saveSetting(state, func(settings *app.Settings) { settings.Accent = choice.value })
+							picked := choice.value
+							s.saveSetting(state, func(settings *app.Settings) {
+								settings.Accent = picked
+								settings.CoverAccent = picked == app.AccentDynamic
+							})
 						}
 					}
 				})
 			})
 			settingsDivider(c)
 			settingRow(c, "cover-accent", "封面取色", "强调色跟着当前歌曲的封面变", func() {
-				if settingSwitch(c, "封面取色", st.CoverAccent, readOnly) {
-					s.saveSetting(state, func(settings *app.Settings) { settings.CoverAccent = !settings.CoverAccent })
+				on := st.CoverAccentOn()
+				if settingSwitch(c, "开启封面取色", on, readOnly) {
+					next := !on
+					s.saveSetting(state, func(settings *app.Settings) {
+						settings.CoverAccent = next
+						if next {
+							settings.Accent = app.AccentDynamic
+						} else if settings.Accent == app.AccentDynamic {
+							settings.Accent = app.DefaultAccent
+						}
+					})
 				}
 			})
 			settingsDivider(c)
@@ -651,7 +664,7 @@ func (s *shell) aboutSettings(c *ui.Context, state *settingsPageData, st app.Set
 			if settingsAction(c, "复制", false, false).Disabled(s.win == nil).Clicked() {
 				mygo.Clipboard.WriteText(fmt.Sprintf("PudMusic %s\n系统：%s/%s，Go %s\n音质偏好：%s，视频画质：%d\n主题：%s / %s，封面取色：%v，字号：%s\n代理：%s",
 					mygo.App.Version(), runtime.GOOS, runtime.GOARCH, runtime.Version(), st.AudioQuality, st.VideoQuality,
-					st.ThemeMode, st.Accent, st.CoverAccent, st.FontScale, st.ProxySettings.Type))
+					st.ThemeMode, st.Accent, st.CoverAccentOn(), st.FontScale, st.ProxySettings.Type))
 				state.message, state.failed = "已复制诊断信息", false
 			}
 		})

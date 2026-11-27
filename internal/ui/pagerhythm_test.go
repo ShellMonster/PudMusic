@@ -51,7 +51,7 @@ const (
 // 的话每一页都报同一个数（第一版就是这么写的：七页一律报 204，那是侧栏那条
 // 线的位置；第二版报 202，那是播放条那道影子的位置）。
 func contentArea(sideW float64) image.Rectangle {
-	return image.Rect(int(sideW)+2, navMinHeight+2, testWinW, testWinH-playbarHeight-24)
+	return image.Rect(int(sideW)+2, int(navMinHeight)+2, testWinW, testWinH-int(playbarHeight)-24)
 }
 
 // pageBackground 是内容区里的底色。

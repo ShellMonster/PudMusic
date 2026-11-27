@@ -94,8 +94,8 @@ func (s *Shell) viewCommentsDrawer(c *ui.Context) {
 	t := c.Theme()
 	p := tok.Of(t)
 	ui.Overlay(c, func() {
-		// 底边留出播放条（原型 `.scrim` / `.drawer` 的 `bottom: var(--bar-h)`；播放条高度只认 `playbarHeight` 一处）；满屏开着时铺到底。
-		bottomInset := float32(playbarHeight)
+		// 底边留出播放条（原型 `.scrim` / `.drawer` 的 `bottom: var(--dock-h)`，单一真源对齐 `tok.BarH`）；满屏开着时铺到底。
+		bottomInset := tok.BarH
 		if s.full.open {
 			bottomInset = 0
 		}

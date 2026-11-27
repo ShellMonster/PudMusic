@@ -61,7 +61,7 @@ func TestRenderPlayBarCountsShots(t *testing.T) {
 			// ⚠️ **这一份只画播放条**（`commentCountShell` 的 view 只调
 			// `viewPlayBar`），所以**播放条就在窗口顶上**——裁的是**最上面**那
 			// 76 高，不是底下那一段。
-			saveCrop(t, dir, "03-播放条-评论键带数字-"+name+".png", ts.tt, 0, playbarHeight)
+			saveCrop(t, dir, "03-播放条-评论键带数字-"+name+".png", ts.tt, 0, int(playbarHeight))
 
 			// 02 **最小窗口**（900）：那一档余量最小（实测 0.70）——「三段有没有
 			// 撞上进度条」在这一档最看得出来。
@@ -72,7 +72,7 @@ func TestRenderPlayBarCountsShots(t *testing.T) {
 			stt := small.tt
 			stt.SetDark(dark)
 			stt.Frame()
-			saveCrop(t, dir, "04-播放条-评论键带数字-最小窗口-"+name+".png", stt, 0, playbarHeight)
+			saveCrop(t, dir, "04-播放条-评论键带数字-最小窗口-"+name+".png", stt, 0, int(playbarHeight))
 		})
 	}
 }

@@ -139,7 +139,7 @@ func TestTheChromeStillHasASeparationFromTheBackground(t *testing.T) {
 			// 查的是「有没有」，不是「暗多少」——阴影的浓度跟着主题走，深浅两套
 			// 的数不一样（实测浅色下最深到 215、深色下最深到 20，而底色分别是
 			// 255 和 24）。
-			top := shotWinH - playbarHeight
+			top := shotWinH - int(playbarHeight)
 			shadowed := false
 			for y := top - 16; y < top; y++ {
 				if probeColor(tt, playbarProbeX, y) != bg {

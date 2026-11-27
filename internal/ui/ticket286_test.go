@@ -100,7 +100,7 @@ func TestTheSidebarRunsFromTheTopOfTheWindow(t *testing.T) {
 			}
 			// ② 顶栏那一段（y=0..63）里，它**一路都在**：中间任何一行断了，
 			// 就是有一块不是侧栏。
-			for y := 0; y < navMinHeight; y++ {
+			for y := 0; y < int(navMinHeight); y++ {
 				if got := img.RGBAAt(divider, y); maxDiff(got, want) > 8 {
 					t.Errorf("侧栏右缘那条线在 y=%d 断了（%v，want %v）", y, got, want)
 					break

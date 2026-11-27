@@ -206,7 +206,10 @@ func TrackRow(c *ui.Context, key string, t Track, w float32) (ev TrackEvents) {
 	case t.Playing:
 		row = row.Background(p.ActiveBg)
 	}
-	if !t.Chosen {
+	// 选中行、正在播放行（ActiveBg）和隐藏窗口不挂背景色淡入淡出：
+	// - 选中行淡出会让框架主色底多留 100ms；
+	// - 正在播放行切换或窗口失焦/隐藏时若继续挂 motion.Fade，框架颜色过渡会在后台持续请求下一帧。
+	if !t.Chosen && !t.Playing && hover.VisibleFlag().Load() {
 		row = row.Transition(motion.Fade)
 	}
 	row.Children(func() {

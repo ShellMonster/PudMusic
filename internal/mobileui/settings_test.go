@@ -142,6 +142,77 @@ func TestMobileSettingsThemePersists(t *testing.T) {
 	}
 }
 
+// TestMobileSettingsDynamicAccentAndCoverAccentStayInSync verifies that selecting AccentDynamic
+// turns on CoverAccent, toggling CoverAccent off exits AccentDynamic to neutral, and choosing a
+// static accent preset clears CoverAccent across persistence.
+func TestMobileSettingsDynamicAccentAndCoverAccentStayInSync(t *testing.T) {
+	a := app.New()
+	t.Cleanup(a.Close)
+	path := filepath.Join(t.TempDir(), app.SettingsFileName)
+	if err := a.MountSettings(path); err != nil {
+		t.Fatal(err)
+	}
+	s := &shell{app: a}
+	page := &route{kind: pageSetting, id: "appearance"}
+	tester := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).FillWidth().PaddingX(16).Children(func() { s.settings(c, page) })
+	}, 390, 700)
+
+	// Selecting the "跟随封面" preset enables CoverAccent and shows the switch as on.
+	if err := tester.Click("跟随封面"); err != nil {
+		t.Fatal(err)
+	}
+	got := a.SettingsSnapshot()
+	if got.Accent != app.AccentDynamic || !got.CoverAccent || !got.CoverAccentOn() {
+		t.Fatalf("after clicking dynamic: accent=%q coverAccent=%v", got.Accent, got.CoverAccent)
+	}
+
+	// Toggling the "封面取色" switch off exits AccentDynamic back to DefaultAccent.
+	if err := tester.Click("开启封面取色"); err != nil {
+		t.Fatal(err)
+	}
+	got = a.SettingsSnapshot()
+	if got.Accent != app.DefaultAccent || got.CoverAccent || got.CoverAccentOn() {
+		t.Fatalf("after toggling cover accent off: accent=%q coverAccent=%v", got.Accent, got.CoverAccent)
+	}
+	if err := a.FlushSettings(); err != nil {
+		t.Fatal(err)
+	}
+	persisted, err := app.LoadSettings(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if persisted.Accent != app.DefaultAccent || persisted.CoverAccent {
+		t.Fatalf("persisted after off: accent=%q coverAccent=%v", persisted.Accent, persisted.CoverAccent)
+	}
+
+	// Toggling "封面取色" back on re-enters AccentDynamic, then picking "声学钴蓝" clears CoverAccent.
+	if err := tester.Click("开启封面取色"); err != nil {
+		t.Fatal(err)
+	}
+	got = a.SettingsSnapshot()
+	if got.Accent != app.AccentDynamic || !got.CoverAccent {
+		t.Fatalf("after toggling cover accent on: accent=%q coverAccent=%v", got.Accent, got.CoverAccent)
+	}
+	if err := tester.Click("声学钴蓝"); err != nil {
+		t.Fatal(err)
+	}
+	got = a.SettingsSnapshot()
+	if got.Accent != app.AccentCobalt || got.CoverAccent || got.CoverAccentOn() {
+		t.Fatalf("after clicking cobalt: accent=%q coverAccent=%v", got.Accent, got.CoverAccent)
+	}
+	if err := a.FlushSettings(); err != nil {
+		t.Fatal(err)
+	}
+	persisted, err = app.LoadSettings(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if persisted.Accent != app.AccentCobalt || persisted.CoverAccent {
+		t.Fatalf("persisted after cobalt: accent=%q coverAccent=%v", persisted.Accent, persisted.CoverAccent)
+	}
+}
+
 // TestMobileSettingsQualityChooser checks that the touch picker applies a playback quality preference.
 func TestMobileSettingsQualityChooser(t *testing.T) {
 	a := app.New()

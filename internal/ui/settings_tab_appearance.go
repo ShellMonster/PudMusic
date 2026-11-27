@@ -74,14 +74,16 @@ func (s *Shell) settingsAppearance(c *ui.Context, st app.Settings, ro bool) {
 
 	s.setGroup(c, "color", "颜色与字体", func() {
 		s.card(c, "color", ro, func(cd *setCard) {
-			if !st.CoverAccent {
+			if !st.CoverAccentOn() {
 				cd.row("accent", "强调色", "用在正在播放、选中和主要按钮上", func() { s.accentSwatches(c, st, ro) })
 			}
 			cd.switchRow("coverAccent", "封面取色", "强调色跟着当前歌曲的封面变", st.CoverAccentOn(),
 				func(cur *app.Settings, on bool) {
 					cur.CoverAccent = on
-					if !on && cur.Accent == app.AccentDynamic {
-						cur.Accent = app.AccentNeutral
+					if on {
+						cur.Accent = app.AccentDynamic
+					} else if cur.Accent == app.AccentDynamic {
+						cur.Accent = app.DefaultAccent
 					}
 				})
 			selectRow(cd, "fontScale", "界面字号", "", st.FontScale, []enumItem[app.FontScale]{
@@ -138,9 +140,7 @@ func (s *Shell) accentSwatches(c *ui.Context, st app.Settings, ro bool) {
 				pickAccent := o.accent
 				s.applySetting("强调色", func(cur *app.Settings) {
 					cur.Accent = pickAccent
-					if pickAccent != app.AccentDynamic {
-						cur.CoverAccent = false
-					}
+					cur.CoverAccent = pickAccent == app.AccentDynamic
 				})
 			}
 		}

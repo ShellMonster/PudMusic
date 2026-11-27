@@ -255,7 +255,7 @@ func TestTheTextColumnDoesNotSquashTheTitle(t *testing.T) {
 					width, title.W, title.H)
 			}
 			if title.H > playbarHeight || title.Y+title.H > playbarHeight {
-				t.Errorf("宽度 %d：歌名（y=%.1f 高 %.1f）被 %d 高的播放条裁了",
+				t.Errorf("宽度 %d：歌名（y=%.1f 高 %.1f）被 %.0f 高的播放条裁了",
 					width, title.Y, title.H, playbarHeight)
 			}
 			// 🔴 **出错时那一列还是两行**（歌名 + UP 名）（票：左下角出错那三行
@@ -270,7 +270,7 @@ func TestTheTextColumnDoesNotSquashTheTitle(t *testing.T) {
 					t.Fatalf("宽度 %d：画面上找不到 %q：%q", width, text, tt.Texts())
 				}
 				if r.Y < 0 || r.Y+r.H > playbarHeight {
-					t.Errorf("宽度 %d：%q（y=%.1f 高 %.1f）被 %d 高的播放条裁了",
+					t.Errorf("宽度 %d：%q（y=%.1f 高 %.1f）被 %.0f 高的播放条裁了",
 						width, text, r.Y, r.H, playbarHeight)
 				}
 			}

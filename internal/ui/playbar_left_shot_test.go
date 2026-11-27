@@ -45,7 +45,7 @@ func TestRenderPlayBarLeftShots(t *testing.T) {
 			tt.SetDark(dark)
 			tt.Frame()
 
-			saveCrop(t, dir, "01-播放条-左边三段-"+name+".png", tt, 560-playbarHeight, playbarHeight)
+			saveCrop(t, dir, "01-播放条-左边三段-"+name+".png", tt, 560-int(playbarHeight), int(playbarHeight))
 
 			// 02 **最小窗口**（900）：那一档歌名最短（两个多字），而进度行离
 			// 左列右端最近——「三段有没有互相压住」在这一档最看得出来。
@@ -53,7 +53,7 @@ func TestRenderPlayBarLeftShots(t *testing.T) {
 			partsReady(t, small, stt, 3)
 			stt.SetDark(dark)
 			stt.Frame()
-			saveCrop(t, dir, "02-播放条-最小窗口-"+name+".png", stt, minWindowH-playbarHeight, playbarHeight)
+			saveCrop(t, dir, "02-播放条-最小窗口-"+name+".png", stt, minWindowH-int(playbarHeight), int(playbarHeight))
 		})
 	}
 }

@@ -252,6 +252,94 @@ func TestNormalizeClampsBadValues(t *testing.T) {
 	}
 }
 
+// TestCoverAccentAndDynamicAccentCanonicalizeAndRoundTrip 锁定封面取色开关与 AccentDynamic 的单一规整语义：
+// 历史 {"coverAccent": true, "accent": "cinnabar"} 读入后归一为 AccentDynamic + CoverAccent=true，
+// 显式切出动态模式或关闭封面取色后持久化再读回仍保持一致，不残留互相矛盾的字段。
+func TestCoverAccentAndDynamicAccentCanonicalizeAndRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	write(t, path, `{"schemaVersion": 1, "appSettings": {
+	  "coverAccent": true,
+	  "accent": "cinnabar"
+	}}`)
+
+	loaded, err := app.LoadSettings(path)
+	if err != nil {
+		t.Fatalf("读旧 coverAccent 文件失败：%v", err)
+	}
+	if loaded.Accent != app.AccentDynamic || !loaded.CoverAccent || !loaded.CoverAccentOn() {
+		t.Fatalf("旧 coverAccent=true 未规整为 dynamic：accent=%q coverAccent=%v on=%v",
+			loaded.Accent, loaded.CoverAccent, loaded.CoverAccentOn())
+	}
+
+	// 仅设置了 accent="dynamic" 且 coverAccent=false 也规整为一致的动态态。
+	dynPath := filepath.Join(t.TempDir(), "dyn.json")
+	write(t, dynPath, `{"schemaVersion": 1, "appSettings": {
+	  "coverAccent": false,
+	  "accent": "dynamic"
+	}}`)
+	dynLoaded, err := app.LoadSettings(dynPath)
+	if err != nil {
+		t.Fatalf("读 dynamic 文件失败：%v", err)
+	}
+	if dynLoaded.Accent != app.AccentDynamic || !dynLoaded.CoverAccent || !dynLoaded.CoverAccentOn() {
+		t.Fatalf("accent=dynamic 未同步 coverAccent=true：accent=%q coverAccent=%v",
+			dynLoaded.Accent, dynLoaded.CoverAccent)
+	}
+
+	// 通过 SettingsStore 往返切换并持久化：dynamic → cobalt → dynamic → 关 CoverAccent。
+	st, err := app.OpenSettingsStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Update(func(s *app.Settings) {
+		s.Accent = app.AccentCobalt
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	afterCobalt, err := app.LoadSettings(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterCobalt.Accent != app.AccentCobalt || afterCobalt.CoverAccent || afterCobalt.CoverAccentOn() {
+		t.Fatalf("切到 cobalt 后落盘不一致：accent=%q coverAccent=%v", afterCobalt.Accent, afterCobalt.CoverAccent)
+	}
+
+	if _, err := st.Update(func(s *app.Settings) {
+		s.Accent = app.AccentDynamic
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	afterDyn, err := app.LoadSettings(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterDyn.Accent != app.AccentDynamic || !afterDyn.CoverAccent || !afterDyn.CoverAccentOn() {
+		t.Fatalf("切到 dynamic 后落盘不一致：accent=%q coverAccent=%v", afterDyn.Accent, afterDyn.CoverAccent)
+	}
+
+	if _, err := st.Update(func(s *app.Settings) {
+		s.CoverAccent = false
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	afterOff, err := app.LoadSettings(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterOff.Accent != app.DefaultAccent || afterOff.CoverAccent || afterOff.CoverAccentOn() {
+		t.Fatalf("关闭 coverAccent 后落盘不一致：accent=%q coverAccent=%v", afterOff.Accent, afterOff.CoverAccent)
+	}
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // 原子写与后台写盘
 // ─────────────────────────────────────────────────────────────────────────────

@@ -29,7 +29,8 @@ func TestTheTopBarRuleAppearsOnlyAfterScrolling(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 
-	line := tok.Of(BuildTheme(s.app.SettingsSnapshot(), true)).Line
+	p := tok.Of(BuildTheme(s.app.SettingsSnapshot(), true))
+	line := p.Line.Over(p.Bg)
 	strip := navBottomStrip(t, s, tt)
 	half := int(strip.W / 2)
 	if n := countNear(tt.Image(), strip, line); n > half {

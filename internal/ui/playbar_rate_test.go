@@ -189,7 +189,7 @@ func TestTheRateButtonDoesNotSquashTheTitle(t *testing.T) {
 					width, title.W, title.H)
 			}
 			if title.H > playbarHeight || title.Y+title.H > playbarHeight {
-				t.Errorf("宽度 %d：歌名（y=%.1f 高 %.1f）被 %d 高的播放条裁了",
+				t.Errorf("宽度 %d：歌名（y=%.1f 高 %.1f）被 %.0f 高的播放条裁了",
 					width, title.Y, title.H, playbarHeight)
 			}
 			if !tt.HasText("1×") {

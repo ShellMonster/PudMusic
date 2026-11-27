@@ -35,7 +35,7 @@ func TestTheToastIsAnInvertedPillAboveThePlayBar(t *testing.T) {
 				t.Errorf("卡片中心在 x=%.1f，want 600（水平居中）", mid)
 			}
 			if bottom := 800 - (r.Y + r.H + 10); bottom < float32(tok.BarH+16)-1.5 || bottom > float32(tok.BarH+16)+1.5 {
-				t.Errorf("卡片离窗口底边 %.1f，want %.0f（播放条 84 + 16）", bottom, tok.BarH+16)
+				t.Errorf("卡片离窗口底边 %.1f，want %.0f（播放条 72 + 16）", bottom, tok.BarH+16)
 			}
 			p := tok.Of(b.s.theme.base)
 			got := b.tt.Image().RGBAAt(int(left)+2, int(r.Y+r.H/2))

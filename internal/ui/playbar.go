@@ -47,7 +47,8 @@ import (
 // 那一行**（和 UP 名并排），于是它们和「歌名/UP 名」是**上下**的关系；上游是
 // **左右**的关系（见 `viewTrackActions`）。
 const (
-	playbarHeight = 84
+	// playbarHeight 是底部播放条高，单一真源对齐 tok.BarH（72，原型 `--dock-h`）。
+	playbarHeight = tok.BarH
 	playbarPadX   = space.Px20
 	coverSize     = 56
 	coverGap      = space.Px8

@@ -171,7 +171,7 @@ func (s *Shell) viewLogin(c *ui.Context, _ *ui.Route) {
 		// 原型 index.html:943-944：窗口 ≤ 1024 时 `.login-card` 变单列、居中、文字居中、缝 32；
 		// 宽窗口两栏、缝 48。
 		narrow := loginNarrow(winW)
-		ui.Column(c).Key("page:"+loginPath).FillWidth().MinHeight(winH-navMinHeight-playbarHeight).Padding(space.Px48, space.Px24).
+		ui.Column(c).Key("page:"+loginPath).FillWidth().MinHeight(winH-tok.TopH-tok.BarH).Padding(space.Px48, space.Px24).
 			Justify(ui.Center).AlignItems(ui.Center).Transition(motion.PageIn).Children(func() {
 			var card ui.Element
 			if narrow {

@@ -679,7 +679,7 @@ func TestRenderPlayBarRedoShots(t *testing.T) {
 			name = "深色"
 		}
 		for _, width := range []int{1200, 1600} {
-			tt, _ := playbarTester(t, barState(), width, playbarHeight, dark)
+			tt, _ := playbarTester(t, barState(), width, int(playbarHeight), dark)
 			// 指针停在进度条上：旋钮只在悬停或按下时画。
 			bar, ok := tt.Find("播放进度")
 			if !ok {
@@ -694,7 +694,7 @@ func TestRenderPlayBarRedoShots(t *testing.T) {
 		//
 		// ⚠️ **必须悬停才有**：那一层是 `wrap.Hovered()` 才画的，而箭头是**白色
 		// 92%** 压在 50% 的黑罩上——不悬停就只剩一块空的封面。
-		tt, _ := playbarTester(t, barState(), 1200, playbarHeight, dark)
+		tt, _ := playbarTester(t, barState(), 1200, int(playbarHeight), dark)
 		cover, ok := tt.Find("当前封面")
 		if !ok {
 			t.Fatalf("画面上找不到封面，文字有 %q", tt.Texts())

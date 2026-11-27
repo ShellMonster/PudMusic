@@ -858,6 +858,14 @@ func (s *Settings) normalize() {
 		s.Accent = AccentNeutral
 	}
 	s.Accent = pickEnum(s.Accent, DefaultAccent, Accents...)
+	// 封面取色与 AccentDynamic 统一规整：任意一侧启用都归一为 AccentDynamic + CoverAccent=true，
+	// 避免旧设置文件或持久化 JSON 处于 {"coverAccent": true, "accent": "neutral"} 等矛盾态。
+	if s.CoverAccent || s.Accent == AccentDynamic {
+		s.Accent = AccentDynamic
+		s.CoverAccent = true
+	} else {
+		s.CoverAccent = false
+	}
 	// 认不出的值归一成默认的有损档；无损和杜比拿不到时由取流层退档。
 	s.AudioQuality = pickEnum(s.AudioQuality, AudioQualityHigh,
 		AudioQualityLossless, AudioQualityDolby, AudioQualityHigh,
@@ -1086,7 +1094,15 @@ func (s *SettingsStore) Update(fn func(*Settings)) (Settings, error) {
 		s.mu.Unlock()
 		return cur, ErrSettingsFromNewer
 	}
+	prevAccent, prevCover := s.cur.Accent, s.cur.CoverAccent
 	fn(&s.cur)
+	// 若调用方只改了其中一侧（切到非 dynamic 强调色，或关闭 CoverAccent），同步另一侧，
+	// 避免 normalize() 因旧的另一侧仍为 true / AccentDynamic 而把本次切换拉回动态模式。
+	if s.cur.Accent != prevAccent && s.cur.Accent != AccentDynamic && s.cur.CoverAccent == prevCover {
+		s.cur.CoverAccent = false
+	} else if s.cur.CoverAccent != prevCover && !s.cur.CoverAccent && s.cur.Accent == prevAccent && s.cur.Accent == AccentDynamic {
+		s.cur.Accent = DefaultAccent
+	}
 	s.cur.normalize()
 	s.dirty = true
 	cur := s.cur

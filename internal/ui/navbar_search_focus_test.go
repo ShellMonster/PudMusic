@@ -68,9 +68,10 @@ func TestTheTopBarSearchBoxHasAVisibleFocusRing(t *testing.T) {
 			tt.Move(900, 500)
 			tt.Frame()
 			focused := tt.Image().RGBAAt(borderX, mid)
-			// 原型：聚焦时描边 `line-strong`、底换 `surface`。
-			if d := maxDiff(focused, rgb(tok.Of(th).LineStrong)); d > 10 {
-				t.Errorf("聚焦时搜索框的描边是 %v，want line-strong %v（差 %d）", focused, tok.Of(th).LineStrong, d)
+			// 原型：聚焦时描边 `line-strong`、底换 `surface`（深色下 line-strong 半透明，叠在 surface 上）。
+			wantFocused := over(tok.Of(th).LineStrong, tok.Of(th).Surface)
+			if d := maxDiff(focused, wantFocused); d > 10 {
+				t.Errorf("聚焦时搜索框的描边是 %v，want line-strong %v（合成 %v，差 %d）", focused, tok.Of(th).LineStrong, wantFocused, d)
 			}
 			// ③ 两档要**分得开**：不然这一圈线就白画了。
 			if d := maxDiff(focused, idle); d < 8 {

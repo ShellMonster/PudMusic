@@ -121,7 +121,7 @@ func (s *Shell) diagnosticText(us app.UpdateState) string {
 	fmt.Fprintf(&b, "系统：%s/%s，Go %s\n", runtime.GOOS, runtime.GOARCH, runtime.Version())
 	fmt.Fprintf(&b, "登录：%v\n", s.app.LoggedIn())
 	fmt.Fprintf(&b, "音质偏好：%s，视频画质：%d\n", st.AudioQuality, st.VideoQuality)
-	fmt.Fprintf(&b, "主题：%s / %s，封面取色：%v，字号：%s\n", st.ThemeMode, st.Accent, st.CoverAccent, st.FontScale)
+	fmt.Fprintf(&b, "主题：%s / %s，封面取色：%v，字号：%s\n", st.ThemeMode, st.Accent, st.CoverAccentOn(), st.FontScale)
 	fmt.Fprintf(&b, "代理：%s\n", st.ProxySettings.Type)
 	if us.Err != "" {
 		fmt.Fprintf(&b, "更新：%s\n", us.Err)

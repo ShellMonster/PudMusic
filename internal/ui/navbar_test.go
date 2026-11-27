@@ -1042,17 +1042,17 @@ func TestTheTopBarIsBiuHeight(t *testing.T) {
 		t.Fatalf("顶栏上没有头像，文字有 %q", tt.Texts())
 	}
 	// 无头 Tester 里 `c.TitleBar()` 是零（`ui/headless.go:46` 那张表默认没填），
-	// 所以这一帧顶栏画的就是 `navMinHeight` 本身。60 是原型的 `--top-h`。
-	const want = 60
+	// 所以这一帧顶栏画的就是 `navMinHeight`（`tok.TopH` = 52，原型 `--top-h`）。
+	const want float32 = 52
 	if navMinHeight != want {
-		t.Errorf("navMinHeight 是 %d，want %d（原型 --top-h）", navMinHeight, want)
+		t.Errorf("navMinHeight 是 %.0f，want %.0f（原型 --top-h）", navMinHeight, want)
 	}
 	for _, e := range []struct {
 		what string
 		r    mygoui.Rect
 	}{{"后退", back}, {"登录入口", login}} {
 		if e.r.Y < 0 || e.r.Y+e.r.H > navMinHeight {
-			t.Errorf("%s在 %v，不在顶上那 %d 高里", e.what, e.r, navMinHeight)
+			t.Errorf("%s在 %v，不在顶上那 %.0f 高里", e.what, e.r, navMinHeight)
 		}
 	}
 	// 那一行要真的占满：登录入口贴着窗口右边。

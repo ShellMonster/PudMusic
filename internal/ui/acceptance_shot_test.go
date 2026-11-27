@@ -32,7 +32,7 @@ func TestRenderPlayBarAcceptanceShots(t *testing.T) {
 			tt.Frame()
 
 			// ① 播放条三段：喜欢心 + 评论那一枚。
-			saveCrop(t, dir, "01-播放条-喜欢心-"+name+".png", tt, likeWinH-playbarHeight, playbarHeight)
+			saveCrop(t, dir, "01-播放条-喜欢心-"+name+".png", tt, likeWinH-int(playbarHeight), int(playbarHeight))
 
 			// ② UP 名命中区：悬停在名字上，下划线只画在名字的墨迹底下，
 			// 不再整段亮。悬到名字的左 2/3 处：保证落在墨迹上，而那一带的
@@ -42,7 +42,7 @@ func TestRenderPlayBarAcceptanceShots(t *testing.T) {
 			if r, ok := tt.Find("一个名字很长的 UP 主名字"); ok {
 				tt.Move(r.X+r.W*2/3, r.Y+r.H/2)
 				tt.Frame()
-				saveCrop(t, dir, "02-UP名-悬停下划线-"+name+".png", tt, likeWinH-playbarHeight, playbarHeight)
+				saveCrop(t, dir, "02-UP名-悬停下划线-"+name+".png", tt, likeWinH-int(playbarHeight), int(playbarHeight))
 				tt.Move(r.X, 10)
 				tt.Frame()
 			}

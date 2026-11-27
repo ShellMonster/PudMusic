@@ -114,7 +114,8 @@ func TestThePlayBarCoverIsRoundedSix(t *testing.T) {
 				t.Fatalf("播放条上找不到封面，文字有 %q", tt.Texts())
 			}
 			img := tt.Image()
-			first := coverCornerX(img, cover, rgb(tok.Of(th).Side), rgb(tok.Of(th).Line))
+			p := tok.Of(th)
+			first := coverCornerX(img, cover, rgb(p.Side), over(p.Line, p.Surface2))
 			if first < 0 {
 				t.Fatalf("封面那一格的第一行上连那条描边都找不到（边框是 %v）", rgb(th.Border))
 			}

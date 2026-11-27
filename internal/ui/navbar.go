@@ -21,8 +21,8 @@ import (
 const (
 	navBackLabel    = "后退"
 	navForwardLabel = "前进"
-	// navMinHeight 是顶栏高（原型 `--top-h` 60）。
-	navMinHeight = 60
+	// navMinHeight 是顶栏高，单一真源对齐 tok.TopH（52，原型 `--top-h`）。
+	navMinHeight = tok.TopH
 )
 
 // viewNav 是顶栏。
