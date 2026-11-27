@@ -147,12 +147,12 @@ func (s *Shell) viewFullLyrics(c *ui.Context, st app.State, snap app.LyricsSnaps
 			gap:          -1,
 			lineMul:      1.5,
 			activeScale:  fullLyricActiveScale,
-			idleAlpha:    0.38,
-			hoverAlpha:   0.70,
+			idleAlpha:    0.36,
+			hoverAlpha:   0.72,
 			hideOrigin:   true,
 			hideTrans:    !s.full.lyTrans,
-			transRatio:   0.6,
-			transGap:     2,
+			transRatio:   0.58,
+			transGap:     4,
 			transWeight:  400,
 			maskAlpha:    fullLyricMask,
 			presenceAnim: &fullLyricPresenceAnim,
@@ -166,17 +166,14 @@ func (s *Shell) viewFullLyrics(c *ui.Context, st app.State, snap app.LyricsSnaps
 	lv.centre(c, active, lyricShapeOf(snap.Rows), snap.FontSize+fullLyricBaseAdd, s.snapScroll)
 }
 
-// fullLyricFace 是歌词这一行用的字体和字重：原型 `.ly` 是宋体、常规字重，当前句 700
-// （`.ly.cur { font-weight: 700 }`）。
-//
-// ⚠️ **字体的取值只在这一处**：随包宋体有 Regular（400）和 Bold（700）两档，同一个族名，
-// 框架按字重挑；非当前句 400 就是宋体常规，当前句 700。
+// fullLyricFace 是歌词这一行用的字体和字重：现代无衬线（原型 `.full-ly-orig`），
+// 非当前句 600、当前句 700。
 func fullLyricFace(active bool) (family string, weight int) {
 	_ = typo.Register()
 	if active {
 		return typo.DisplayFamily, 700
 	}
-	return typo.DisplayFamily, 400
+	return typo.DisplayFamily, 600
 }
 
 // fullLyricMask 是歌词每一行的不透明度随位置的变化（原型 `mask-image: linear-gradient(transparent,

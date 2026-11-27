@@ -1,10 +1,4 @@
-// 满屏播放器里的视频：封面位置上的小窗，和点开之后铺满整窗的「影院」。
-//
-// # 入口
-//
-// 只有 B 站投稿（`app.VideoAvailable`）才在封面右下角叠一枚播放角标；点它开视频，
-// 封面换成 16:9 的小窗（第一帧到之前还是封面）。点小窗铺满整窗，歌词挪到画面
-// 底下，一句一句、边唱边扫亮（卡拉 OK 的做法）；再点一下回小窗。
+// 满屏播放器 MV 影院模式里的视频画布、右上角弹幕/清晰度悬浮药丸与卡拉 OK 进度计算。
 //
 // # 画面怎么到屏幕上
 //
@@ -14,28 +8,26 @@
 package ui
 
 import (
-	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
 	"image"
 	"time"
 
 	"github.com/ShellMonster/PudMusic/internal/app"
 	"github.com/ShellMonster/PudMusic/internal/service/lyrics"
 	"github.com/ShellMonster/PudMusic/internal/service/video"
-	"github.com/ShellMonster/PudMusic/internal/ui/widgets/pud"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/scale"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/scrim"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/space"
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
 	"github.com/egoist/mygo/ui"
 )
 
 const (
-	fullVideoKey       = "full:video"
-	fullVideoBadgeKey  = "full:video:badge"
-	fullVideoInKey     = "full:video:in-window"
-	fullVideoScreenKey = "full:video:screen"
+	fullVideoKey        = "full:video"
+	fullVideoScreenKey  = "full:video:screen"
+	fullVideoDanmakuKey = "full:cinema:danmaku"
 
-	fullVideoEdge   = 10
-	fullVideoRadius = 8
+	fullVideoEdge   = 14
+	fullVideoRadius = 14
 	// 画面停下后再要多久的帧（等拖动进度之后解码器追上来）。
 	videoIdleFrames = time.Second
 
@@ -66,107 +58,86 @@ func (v *videoView) reset() { v.bm, v.w, v.h, v.frame, v.qOpen = nil, 0, 0, time
 
 // drawVideo 取帧、上传、画。radius 为 0 就是直角。
 func (s *Shell) drawVideo(p *ui.Painter, r ui.Rect, radius float32) {
+	p.Fill(r, ui.RGBA(0, 0, 0, 1), radius)
+	if s.app == nil || s.fullClosing() || s.app.VideoPhase() == app.VideoOff {
+		return
+	}
 	v := &s.vv
 	st := s.app.Snapshot()
 	if f, ok := s.app.VideoFrame(st.Position); ok {
 		v.upload(f, p.Now())
 	}
-	p.Fill(r, ui.RGBA(0, 0, 0, 1), radius)
 	if v.bm != nil {
 		p.Clip(r, radius, func() { p.Image(v.bm, r, ui.Contain) })
 	}
-	if st.Playing || p.Now().Sub(v.frame) < videoIdleFrames || v.bm == nil {
+	if s.presence.seen() && (st.Playing || p.Now().Sub(v.frame) < videoIdleFrames || v.bm == nil) {
 		p.AnimationFrame()
 	}
 }
 
-// viewVideoBadge 是封面右下角的「看视频」胶囊（原型 `.vbadge`：右 12 下 12、高 32、左右 12、
-// 黑 66% 底、白字 12 号 600、14 的视频图标，缝 6）。
-func (s *Shell) viewVideoBadge(c *ui.Context) {
-	b := ui.ButtonBase(c).Key(fullVideoBadgeKey).Label("看视频").
-		Absolute().Right(12).Bottom(12).Height(32).PaddingX(space.Px12).Gap(space.Px6).
-		AlignItems(ui.Center).Radius(tok.Pill).Background(ui.RGBA(0, 0, 0, scrim.VideoBadge)).Cursor(ui.CursorPointer)
-	b.Children(func() {
-		white := ui.RGB(255, 255, 255)
-		ui.Icon(c, pud.Icon("video")).FontSize(14).TextColor(white)
-		ui.Text(c, "看视频").FontSize(scale.Font(c, scale.Size12)).FontWeight(600).TextColor(white).SingleLine()
-	})
-	if b.Clicked() {
-		s.app.StartVideo()
-	}
-}
-
-// viewVideoWindow 是封面位置上的视频小窗，w×h 是它的框。
+// viewVideoWindow 是 MV 影院里的 16:9 高清视频画布，w×h 是它的框。
+// 右上角悬浮「弹幕：开/关」与清晰度选择药丸（以及系统全屏切换键）。
 func (s *Shell) viewVideoWindow(c *ui.Context, phase app.VideoPhase, w, h float32, big bool) {
-	label := "视频，点击全屏"
-	if big {
-		label = "视频，点击退出全屏"
-	}
-	box := ui.Box(c).Key(fullVideoKey).Role(ui.RoleButton).Label(label).
+	box := ui.Box(c).Key(fullVideoKey).Role(ui.RoleButton).Label("MV 影院画面").
 		Absolute().Left(0).Top(0).Size(w, h).Cursor(ui.CursorPointer)
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		s.drawVideo(p, r, fullVideoRadius)
 	})
 	box.Children(func() {
-		if phase == app.VideoLoading || s.vv.bm == nil {
+		if !s.fullClosing() && phase != app.VideoOff && (phase == app.VideoLoading || s.vv.bm == nil) {
 			ui.Box(c).Absolute().Left(0).Top(0).Size(w, h).Center().Children(func() {
 				ui.Spinner(c).Label("正在加载视频")
 			})
 		}
 	})
 	if box.Clicked() {
-		s.full.theater = !big
-		if !s.full.theater {
-			s.setScreenFull(false)
-		}
+		s.runShortcut("togglePlay")
 	}
-	s.viewVideoModeKeys(c, big, fullVideoEdge, fullVideoEdge, 0)
+	s.viewVideoOverlayPills(c, fullVideoEdge, fullVideoEdge)
 }
 
-// viewVideoModeKeys 是「两种全屏」那一对键，**图标不同、名字不同**：
-//
-//	窗口内全屏   斜向双箭头（expand）：视频撑满这扇窗口，窗口大小不变
-//	屏幕全屏     四角括号（fullscreen）：整个窗口进系统全屏
-//
-// on 是已经在影院里（那时两枚都变成「退出」）。right/bottom 是它离父盒右、下沿的距离。
-func (s *Shell) viewVideoModeKeys(c *ui.Context, on bool, right, bottom, top float32) {
-	row := ui.Row(c).Key("full:video:modes").Absolute().Right(right).Gap(space.Px6)
-	if top > 0 {
-		row = row.Top(top)
-	} else {
-		row = row.Bottom(bottom)
-	}
+// viewVideoOverlayPills 是 MV 影院画布右上角的悬浮药丸栏：弹幕开/关、视频画质、屏幕全屏。
+func (s *Shell) viewVideoOverlayPills(c *ui.Context, right, top float32) {
+	row := ui.Row(c).Key("full:video:modes").Absolute().Right(right).Top(top).Gap(space.Px6).AlignItems(ui.Center)
 	row.Children(func() {
-		s.viewVideoQuality(c, right, bottom, top)
-		inLabel, scrLabel := "窗口内全屏", "屏幕全屏"
-		if on {
-			inLabel = "退出窗口内全屏"
-		}
+		s.viewVideoDanmakuPill(c)
+		s.viewVideoQuality(c, right, 0, top)
+		scrLabel := "屏幕全屏"
 		if s.fullScreen {
 			scrLabel = "退出屏幕全屏"
 		}
-		if s.videoModeKey(c, fullVideoInKey, iconExpand, inLabel).Clicked() {
-			s.full.theater = !on
-			if on {
-				s.setScreenFull(false)
-			}
-		}
 		if s.videoModeKey(c, fullVideoScreenKey, iconFullscreenLine, scrLabel).Clicked() {
-			if s.fullScreen {
-				s.setScreenFull(false)
-			} else {
-				s.full.theater = true
-				s.setScreenFull(true)
-			}
+			s.setScreenFull(!s.fullScreen)
 		}
 	})
 }
 
+// viewVideoDanmakuPill 是画布右上角的「弹幕：开 / 弹幕：关」药丸（原型 `弹幕：开`）。
+func (s *Shell) viewVideoDanmakuPill(c *ui.Context) {
+	on := s.pagePrefs().ShowDanmaku
+	txt := "弹幕：关"
+	if on {
+		txt = "弹幕：开"
+	}
+	pill := ui.ButtonBase(c).Key(fullVideoDanmakuKey).Label(txt).
+		Height(28).PaddingX(space.Px10).Radius(tok.Pill).
+		Background(ui.RGBA(0, 0, 0, scrim.Media)).Border(1, ui.RGBA(255, 255, 255, 0.14)).
+		Center().Cursor(ui.CursorPointer)
+	pill.Children(func() {
+		ui.Text(c, txt).FontSize(scale.Font(c, scale.Size12)).FontWeight(600).
+			TextColor(ui.RGBA(255, 255, 255, 0.95)).SingleLine()
+	})
+	if pill.Clicked() {
+		s.setFullPrefs(func(p *app.FullPlayerPrefs) { p.ShowDanmaku = !on })
+	}
+}
+
 func (s *Shell) videoModeKey(c *ui.Context, key, name, label string) ui.Element {
 	b := ui.Box(c).Key(key).Role(ui.RoleButton).Label(label).Size(28, 28).
-		Radius(tok.Pill).Background(ui.RGBA(0, 0, 0, scrim.Media)).Center().Cursor(ui.CursorPointer)
+		Radius(tok.Pill).Background(ui.RGBA(0, 0, 0, scrim.Media)).Border(1, ui.RGBA(255, 255, 255, 0.14)).
+		Center().Cursor(ui.CursorPointer)
 	b.Children(func() {
-		ui.Icon(c, icon(name)).FontSize(16).TextColor(ui.RGBA(255, 255, 255, 0.95))
+		ui.Icon(c, icon(name)).FontSize(15).TextColor(ui.RGBA(255, 255, 255, 0.95))
 	})
 	return b
 }
@@ -242,10 +213,11 @@ func (s *Shell) viewVideoQuality(c *ui.Context, right, bottom, top float32) {
 	}
 	white := ui.RGBA(255, 255, 255, 0.95)
 	pill := ui.Box(c).Key(fullVideoQualityKey).Role(ui.RoleButton).Label("清晰度").
-		Height(28).PaddingX(space.Px10).Radius(tok.Pill).Background(ui.RGBA(0, 0, 0, scrim.Media)).
+		Height(28).PaddingX(space.Px10).Radius(tok.Pill).
+		Background(ui.RGBA(0, 0, 0, scrim.Media)).Border(1, ui.RGBA(255, 255, 255, 0.14)).
 		Center().Cursor(ui.CursorPointer)
 	pill.Children(func() {
-		ui.Text(c, cur.Label()).FontSize(13).TextColor(white)
+		ui.Text(c, cur.Label()).FontSize(12).FontWeight(600).TextColor(white).SingleLine()
 	})
 	if pill.Clicked() {
 		s.vv.qOpen = !s.vv.qOpen
@@ -256,16 +228,16 @@ func (s *Shell) viewVideoQuality(c *ui.Context, right, bottom, top float32) {
 	menu := ui.Column(c).Key("full:video:quality:menu").Absolute().Right(0).Gap(space.Px2).Padding(space.Px6).
 		Radius(tok.R10).Background(ui.RGBA(0, 0, 0, scrim.Badge))
 	if top > 0 {
-		menu = menu.Top(36)
+		menu = menu.Top(34)
 	} else {
-		menu = menu.Bottom(36)
+		menu = menu.Bottom(34)
 	}
 	menu.Children(func() {
 		for i := len(list) - 1; i >= 0; i-- {
 			q := list[i]
 			col := ui.RGBA(255, 255, 255, 0.75)
 			if q == cur {
-				col = ui.Color{R: 0xE8, G: 0x8A, B: 0x5E, A: 255}
+				col = ui.Color{R: 0x38, G: 0xBD, B: 0xF8, A: 255}
 			}
 			item := ui.Box(c).Key(fullVideoQItemKey + q.Label()).Role(ui.RoleButton).Label(q.Label()).
 				Height(30).PaddingX(space.Px12).Radius(tok.R6).Center().Cursor(ui.CursorPointer)

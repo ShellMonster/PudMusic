@@ -96,6 +96,33 @@ func paintSpectrum(p *ui.Painter, r ui.Rect, bars []float32, color ui.Color) {
 	}
 }
 
+// paintStudioSpectrum 是声学工作台（频谱与 EQ 模式）的多柱频谱画法（原型 `.spectrum-bars`）：
+// 圆角更柔和（3px）、静止基线 6px、每帧零分配。
+func paintStudioSpectrum(p *ui.Painter, r ui.Rect, bars []float32, color ui.Color) {
+	n := len(bars)
+	if n == 0 {
+		return
+	}
+	const (
+		studioBarRatio  = 0.72
+		studioBarRadius = 3
+		studioRestH     = 6
+	)
+	cell := r.W / float32(n)
+	barW := max(cell*studioBarRatio, 2)
+	pad := (cell - barW) / 2
+	bottom := r.Y + r.H
+	for i, v := range bars {
+		h := max(v*r.H, studioRestH)
+		p.Fill(ui.Rect{
+			X: r.X + float32(i)*cell + pad,
+			Y: bottom - h,
+			W: barW,
+			H: h,
+		}, color, studioBarRadius)
+	}
+}
+
 // spectrumColorOf 是偏好里那个颜色串该画成什么颜色。
 //
 // 空串（= 走默认）和认不出来的串都落到 `#666`。认不出来还照画的话，界面上是

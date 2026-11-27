@@ -135,7 +135,7 @@ func (s *Shell) viewFullPrefsContent(c *ui.Context) {
 	if s.app.VideoAvailable() {
 		ui.Box(c).FillWidth().Height(1).Background(tok.Full.Line).Margin(space.Px6, space.Px4)
 		_, cur := s.app.VideoQualities()
-		pud.PopText(c, "视频画质："+cur.Label()+"（在播放视频时点右上角的画质键改）")
+		pud.PopText(c, "视频画质："+cur.Label()+"（在 MV 影院右上角切换）")
 	}
 }
 

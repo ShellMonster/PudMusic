@@ -7,6 +7,7 @@ package ui
 
 import (
 	"math"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -27,14 +28,15 @@ func openFullDirect(t *testing.T, s *Shell, tt *mygoui.Tester) {
 
 func within(a, b, tol float32) bool { return math.Abs(float64(a-b)) <= float64(tol) }
 
-// TestTheFullPlayerHasEveryControlOfThePrototype：顶栏、底栏三组控制都在，名字是原型 aria-label。
+// TestTheFullPlayerHasEveryControlOfThePrototype：顶栏三态切换器、底栏三组控制都在。
 func TestTheFullPlayerHasEveryControlOfThePrototype(t *testing.T) {
 	s, tt, _ := fullLyricsTester(t)
 	openFullDirect(t, s, tt)
 	mode := "切换播放模式：" + s.app.Snapshot().PlayMode.Desc()
 	for _, label := range []string{
 		mode, "收起满屏播放器", "打开播放列表",
-		"倍速", "显示弹幕",
+		"歌词舞台", "MV 影院", "频谱与 EQ", "开关歌词翻译",
+		"倍速", "显示弹幕", "桌面悬浮歌词",
 		"上一首", "播放", "下一首", "睡眠定时",
 		"均衡器", "满屏播放器偏好", "切换到迷你播放器",
 		"播放进度", "歌词提前 0.5 秒", "歌词延后 0.5 秒", "歌词字号减小", "歌词字号增大", "找歌词",
@@ -45,10 +47,10 @@ func TestTheFullPlayerHasEveryControlOfThePrototype(t *testing.T) {
 	}
 }
 
-// TestTheFullPlayerLaysOutLikeThePrototype：1200×800 下各块的位置（原型截图量出来的）。
+// TestTheFullPlayerLaysOutLikeThePrototype：1200×800 下各块的位置（对齐 PC 声学工作台三态原型）。
 //
-//	收起键 x=20 / y=16；封面 440 见方，x=128；播放键 64 见方、中心在窗口正中；
-//	右栏歌词来源行在 y=84、旋钮行在 y=646。
+//	收起键 x=20 / y=16；封面 400 见方（暂停缩 0.93 → 372），x=94 y=106；
+//	播放键 52 见方、中心在窗口正中 x=600；右栏旋钮行在 y=600。
 func TestTheFullPlayerLaysOutLikeThePrototype(t *testing.T) {
 	s, tt, _ := fullLyricsTester(t)
 	openFullDirect(t, s, tt)
@@ -60,8 +62,8 @@ func TestTheFullPlayerLaysOutLikeThePrototype(t *testing.T) {
 	if !ok {
 		t.Fatalf("没有播放键：%q", tt.Texts())
 	}
-	if !within(play.W, 64, 1) || !within(play.H, 64, 1) {
-		t.Errorf("播放键 %.1f×%.1f，want 64×64", play.W, play.H)
+	if !within(play.W, 52, 1) || !within(play.H, 52, 1) {
+		t.Errorf("播放键 %.1f×%.1f，want 52×52", play.W, play.H)
 	}
 	if cx := play.X + play.W/2; !within(cx, 600, 1) {
 		t.Errorf("播放键中心 x=%.1f，want 窗口正中 600", cx)
@@ -70,13 +72,13 @@ func TestTheFullPlayerLaysOutLikeThePrototype(t *testing.T) {
 	if !ok {
 		t.Fatalf("没有封面：%q", tt.Texts())
 	}
-	// 暂停时封面缩到 0.94（`.full.paused .full-cover`），中心不动：440×0.94 = 413.6，x = 128 + 13.2。
-	if !within(cover.W, 413.6, 1) || !within(cover.H, 413.6, 1) || !within(cover.X, 141.2, 1) || !within(cover.Y, 117.2, 1) {
-		t.Errorf("封面 = %+v，want 413.6 见方（440 缩 0.94）x=141.2 y=117.2", cover)
+	// 暂停时封面缩到 0.93（原型 `.full-art.paused`），中心不动：400×0.93 = 372，x = 80 + 14，y = 92 + 14。
+	if !within(cover.W, 372, 1) || !within(cover.H, 372, 1) || !within(cover.X, 94, 1) || !within(cover.Y, 106, 1) {
+		t.Errorf("封面 = %+v，want 372 见方（400 缩 0.93）x=94 y=106", cover)
 	}
 	off, _ := tt.Find("歌词提前 0.5 秒")
-	if !within(off.Y, 646, 1) || !within(off.W, 32, 1) {
-		t.Errorf("歌词旋钮 = %+v，want y=646、32 见方", off)
+	if !within(off.Y, 600, 1) || !within(off.W, 32, 1) {
+		t.Errorf("歌词旋钮 = %+v，want y=600、32 见方", off)
 	}
 }
 
@@ -344,19 +346,19 @@ func TestClickingALyricSeeksToIt(t *testing.T) {
 	}
 }
 
-// TestTheSpectrumRowIsAlwaysThereAndRestsAtThreePixels：频谱 64 根；没有谱时落到 3 像素底排；
-// 关掉频谱那一行照样占着（高 40）。
+// TestTheSpectrumRowIsAlwaysThereAndRestsAtThreePixels：歌词舞台极简频谱行在底栏占位（高 18），
+// 关闭频谱偏好后位置不变；频谱与 EQ 模式展示 96 高的多柱频谱。
 func TestTheSpectrumRowIsAlwaysThereAndRestsAtThreePixels(t *testing.T) {
-	s, tt, _ := fullTester(t)
+	s, tt, _ := fullLyricsTester(t)
 	openFullDirect(t, s, tt)
 	r, ok := tt.Find("频谱")
 	if !ok {
 		t.Fatalf("没有频谱：%q", tt.Texts())
 	}
-	if !within(r.H, 40, 0.5) {
-		t.Errorf("频谱高 %.1f，want 40", r.H)
+	if !within(r.H, 18, 0.5) {
+		t.Errorf("底栏极简频谱高 %.1f，want 18", r.H)
 	}
-	// 频谱关了：位置不变（visibility: hidden）。
+	// 频谱关了：位置不变。
 	p := s.app.FullPlayerPrefs()
 	p.ShowSpectrum = false
 	s.app.SetFullPlayerPrefs(p)
@@ -364,8 +366,254 @@ func TestTheSpectrumRowIsAlwaysThereAndRestsAtThreePixels(t *testing.T) {
 	if r2, ok := tt.Find("频谱"); ok && !within(r2.Y, r.Y, 0.5) {
 		t.Errorf("关了频谱之后那一行挪了位置：%.1f → %.1f", r.Y, r2.Y)
 	}
-	if got := fullBottomH; got != 209 {
-		t.Errorf("底栏总高 = %d，want 209", got)
+	if got := fullBottomH; got != 156 {
+		t.Errorf("底栏总高 = %d，want 156", got)
+	}
+}
+
+// TestFullPlayerThreeModeStageSwitching 锁定三态舞台切换（歌词舞台 / MV 影院 / 频谱与 EQ）：
+// 本地音频切入 MV 影院展示无视频提示与「返回歌词舞台」按钮；切入「频谱与 EQ」展示多柱频谱与十段 EQ，
+// 点选预设实时写入设置；切回「歌词舞台」恢复同步歌词。
+func TestFullPlayerThreeModeStageSwitching(t *testing.T) {
+	s, tt, _ := fullLyricsTester(t)
+	if err := s.app.MountSettings(filepath.Join(t.TempDir(), app.SettingsFileName)); err != nil {
+		t.Fatal(err)
+	}
+	s.app.PutLyrics(fullTestLRC, "[00:00.00]First\n")
+	openFullDirect(t, s, tt)
+
+	// 1. 默认：歌词舞台
+	if s.full.mode != fullModeLyrics || !tt.HasText("第一句") {
+		t.Fatalf("默认应为歌词舞台且显示同步歌词：mode=%v texts=%q", s.full.mode, tt.Texts())
+	}
+
+	// 2. 切到 MV 影院（本地音频无视频 → 提示卡 + 返回歌词舞台）
+	if err := tt.Click("MV 影院"); err != nil {
+		t.Fatalf("点不了 MV 影院：%v", err)
+	}
+	tt.Frame()
+	if s.full.mode != fullModeMV {
+		t.Fatalf("点 MV 影院后 mode=%v，want fullModeMV", s.full.mode)
+	}
+	if !tt.HasText("当前曲目无视频画面") {
+		t.Errorf("无视频曲目切到 MV 影院应显示提示卡：%q", tt.Texts())
+	}
+	if err := tt.Click("返回歌词舞台"); err != nil {
+		t.Fatalf("点不了返回歌词舞台：%v", err)
+	}
+	tt.Frame()
+	if s.full.mode != fullModeLyrics || !tt.HasText("第一句") {
+		t.Fatalf("点返回歌词舞台后未回到歌词舞台：mode=%v texts=%q", s.full.mode, tt.Texts())
+	}
+
+	// 3. 切到 频谱与 EQ
+	if err := tt.Click("频谱与 EQ"); err != nil {
+		t.Fatalf("点不了频谱与 EQ：%v", err)
+	}
+	tt.Frame()
+	if s.full.mode != fullModeStudio {
+		t.Fatalf("点频谱与 EQ 后 mode=%v，want fullModeStudio", s.full.mode)
+	}
+	specRect, ok := tt.Find("频谱")
+	if !ok || !within(specRect.H, 96, 1) {
+		t.Errorf("频谱与 EQ 模式下应展示 96 高的多柱频谱：ok=%v rect=%+v", ok, specRect)
+	}
+	if !tt.HasText("实时十段均衡器（EQ）") {
+		t.Errorf("频谱与 EQ 模式下缺少十段 EQ 卡片：%q", tt.Texts())
+	}
+	if _, ok := tt.Find("声学均衡器 31 Hz"); !ok {
+		t.Errorf("缺少十段 EQ 滑杆：%q", tt.Texts())
+	}
+	if err := tt.Click("声学预设 摇滚"); err != nil {
+		t.Fatalf("点不了声学 EQ 预设：%v（文字 %q）", err, tt.Texts())
+	}
+	tt.Frame()
+	if got := s.app.SettingsSnapshot().EQPreset; got != "rock" {
+		t.Errorf("点选摇滚预设后 EQPreset=%q，want rock", got)
+	}
+
+	// 4. 切回歌词舞台
+	if err := tt.Click("歌词舞台"); err != nil {
+		t.Fatalf("切回歌词舞台失败：%v", err)
+	}
+	tt.Frame()
+	if s.full.mode != fullModeLyrics || !tt.HasText("第一句") {
+		t.Fatalf("切回歌词舞台后歌词未恢复：mode=%v texts=%q", s.full.mode, tt.Texts())
+	}
+}
+
+// TestFullPlayerNarrowWindowKeepsSyncedLyricsVisible 锁定窄窗（≤1024）下不再隐藏歌词：
+// 顶部展示 64×64 紧凑曲目头，下方通栏保留同步歌词且仍可点击跳转。
+// 曾经出错的行为：窗口 ≤1024 时整个右栏歌词不画。
+func TestFullPlayerNarrowWindowKeepsSyncedLyricsVisible(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		w, h int
+	}{
+		{"900x700", 900, 700},
+		{"760x640", 760, 640},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, tt, _ := fullLyricsTester(t)
+			tt.SetSize(tc.w, tc.h)
+			s.app.PutLyrics(fullTestLRC, "")
+			s.openFullPlayer()
+			tt.Frame()
+			settleFull(t, tt)
+
+			cover, ok := tt.Find("当前封面")
+			if !ok {
+				t.Fatalf("窄窗 %s 缺少紧凑曲目头封面：%q", tc.name, tt.Texts())
+			}
+			if !within(cover.W, 64, 1) || !within(cover.H, 64, 1) {
+				t.Errorf("窄窗 %s 封面 %.1f×%.1f，want 64×64", tc.name, cover.W, cover.H)
+			}
+			lyBox, ok := tt.Find("满屏歌词")
+			if !ok {
+				t.Fatalf("窄窗 %s 隐藏了同步歌词框：%q", tc.name, tt.Texts())
+			}
+			if !tt.HasText("第二句") {
+				t.Fatalf("窄窗 %s 看不到同步歌词内容：%q", tc.name, tt.Texts())
+			}
+			if lyBox.Y < cover.Y+cover.H {
+				t.Errorf("窄窗 %s 歌词框顶 %.1f 压进了紧凑封面底 %.1f", tc.name, lyBox.Y, cover.Y+cover.H)
+			}
+			// 点击视口内可见的歌词行（第二句，01.00）照样跳转。
+			line, ok := tt.Find("第二句")
+			if !ok {
+				t.Fatalf("窄窗 %s 找不到第二句：%q", tc.name, tt.Texts())
+			}
+			tt.ClickAt(line.X+line.W/2, line.Y+line.H/2)
+			tt.Frame()
+			if pos := s.app.Snapshot().Position; pos < 900*time.Millisecond {
+				t.Errorf("窄窗 %s 点第二句后位置 = %v，want >= 0.9s（line=%+v lyBox=%+v）", tc.name, pos, line, lyBox)
+			}
+		})
+	}
+}
+
+// TestFullPlayerStudioSpectrumStopsWhenPausedOrHidden 锁定频谱与 EQ 模式下：
+// 播放且可见时申报 SpectrumFull 并要帧；窗口不可见或暂停后停止申报 SpectrumFull 且不再要帧。
+func TestFullPlayerStudioSpectrumStopsWhenPausedOrHidden(t *testing.T) {
+	s, tt, _ := fullTester(t)
+	s.openFullPlayer()
+	tt.Frame()
+	if err := tt.Click("频谱与 EQ"); err != nil {
+		t.Fatalf("切不到频谱与 EQ：%v", err)
+	}
+	// 走完进场动画，避免进场动画干扰 FramePending 判定。
+	for range 5 {
+		tt.Advance(300 * time.Millisecond)
+		tt.Frame()
+	}
+
+	// 1. 播放中 + 窗口可见：申报频谱且要帧。
+	if !s.app.SpectrumWantedFor(app.SpectrumFull) {
+		t.Fatal("播放且可见的频谱与 EQ 模式没有申报 SpectrumFull")
+	}
+	if !tt.FramePending() {
+		t.Fatal("播放且可见的频谱与 EQ 模式没有请求下一帧")
+	}
+
+	// 2. 窗口不可见（失焦）：停申报且停帧。
+	s.noteWindow(func(p *windowPresence) { p.focused = false })
+	tt.Frame()
+	if s.app.SpectrumWantedFor(app.SpectrumFull) {
+		t.Error("窗口不可见时频谱与 EQ 模式仍在申报 SpectrumFull")
+	}
+	if tt.FramePending() {
+		t.Error("窗口不可见时频谱与 EQ 模式仍在请求帧")
+	}
+
+	// 3. 窗口恢复可见，但暂停播放：停申报且停帧。
+	s.noteWindow(func(p *windowPresence) { p.focused = true })
+	s.app.Pause()
+	tt.Frame()
+	settleFull(t, tt)
+	tt.Frame()
+	if s.app.SpectrumWantedFor(app.SpectrumFull) {
+		t.Error("暂停时频谱与 EQ 模式仍在申报 SpectrumFull")
+	}
+	if tt.FramePending() {
+		t.Error("暂停时频谱与 EQ 模式仍在请求帧")
+	}
+	if _, ok := tt.Find("频谱"); !ok {
+		t.Error("暂停时频谱与 EQ 模式丢失了频谱占位框")
+	}
+
+	// 4. 恢复播放后开始退场（fullClosing）：立刻停申报 SpectrumFull。
+	s.app.Play()
+	tt.Frame()
+	if !s.app.SpectrumWantedFor(app.SpectrumFull) {
+		t.Fatal("恢复播放后频谱与 EQ 模式未重新申报 SpectrumFull")
+	}
+	s.closeFullPlayer()
+	tt.Frame()
+	if !s.fullClosing() {
+		t.Fatal("closeFullPlayer 后应处于 fullClosing 退场状态")
+	}
+	if s.app.SpectrumWantedFor(app.SpectrumFull) {
+		t.Error("退场动画期间频谱与 EQ 模式仍在申报 SpectrumFull")
+	}
+}
+
+// TestFullPlayerMiniSpectrumStopsWhenPausedHiddenOrClosing 锁定歌词舞台底栏频谱的严格门控：
+// 暂停、窗口不可见或退场时停止申报 SpectrumFull 且不请求动画帧，同时保持占位框高度稳定。
+// 曾经出错的行为：暂停或隐藏时仍调用 SpectrumBars。
+func TestFullPlayerMiniSpectrumStopsWhenPausedHiddenOrClosing(t *testing.T) {
+	s, tt, _ := fullTester(t)
+	s.app.SetFullPlayerPrefs(app.FullPlayerPrefs{ShowSpectrum: true})
+	s.openFullPlayer()
+	for range 5 {
+		tt.Advance(300 * time.Millisecond)
+		tt.Frame()
+	}
+	if !s.app.SpectrumWantedFor(app.SpectrumFull) || !tt.FramePending() {
+		t.Fatalf("播放且可见时底栏频谱未启动：wanted=%v pending=%v",
+			s.app.SpectrumWantedFor(app.SpectrumFull), tt.FramePending())
+	}
+
+	// 1. 窗口不可见：停申报、停帧。
+	s.noteWindow(func(p *windowPresence) { p.focused = false })
+	tt.Frame()
+	if s.app.SpectrumWantedFor(app.SpectrumFull) || tt.FramePending() {
+		t.Errorf("窗口不可见时底栏频谱未停：wanted=%v pending=%v",
+			s.app.SpectrumWantedFor(app.SpectrumFull), tt.FramePending())
+	}
+
+	// 2. 窗口可见但暂停：停申报、停帧，占位框仍存在。
+	s.noteWindow(func(p *windowPresence) { p.focused = true })
+	s.app.Pause()
+	tt.Frame()
+	settleFull(t, tt)
+	tt.Frame()
+	if s.app.SpectrumWantedFor(app.SpectrumFull) || tt.FramePending() {
+		t.Errorf("暂停时底栏频谱未停：wanted=%v pending=%v",
+			s.app.SpectrumWantedFor(app.SpectrumFull), tt.FramePending())
+	}
+	if _, ok := tt.Find("频谱"); !ok {
+		t.Error("暂停时底栏频谱占位框丢失")
+	}
+
+	// 3. 恢复播放后开始退场：立刻停申报 SpectrumFull。
+	s.app.Play()
+	tt.Frame()
+	if !s.app.SpectrumWantedFor(app.SpectrumFull) {
+		t.Fatal("恢复播放后底栏频谱未重新申报 SpectrumFull")
+	}
+	s.closeFullPlayer()
+	tt.Frame()
+	if !s.fullClosing() {
+		t.Fatal("closeFullPlayer 后应处于 fullClosing 退场状态")
+	}
+	if s.app.SpectrumWantedFor(app.SpectrumFull) {
+		t.Error("退场动画期间底栏频谱仍在申报 SpectrumFull")
+	}
+
+	// 4. wantFullSpectrum 在 s.app == nil 时安全返回 false。
+	nilShell := &Shell{}
+	if nilShell.wantFullSpectrum(app.State{Playing: true}, app.FullPlayerPrefs{ShowSpectrum: true}) {
+		t.Error("s.app 为 nil 时 wantFullSpectrum 应当返回 false")
 	}
 }
 

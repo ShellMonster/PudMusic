@@ -1,29 +1,18 @@
-// 全屏播放器（「深夜唱片行」§0′.T4，原型 `openFull` / `syncFull`）。
+// 全屏播放器（PC 声学工作台三态沉浸舞台，原型 `.full-player` / `renderFullPlayer`）。
 //
-// # 结构（原型 `.full`：三行网格 auto / 1fr / auto）
+// # 结构（三行：顶栏 / 三态舞台 / 底栏）
 //
-//	顶栏   收起键 · `NOW PLAYING · i / n` · 评论 · 队列         （fullplayer_stage.go）
-//	中间   左栏：封面 / 视频小窗 · 歌名 · 歌手 · 播放量 · 赞 / 喜欢   （fullplayer_stage.go）
-//	       右栏：歌词来源 + 原文 / 翻译 chip · 歌词 · 旋钮           （fullplayer_lyrics.go）
-//	       影院（cinema）：视频居中 + 一行卡拉 OK 歌词，盖住两栏
-//	底栏   频谱 · 章节名 · 进度 · 控制区                        （fullplayer_bottom.go）
+//	顶栏   收起键 · NOW PLAYING · 居中三态切换药丸（歌词舞台 | MV 影院 | 频谱与 EQ）· 译 · 封面墙 · 评论 · 队列 （fullplayer_stage.go）
+//	舞台   模式 1（歌词舞台）：宽窗（>1024）两栏封面 + 同步歌词；窄窗（≤1024）顶部 64×64 紧凑曲目条 + 通栏同步歌词
+//	       模式 2（MV 影院）：居中 16:9 高清视频画布 + 右上角弹幕/清晰度悬浮药丸 + 底部双行卡拉 OK / 译文歌词
+//	       模式 3（频谱与 EQ）：紧凑曲目头 + 实时多柱频谱可视化 + 半透明十段均衡器（EQ）卡片
+//	       封面墙（独立浮层切换）：铺满中间区域的播放队列封面墙
+//	底栏   章节名 · 居中进度条（左右等宽 mm:ss + 章节标记）· 居中主控区（喜欢 / 上一首 / 52×52 白色播放键 / 下一首 / 桌面歌词 + 左右快捷控制）（fullplayer_bottom.go）
 //
 // # 固定暗色
 //
-// 深浅主题下它都是同一套暗色（`tok.Full`）：底是 `#0B0B0C` 和封面取色按 30% 混出来的色，
-// 上面叠一层 50% 的模糊封面。里面的 `pud` 组件靠 `pud.WithFull` 取暗色那一档令牌
-// （原型 `.full` 把 `--text` / `--surface` / `--line` 等整套变量改写了）。
-//
-// # 位置自己算
-//
-// 两栏、封面、歌词、旋钮都是按窗口尺寸**算出矩形**再 `Absolute` 摆（`fullGeometry`），
-// 而不是靠 flex：弹幕那一层是另一个浮层，要知道封面此刻在窗口里的哪一块
-// （`fullPlayer.coverRect`）。
-//
-// # 与旧版（Biu 版）的差别
-//
-// 旧版的「指针三秒不动就藏界面 / 点空白处切换显隐」、右边的分集把手和面板、点封面开
-// 全屏视频都是原型没有的入口，已删除（分集的数据层和播放条上的分集抽屉不动）。
+// 深浅主题下它都是同一套暗色（`tok.Full`）：底是 `#0A0B0E` 和封面取色混出来的径向氛围暗底，
+// 上面叠一层 50% 的模糊封面。里面的 `pud` 组件靠 `pud.WithFull` 取暗色那一档令牌。
 //
 // 🔴 铁律二：这里**不调 SetTheme**。它在 `viewMain` 的同一个 build pass 里建
 // （`viewMain` 第一行就 `applyFrameTheme` 过）。
@@ -32,7 +21,9 @@
 package ui
 
 import (
+	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ShellMonster/PudMusic/internal/app"
@@ -49,44 +40,79 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 全屏播放器的尺寸（原型 `.full-*` CSS，646–711 行 + 855–894 行）。
+// fullStageMode 是全屏播放器的三种舞台模式（原型 `state.fullMode`）。
+type fullStageMode uint8
+
+const (
+	// fullModeLyrics 是默认模式：歌词舞台。
+	fullModeLyrics fullStageMode = iota
+	// fullModeMV 是 MV 影院模式。
+	fullModeMV
+	// fullModeStudio 是频谱与 EQ 声学工作台模式。
+	fullModeStudio
+)
+
+// 全屏播放器的尺寸（对齐 PC 声学工作台原型 `.full-*`）。
 const (
 	// fullTopH 是顶栏高：上下各 16 + 36 的图标键。
 	fullTopH = 68
-	// fullTopPadX 是顶栏左右内边距（原型 `.full-top { padding: 16px 20px }`）。
+	// fullTopPadX 是顶栏左右内边距。
 	fullTopPadX = 20
-	// fullBottomPadTop / fullBottomPadBottom 是底栏上下内边距（`padding: 8px 80px 28px`）。
-	fullBottomPadTop    = 8
-	fullBottomPadBottom = 28
-	// fullBottomGap 是底栏里各行之间的缝（`gap: 12px`）。
-	fullBottomGap = 12
-	// fullSpectrumH 是频谱高（`.spectrum { height: 40px }`）；隐藏频谱时这一行照样占着
-	// （`visibility: hidden`）。
+	// fullBottomPadTop / fullBottomPadBottom 是底栏上下内边距。
+	fullBottomPadTop    = 10
+	fullBottomPadBottom = 22
+	// fullBottomGap 是底栏里各行之间的缝。
+	fullBottomGap = 10
+	// fullSpectrumH 保留给频谱截图测试使用（旧底栏频谱高度 40）。
 	fullSpectrumH = 40
-	// fullChapH 是章节名那一行的最小高（`min-height: 17px`）。
-	fullChapH = 17
-	// fullSeekH 是进度那一行的高（`.range { height: 16px }`）。
-	fullSeekH = 16
-	// fullPlayHit 是 64 的大播放键，fullPlayGlyph 是里面图形的边长（26）。
-	fullPlayHit   = 64
-	fullPlayGlyph = 26
-	// fullBottomH 是整条底栏的高：8 + 40 + 12 + 17 + 12 + 16 + 12 + 64 + 28。
-	fullBottomH = fullBottomPadTop + fullSpectrumH + fullBottomGap + fullChapH + fullBottomGap +
+	// fullMiniSpecH 是歌词舞台底栏可选的极简氛围频谱条高（18px，仅在歌词舞台且开启频谱偏好时绘制；
+	// 频谱与 EQ 模式使用舞台中央的 96px 多柱频谱）。
+	fullMiniSpecH = 18
+	// fullChapH 是章节名那一行的最小高。
+	fullChapH = 16
+	// fullSeekH 是进度那一行的高。
+	fullSeekH = 18
+	// fullPlayHit 是 52×52 白色圆形主播放键（原型 `width: 52px; height: 52px`），
+	// fullPlayGlyph 是里面图形的边长（22）。
+	fullPlayHit   = 52
+	fullPlayGlyph = 22
+	// fullBottomH 是整条底栏预留的高：10 + 18 + 16 + 10 + 18 + 10 + 52 + 22 = 156。
+	fullBottomH = fullBottomPadTop + fullMiniSpecH + fullChapH + fullBottomGap +
 		fullSeekH + fullBottomGap + fullPlayHit + fullBottomPadBottom
 
-	// fullCoverMax 是封面最大边（`.full-left { max-width: 440px }`）。
-	fullCoverMax = 440
-	// fullLeftGap 是封面和歌名那一块之间的缝（`.full-left { gap: 24px }`）。
-	fullLeftGap = 24
-	// fullInfoH 是歌名那一块的高：歌名 43 + 歌手 24 + 缝 8 + 播放量 17。
-	fullInfoH = 92
-	// fullLyricsMaxH 是歌词区最高（`.lyrics { max-height: 520px }`）。
-	fullLyricsMaxH = 520
-	// fullLyHeadH 是歌词来源那一行的高（chip 26）；fullKnobH 是旋钮行的高（32）。
+	// fullLyricsGridMaxW 是宽窗下歌词舞台两栏最大宽（原型 `.full-lyrics-grid { max-width: 1080px }`）。
+	fullLyricsGridMaxW = 1080
+	// fullCoverMax 是宽窗左栏封面最大边（原型 `minmax(280px, 400px)`）。
+	fullCoverMax = 400
+	// fullCoverRadius 是封面圆角（原型 `.full-art { border-radius: 16px }`）。
+	fullCoverRadius = 16
+	// fullLeftGap 是封面和歌名信息块之间的缝。
+	fullLeftGap = 20
+	// fullInfoH 是宽窗左栏歌名信息块的高：标题 + 歌手 + 徽章/MV 切换行 + 弹幕统计。
+	fullInfoH = 108
+	// fullLyricsMaxH 是歌词区最大高。
+	fullLyricsMaxH = 500
+	// fullLyHeadH 是歌词来源那一行的高；fullKnobH 是旋钮行的高。
 	fullLyHeadH = 26
 	fullKnobH   = 32
-	// fullRightGap 是右栏三行之间的缝（`.full-right { gap: 8px }`）。
+	// fullRightGap 是歌词区三行之间的缝。
 	fullRightGap = 8
+
+	// fullNarrowHeaderH / fullNarrowCoverSize 是窄窗（≤1024）顶部紧凑曲目条的高与封面边长（64×64）。
+	fullNarrowHeaderH   = 76
+	fullNarrowCoverSize = 64
+	fullNarrowHeaderGap = 12
+
+	// fullCinemaMaxW / fullCinemaKaraokeH / fullCinemaKaraokeGap 是 MV 影院画布与底部双行歌词尺寸。
+	fullCinemaMaxW       = 920
+	fullCinemaKaraokeH   = 58
+	fullCinemaKaraokeGap = 14
+
+	// fullStudioMaxW / fullStudioSpecMaxW / fullStudioSpecH / fullStudioSpecBars 是频谱与 EQ 模式尺寸。
+	fullStudioMaxW     = 740
+	fullStudioSpecMaxW = 680
+	fullStudioSpecH    = 96
+	fullStudioSpecBars = 32
 )
 
 // fullPadX 是中间和底栏左右的留白：窗口 > 1180 是 80，≤ 1180 是 40，≤ 760 是 20。
@@ -100,16 +126,15 @@ func fullPadX(winW float32) float32 {
 	return 80
 }
 
-// fullColGap 是两栏之间的缝：窗口 > 1180 是 64（原型 index.html:683 `.full-main { gap: 64px }`），
-// ≤ 1180 是 40（index.html:916 `@media (max-width: 1180px) { .full-main { gap: 40px } }`）。
+// fullColGap 是两栏之间的缝：窗口 > 1180 是 56（原型 `.full-lyrics-grid { gap: 56px }`），≤ 1180 是 40。
 func fullColGap(winW float32) float32 {
 	if winW <= 1180 {
 		return 40
 	}
-	return 64
+	return 56
 }
 
-// fullNarrowBelow 是窗口宽 ≤ 它时右栏（歌词）整个不画，封面居中（原型 `max-width: 1024px`）。
+// fullNarrowBelow 是窗口宽 ≤ 它时切入窄窗堆叠布局（顶部 64×64 曲目条 + 下方通栏同步歌词，不再隐藏歌词）。
 const fullNarrowBelow = 1024
 
 // fullGeo 是这一帧各块在窗口里的矩形。
@@ -117,89 +142,133 @@ type fullGeo struct {
 	winW, winH float32
 	padX       float32
 	narrow     bool
-	// mainTop / mainBottom 是中间那一块的上下沿（顶栏下沿、底栏上沿）。
+	// mainTop / mainBottom 是中间舞台的上下沿（顶栏下沿、底栏上沿）。
 	mainTop, mainBottom float32
-	// left 是左栏：封面（cover）+ 下面那一块歌名（info）。
+	// left 是宽窗左栏（或窄窗隐藏歌词时居中的封面与歌名）。
 	leftX, leftW float32
 	cover        ui.Rect
 	info         ui.Rect
-	// right 是右栏：歌词来源行、歌词、旋钮行。
+	// narrowHeader 是窄窗（≤1024）顶部 64×64 紧凑曲目条矩形。
+	narrowHeader ui.Rect
+	// right 是歌词区：歌词来源行、歌词、旋钮行（宽窗为右栏，窄窗为通栏堆叠在曲目条下方）。
 	rightX, rightW float32
 	lyHead         ui.Rect
 	lyrics         ui.Rect
 	knobs          ui.Rect
-	// cinema 是影院模式下视频那一块和卡拉 OK 那一行。
+	// cinema 是 MV 影院模式下 16:9 视频画布和底部双行歌词。
 	cinema, karaoke ui.Rect
+	// studio 是频谱与 EQ 模式的居中内容盒。
+	studio ui.Rect
 }
 
-// fullGeometry 算这一帧的几何。showCover 说封面开着没有，frameH 是左栏那一块的高
-// （封面是方的；视频小窗是 16:9）。
-func (s *Shell) fullGeometry(c *ui.Context, showCover, video bool) fullGeo {
+// fullGeometry 算这一帧各舞台块的几何。
+func (s *Shell) fullGeometry(c *ui.Context, showCover, showLyrics bool) fullGeo {
 	winW, winH := c.Size()
-	g := fullGeo{winW: winW, winH: winH, padX: fullPadX(winW), narrow: winW <= fullNarrowBelow,
-		mainTop: fullTopH, mainBottom: winH - fullBottomH}
-	avail := winW - 2*g.padX
-	gap := fullColGap(winW)
-	colW := (avail - gap) / 2
-	if g.narrow {
+	g := fullGeo{
+		winW:       winW,
+		winH:       winH,
+		padX:       fullPadX(winW),
+		narrow:     winW <= fullNarrowBelow,
+		mainTop:    fullTopH,
+		mainBottom: winH - fullBottomH,
+	}
+	avail := max(winW-2*g.padX, 240)
+	stageH := max(g.mainBottom-g.mainTop, 200)
+
+	if g.narrow && showLyrics {
+		// 窄窗（≤1024）且显示歌词：顶部 64×64 紧凑曲目条 + 下方通栏同步歌词，始终可见。
+		hdrW := min(float32(720), avail)
+		hdrX := (winW - hdrW) / 2
+		g.narrowHeader = ui.Rect{X: hdrX, Y: g.mainTop + 8, W: hdrW, H: fullNarrowHeaderH}
+		if showCover {
+			g.cover = ui.Rect{
+				X: hdrX,
+				Y: g.narrowHeader.Y + (fullNarrowHeaderH-fullNarrowCoverSize)/2,
+				W: fullNarrowCoverSize,
+				H: fullNarrowCoverSize,
+			}
+		}
+		g.rightX, g.rightW = hdrX, hdrW
+		lyTop := g.narrowHeader.Y + g.narrowHeader.H + fullNarrowHeaderGap
+		rem := max(g.mainBottom-8-lyTop, 180)
+		lyH := max(rem-fullLyHeadH-fullRightGap-fullRightGap-fullKnobH, 96)
+		g.lyHead = ui.Rect{X: g.rightX, Y: lyTop, W: g.rightW, H: fullLyHeadH}
+		g.lyrics = ui.Rect{X: g.rightX, Y: lyTop + fullLyHeadH + fullRightGap, W: g.rightW, H: lyH}
+		g.knobs = ui.Rect{X: g.rightX, Y: g.lyrics.Y + lyH + fullRightGap, W: g.rightW, H: fullKnobH}
+	} else if g.narrow {
+		// 窄窗且用户主动关闭歌词：居中大封面与曲目信息。
 		g.leftW = min(360, avail)
 		g.leftX = (winW - g.leftW) / 2
-	} else {
-		g.leftW = min(fullCoverMax, colW)
-		g.leftX = g.padX + colW - g.leftW
-		g.rightX, g.rightW = g.padX+colW+gap, colW
-	}
-
-	// 左栏：封面边长不超过窗口高给的余量（原型在 800 高时刚好 440）。
-	side := min(g.leftW, max(240, winH-360))
-	coverH := side
-	if video {
-		coverH = side * 9 / 16
-	}
-	hc := float32(fullInfoH)
-	if showCover {
-		hc += coverH + fullLeftGap
-	}
-	top := max(g.mainTop+36, g.mainTop+(g.mainBottom-g.mainTop-hc)/2)
-	g.cover = ui.Rect{X: g.leftX + (g.leftW-side)/2, Y: top, W: side, H: coverH}
-	if !showCover {
-		g.cover = ui.Rect{}
-	}
-	infoY := top
-	if showCover {
-		infoY = top + coverH + fullLeftGap
-	}
-	g.info = ui.Rect{X: g.leftX, Y: infoY, W: g.leftW, H: fullInfoH}
-
-	// 右栏：从 84 起，歌词最高 520，旋钮行不超过进度条上沿。
-	if !g.narrow {
-		seekTop := winH - fullBottomPadBottom - fullPlayHit - fullBottomGap - fullSeekH
-		maxBottom := seekTop - 2
-		colH := float32(fullLyHeadH + fullRightGap + fullLyricsMaxH + fullRightGap + fullKnobH)
-		lyH := float32(fullLyricsMaxH)
-		if avail := maxBottom - (g.mainTop + 16) - (colH - lyH); avail < lyH {
-			lyH = max(avail, 160)
-			colH = fullLyHeadH + fullRightGap + lyH + fullRightGap + fullKnobH
+		side := min(g.leftW, max(200, stageH-fullLeftGap-fullInfoH-16))
+		hc := float32(fullInfoH)
+		if showCover {
+			hc += side + fullLeftGap
 		}
-		top := max(g.mainTop+16, (g.mainTop+16+g.mainBottom-16-colH)/2)
-		g.lyHead = ui.Rect{X: g.rightX, Y: top, W: g.rightW, H: fullLyHeadH}
-		g.lyrics = ui.Rect{X: g.rightX, Y: top + fullLyHeadH + fullRightGap, W: g.rightW, H: lyH}
+		top := max(g.mainTop+12, g.mainTop+(stageH-hc)/2)
+		if showCover {
+			g.cover = ui.Rect{X: g.leftX + (g.leftW-side)/2, Y: top, W: side, H: side}
+		}
+		infoY := top
+		if showCover {
+			infoY = top + side + fullLeftGap
+		}
+		g.info = ui.Rect{X: g.leftX, Y: infoY, W: g.leftW, H: fullInfoH}
+	} else {
+		// 宽窗（>1024）：原型 `.full-lyrics-grid`（max-width 1080，左栏 280~400 + 缝 + 右栏 1fr）。
+		gridW := min(float32(fullLyricsGridMaxW), avail)
+		gridX := (winW - gridW) / 2
+		gap := fullColGap(winW)
+		g.leftW = min(float32(fullCoverMax), max(float32(280), (gridW-gap)*0.42))
+		g.leftX = gridX
+		g.rightX = gridX + g.leftW + gap
+		g.rightW = max(gridW-g.leftW-gap, 240)
+
+		side := min(g.leftW, max(220, stageH-fullLeftGap-fullInfoH-20))
+		hc := float32(fullInfoH)
+		if showCover {
+			hc += side + fullLeftGap
+		}
+		top := max(g.mainTop+12, g.mainTop+(stageH-hc)/2)
+		if showCover {
+			g.cover = ui.Rect{X: g.leftX + (g.leftW-side)/2, Y: top, W: side, H: side}
+		}
+		infoY := top
+		if showCover {
+			infoY = top + side + fullLeftGap
+		}
+		g.info = ui.Rect{X: g.leftX, Y: infoY, W: g.leftW, H: fullInfoH}
+
+		// 右栏歌词区：上下留 12px 呼吸，整体落在 [mainTop, mainBottom] 内不与底栏重叠。
+		maxLyH := stageH - 24 - fullLyHeadH - fullRightGap - fullRightGap - fullKnobH
+		lyH := min(float32(fullLyricsMaxH), max(maxLyH, 140))
+		colH := fullLyHeadH + fullRightGap + lyH + fullRightGap + fullKnobH
+		lyTop := max(g.mainTop+12, g.mainTop+(stageH-colH)/2)
+		g.lyHead = ui.Rect{X: g.rightX, Y: lyTop, W: g.rightW, H: fullLyHeadH}
+		g.lyrics = ui.Rect{X: g.rightX, Y: lyTop + fullLyHeadH + fullRightGap, W: g.rightW, H: lyH}
 		g.knobs = ui.Rect{X: g.rightX, Y: g.lyrics.Y + lyH + fullRightGap, W: g.rightW, H: fullKnobH}
 	}
 
-	// 影院：`.cinema { padding: 0 40px; rows 1fr auto; gap 16 }`，视频 16:9 填满高。
-	karH := float32(40)
-	vh := max(g.mainBottom-g.mainTop-16-karH, 120)
-	vw := vh * 16 / 9
-	if maxW := winW - 80; vw > maxW {
-		vw, vh = maxW, maxW*9/16
+	// MV 影院：居中 16:9 画布（maxW 920）+ 下方 14px 缝 + 58px 双行歌词。
+	maxVW := min(float32(fullCinemaMaxW), avail)
+	maxVH := max(stageH-fullCinemaKaraokeH-fullCinemaKaraokeGap-16, 140)
+	vw := maxVW
+	vh := vw * 9 / 16
+	if vh > maxVH {
+		vh = maxVH
+		vw = vh * 16 / 9
 	}
-	g.cinema = ui.Rect{X: (winW - vw) / 2, Y: g.mainTop, W: vw, H: vh}
-	g.karaoke = ui.Rect{X: 40, Y: g.mainTop + vh + 16, W: winW - 80, H: karH}
+	totalH := vh + fullCinemaKaraokeGap + fullCinemaKaraokeH
+	cinTop := max(g.mainTop+8, g.mainTop+(stageH-totalH)/2)
+	g.cinema = ui.Rect{X: (winW - vw) / 2, Y: cinTop, W: vw, H: vh}
+	g.karaoke = ui.Rect{X: g.cinema.X, Y: cinTop + vh + fullCinemaKaraokeGap, W: vw, H: fullCinemaKaraokeH}
+
+	// 频谱与 EQ：居中 maxW 740。
+	studioW := min(float32(fullStudioMaxW), avail)
+	g.studio = ui.Rect{X: (winW - studioW) / 2, Y: g.mainTop, W: studioW, H: stageH}
 	return g
 }
 
-// fullEnter 是满屏进场（原型 `full-in`：从下 24 淡入，360ms）。
+// fullEnter 是满屏进场（从下 24 淡入，360ms）。
 var fullEnter = ui.ElementTransition{
 	Duration: motion.Slow, Ease: motion.EaseOut,
 	Enter: &ui.Motion{Y: 24, Opacity: 0},
@@ -209,12 +278,11 @@ var fullEnter = ui.ElementTransition{
 // 频谱和弹幕在动画完成前继续拿到有效的元素。
 var fullExitPose = ui.Pose{Y: 24, Fade: 1}
 
-// fullExitAnim 是退场曲线：240ms ease-in（原型 index.html:677
-// `.full.closing { animation: full-out 240ms var(--ease-in) forwards }`）。
+// fullExitAnim 是退场曲线：240ms ease-in。
 var fullExitAnim = ui.Animation{Duration: motion.Med, Ease: motion.EaseIn}
 
-// fullBgBase 是背景的底：`color-mix(in srgb, tint 30%, #0b0b0c)`。取不到封面色时按原型的
-// 兜底 `#222`。关掉虚化背景并挑了颜色时就是那个颜色（原型 `!f.blur && f.bg`）。
+// fullBgBase 是背景的底：`color-mix(in srgb, tint 30%, #0a0b0e)`。取不到封面色时兜底 `#222`。
+// 关掉虚化背景并挑了颜色时就是那个颜色。
 func (s *Shell) fullBgBase(url string) ui.Color {
 	p := s.pagePrefs()
 	if !p.ShowBlurredBackground && p.BackgroundColor != "" {
@@ -232,7 +300,7 @@ func (s *Shell) fullBgBase(url string) ui.Color {
 	return tok.Full.Base.Mix(tint, tok.Full.TintMix)
 }
 
-// fullBlurOpacity 是模糊封面那一层的不透明度（原型 `.full-blur { opacity: .5 }`）。
+// fullBlurOpacity 是模糊封面那一层的不透明度（原型 `.full-ambient` 柔和封面光晕）。
 const fullBlurOpacity = 0.5
 
 // coverMatch 是「封面在两个地方是同一个东西」的身份。
@@ -266,10 +334,14 @@ type fullPlayer struct {
 	exitBuilt bool
 	// exitReadyAt 防止同一 build pass 里重复建树时把退场动画提前收掉。
 	exitReadyAt time.Time
-	// theater 是影院模式（原型 `S.video === 2`）：视频居中、歌词变成一行卡拉 OK。
+	// mode 是全屏三态舞台的当前模式（歌词舞台 / MV 影院 / 频谱与 EQ）。
+	mode fullStageMode
+	// theater 标记影院模式状态（与 fullModeMV 同步，兼容历史与视频控件状态）。
 	theater bool
+	// mvTrackKey 记着上一次在 MV 影院模式里自动拉起视频的曲目身份，避免失败后每帧重复 StartVideo。
+	mvTrackKey string
 
-	// pop* 是底栏上五个弹层开着没有；同一时刻只开一个（`openFullPop`）。
+	// pop* 是底栏上五个弹层开着没有；同一时刻只开一个（`closeFullPops`）。
 	popQuality, popRate, popSleep, popEQ, popPrefs bool
 	// popWas 记着「按下那一帧弹层是不是开着」：弹层是「按在外面就关」的，按在它自己的
 	// 按钮上也算外面，不记的话松手那一下 `Clicked` 会把刚关掉的又开开。
@@ -277,7 +349,7 @@ type fullPlayer struct {
 	// popHeld 是五个按钮各自「按着没有」，用来认出「刚按下的那一帧」。
 	popHeld [5]bool
 
-	// lyTrans 是「歌词翻译」chip 按下了没有（原型 `S.lyTrans`，每次打开满屏重新是原文）。
+	// lyTrans 是「歌词翻译」开关（原型 `state.showTrans` / `S.lyTrans`）。
 	lyTrans bool
 
 	// partsOpen 只剩 `notfound.go` 在复位它：分集面板已随旧版一起删除，数据层
@@ -302,24 +374,24 @@ type fullPlayer struct {
 	// bgDraws 是这张画布被重画了几次。**给测试看的**。
 	bgDraws int
 
-	// coverRect 是**满屏那张封面（或视频小窗、影院视频）此刻在窗口里的那块**。
+	// coverRect 是**满屏那张封面（或影院视频）此刻在窗口里的那块**。
 	//
 	// ⚠️ **弹幕要画在它上面**（见 `danmaku.go`），而弹幕层是**另一个浮层**
 	// ——浮层拿不到主树里那个元素的位置，所以这一块由 `viewFullPlayer` 算好写下来。
-	// 零值 = 没有封面可放（封面关着）：弹幕那一层就不建。
+	// 零值 = 没有封面可放（封面关着 / 频谱模式 / 封面墙）：弹幕那一层就不建。
 	coverRect ui.Rect
 
 	// danmaku 是弹幕那一摊跨帧的状态（见 `danmaku.go`）。
 	danmaku danmakuLayer
 
-	// txt 是每帧都要的几行字（序号、倍速、偏移、播放模式）按输入记好的那一份：
+	// txt 是每帧都要的几行字（序号、倍速、偏移、播放模式、格式）按输入记好的那一份：
 	// 每帧现拼就是每帧多几次分配（满屏的每帧分配预算盯着，见 framebudget_test.go）。
 	txt fullTexts
 
 	// eqSel 是均衡器弹层里的预设下拉展开了没有。
 	eqSel bool
 
-	// wall 是封面墙（见 fullplayer_wall.go）：开着时它顶替中间的封面和歌词。
+	// wall 是封面墙（见 fullplayer_wall.go）：开着时它顶替中间舞台。
 	wall queueWall
 }
 
@@ -334,6 +406,73 @@ type partRow struct {
 	page   int
 	title  string
 	active bool
+}
+
+// wantFullSpectrum 统一判定满屏播放器这一帧是否应当申请 SpectrumFull、读取 SpectrumBars 并请求动画帧。
+func (s *Shell) wantFullSpectrum(st app.State, prefs app.FullPlayerPrefs) bool {
+	return s.app != nil && st.Playing && s.presence.seen() && prefs.ShowSpectrum && !s.fullClosing()
+}
+
+// setFullMode 切换全屏三态舞台模式，并干净管理视频与封面墙生命周期。
+func (s *Shell) setFullMode(mode fullStageMode) {
+	s.full.wall.open = false
+	prev := s.full.mode
+	s.full.mode = mode
+	if mode == fullModeMV {
+		if s.fullClosing() {
+			s.stopFullVideo()
+			return
+		}
+		s.full.mvTrackKey = ""
+		s.ensureFullMVStarted()
+		return
+	}
+	if prev == fullModeMV || s.full.theater || s.full.mvTrackKey != "" || (s.app != nil && s.app.VideoPhase() != app.VideoOff) {
+		s.stopFullVideo()
+	}
+}
+
+// ensureFullMVStarted 在 MV 影院模式下自动启动当前有视频曲目的解码（同一首只拉起一次）。
+// 退场中、无当前曲目或当前曲目不支持视频时，立刻停止视频并清空 mvTrackKey；
+// 切换到新曲目时先清理上一首残留的视频状态再拉起新曲目。
+func (s *Shell) ensureFullMVStarted() {
+	if s.app == nil {
+		return
+	}
+	if s.fullClosing() {
+		s.stopFullVideo()
+		return
+	}
+	cur, ok := s.app.CurrentItem()
+	st := s.app.Snapshot()
+	if !ok || !st.HasTrack || !s.app.VideoAvailable() {
+		s.stopFullVideo()
+		return
+	}
+	key := cur.Identity()
+	if key == "" {
+		key = coverIdentity(s, st)
+	}
+	if s.full.mvTrackKey == key {
+		return
+	}
+	s.stopFullVideo()
+	s.full.theater = true
+	s.full.mvTrackKey = key
+	s.app.StartVideo()
+}
+
+// stopFullVideo 离开 MV 影院或关闭全屏时停止视频解码并回收位图与系统全屏状态。
+func (s *Shell) stopFullVideo() {
+	s.full.theater = false
+	s.full.mvTrackKey = ""
+	if s.fullScreen && s.videoMadeFull {
+		s.setScreenFull(false)
+	}
+	if s.app != nil && s.app.VideoPhase() != app.VideoOff {
+		s.app.StopVideo()
+	}
+	s.vv.reset()
 }
 
 // viewFullPlayer 画全屏播放器。没开就一个字都不建。
@@ -353,26 +492,52 @@ func (s *Shell) viewFullPlayer(c *ui.Context, st app.State) {
 	// ⚠️ **每一帧先清掉封面那一块**：弹幕是画在它**上面**的，不清的话画在上一帧的位置。
 	s.full.coverRect = ui.Rect{}
 	if !st.HasTrack {
-		// ⚠️ **没有歌的时候弹幕那一摊也要收掉**，留着锚点和轨道的话换歌回来那一帧会把
-		// 上一首的荡回来。
+		// ⚠️ **没有歌的时候弹幕、MV 视频和频谱都要收掉**，留着锚点、轨道或 mvTrackKey 的话
+		// 换歌回来那一帧会把上一首的荡回来，或让同一首在线 MV 无法重新拉起。
 		s.full.danmaku.reset()
+		if s.full.mode == fullModeMV || s.full.theater || s.full.mvTrackKey != "" || (s.app != nil && s.app.VideoPhase() != app.VideoOff) {
+			s.stopFullVideo()
+		}
+		if s.app != nil {
+			s.app.SetSpectrumWantedFor(app.SpectrumFull, false)
+		}
 		// 🔴 **不能在这里关掉自己**：换歌的那一瞬在线流是后台取流，这几百毫秒里
 		// `HasTrack` 恒为 false——关掉的话每一次换歌都会把满屏踢回普通窗口。
 		s.viewFullEmpty(c)
 		return
 	}
 
-	phase := s.app.VideoPhase()
-	if phase == app.VideoOff {
-		s.full.theater = false
-		s.vv.reset()
-		if s.videoMadeFull {
-			s.setScreenFull(false)
+	// 兼容直接设置 theater 的调用方：视作进入 MV 影院。
+	if !s.fullClosing() && s.full.theater && s.full.mode == fullModeLyrics {
+		s.full.mode = fullModeMV
+	}
+	if s.full.mode == fullModeMV && !s.full.wall.open {
+		if s.fullClosing() {
+			s.stopFullVideo()
+		} else {
+			s.ensureFullMVStarted()
 		}
 	}
-	videoOn := phase == app.VideoLoading || phase == app.VideoOn
+	phase := s.app.VideoPhase()
+	if phase == app.VideoOff {
+		s.vv.reset()
+		if s.full.mode != fullModeMV {
+			s.full.theater = false
+			if s.videoMadeFull {
+				s.setScreenFull(false)
+			}
+		}
+	}
+
+	// 封面墙 / MV 影院 / 退场时立刻关掉 SpectrumFull，避免空闲 FFT 计算；
+	// 频谱与 EQ 模式由 viewFullStudioSpectrum 申报，歌词舞台由底栏极简频谱条申报。
+	wall := s.full.wall.open
+	if wall || s.full.mode == fullModeMV || s.fullClosing() {
+		s.app.SetSpectrumWantedFor(app.SpectrumFull, false)
+	}
+
 	prefs := s.pagePrefs()
-	g := s.fullGeometry(c, prefs.ShowCover || videoOn, videoOn && !s.full.theater)
+	g := s.fullGeometry(c, prefs.ShowCover, prefs.ShowLyrics)
 
 	pud.WithFull(func() {
 		ui.Overlay(c, func() {
@@ -389,21 +554,23 @@ func (s *Shell) viewFullPlayer(c *ui.Context, st app.State) {
 					Modal().Role(ui.RoleDialog).Label("满屏播放器").Transition(fullEnter)
 				root.Children(func() {
 					s.viewFullTop(c, st, g)
-					cinema := s.full.theater && videoOn
-					wall := s.full.wall.open && !videoOn
 					switch {
-					case cinema:
-						s.viewFullCinema(c, st, g, phase)
 					case wall:
 						s.viewQueueWall(c, st, g)
+					case s.full.mode == fullModeMV:
+						s.viewFullCinema(c, st, g, phase)
+					case s.full.mode == fullModeStudio:
+						s.viewFullStudio(c, st, g, prefs)
 					default:
-						s.viewFullLeft(c, st, g, phase, prefs)
+						if g.narrow && prefs.ShowLyrics {
+							s.viewFullNarrowHeader(c, st, g, prefs)
+						} else {
+							s.viewFullLeft(c, st, g, prefs)
+						}
 					}
 					s.viewFullBottom(c, st, g)
-					// 🔴 右栏排在底栏**之后**（后建的在上）：旋钮行和歌词下沿落在底栏的地盘里
-					// （1200×800 时旋钮行 y=646，底栏从 591 起，频谱 / 章节名 / 进度那几行是透明的
-					// 盒子），排在前面的话旋钮点不到。
-					if !cinema && !wall && !g.narrow && prefs.ShowLyrics {
+					// 歌词区（宽窗右栏 / 窄窗顶部曲目条下方通栏）：只在歌词舞台模式且非封面墙、开启歌词时绘制。
+					if !wall && s.full.mode == fullModeLyrics && prefs.ShowLyrics {
 						s.viewFullRight(c, st, g)
 					}
 				})
@@ -411,8 +578,8 @@ func (s *Shell) viewFullPlayer(c *ui.Context, st app.State) {
 					switch {
 					case s.fullScreen && s.videoMadeFull:
 						s.setScreenFull(false)
-					case s.full.theater:
-						s.full.theater = false
+					case s.full.mode == fullModeMV || s.full.theater:
+						s.setFullMode(fullModeLyrics)
 					default:
 						s.closeFullPlayer()
 					}
@@ -422,12 +589,11 @@ func (s *Shell) viewFullPlayer(c *ui.Context, st app.State) {
 		})
 	})
 
-	// 弹幕：压在封面（或视频）上。🔴 它必须走 `ui.Overlay`，而且建在满屏那一层**之后**
+	// 弹幕：压在封面（或影院视频）上。🔴 它必须走 `ui.Overlay`，而且建在满屏那一层**之后**
 	// （后建的浮层在上）。
 	s.viewFullDanmaku(c, st)
 
-	// 抽屉画在满屏**上面**（原型：满屏开着时 scrim / drawer 的 z-index 抬到 55 / 56，
-	// 并且 bottom 归 0——播放条被满屏盖着）。`viewMain` 在满屏开着的时候跳过它们。
+	// 抽屉画在满屏**上面**。`viewMain` 在满屏开着的时候跳过它们。
 	s.viewQueueDrawer(c)
 	s.guardAt("评论抽屉", s.viewCommentsDrawer)(c)
 }
@@ -503,18 +669,26 @@ func (s *Shell) finishFullPlayerIfReady(c *ui.Context) {
 }
 
 func (s *Shell) finishFullPlayer() {
+	s.stopFullVideo()
 	s.full = fullPlayer{}
 	// 没人画频谱了：告诉 App 把 FFT 停掉（它自己不知道满屏关没关）。
-	s.app.SetSpectrumWantedFor(app.SpectrumFull, false)
+	if s.app != nil {
+		s.app.SetSpectrumWantedFor(app.SpectrumFull, false)
+	}
 }
 
-// closeFullPlayer 开始全屏播放器的退场动画。
+// closeFullPlayer 开始全屏播放器的退场动画，并立刻停止 MV 视频解码与频谱采集，
+// 不必等到 240ms 退场动画结束才释放解码器。
 func (s *Shell) closeFullPlayer() {
 	if !s.full.open || s.full.phase == fullOut {
 		return
 	}
 	s.full.phase = fullOut
 	s.full.exitBuilt = false
+	s.stopFullVideo()
+	if s.app != nil {
+		s.app.SetSpectrumWantedFor(app.SpectrumFull, false)
+	}
 }
 
 // openFullPlayer 开全屏播放器。
@@ -547,17 +721,18 @@ func (s *Shell) openFullPlayer() {
 
 // ---- 背景 ----
 
-// viewFullBackdrop 是满屏背景：底色（封面取色混 `#0B0B0C`）+ 一层 50% 的模糊封面。
+// viewFullBackdrop 是满屏背景：径向封面氛围暗底 + 一层 50% 的模糊封面光晕。
 //
-// 封面取不到（本地音乐没有封面地址，见 `app.State.CoverURL`）时只有底色。关掉虚化
-// 背景只剩底色（原型 `.full.no-blur .full-blur { display: none }`）。
+// 封面取不到（本地音乐没有封面地址，见 `app.State.CoverURL`）时只有氛围暗底。关掉虚化
+// 背景只剩纯底色。
 func (s *Shell) viewFullBackdrop(c *ui.Context, url string) {
 	bg := s.fullBgBase(url)
+	showBlur := s.pagePrefs().ShowBlurredBackground
 	ui.Box(c).Key("full-backdrop").
 		Absolute().Left(0).Top(0).Right(0).Bottom(0).
 		Background(bg).
 		Children(func() {
-			if s.pagePrefs().ShowBlurredBackground {
+			if showBlur {
 				s.viewFullBackdropCanvas(c, url)
 			} else {
 				s.full.clearBackdrop()
@@ -650,8 +825,12 @@ func (s *Shell) viewFullBackdropCanvas(c *ui.Context, url string) {
 			box := ui.Rect{W: float32(cw), H: float32(ch)}
 			s.full.bg.Draw(p, func(cp *ui.Painter) {
 				cp.Image(st.Bitmap, box, ui.Cover)
+				// 叠加原型 `.full-ambient` 的柔和暗晕与靛蓝副光斑，让封面光晕沉稳不刺眼。
+				cp.Fill(ui.Rect{X: float32(cw) * 0.48, Y: float32(ch) * 0.36, W: float32(cw) * 0.56, H: float32(ch) * 0.58},
+					ui.RGBA(99, 102, 241, 0.22), float32(cw)*0.28)
 				fullBackdropMaterial(clarityBlurSigma(clarity, float32(cw), winW)).
 					PaintMaterial(cp, box, [4]float32{})
+				cp.Fill(box, ui.RGBA(9, 10, 13, 0.36), 0)
 			})
 		})
 	// 把它放大铺满整窗，不透明度 50%。
@@ -713,9 +892,15 @@ type fullTexts struct {
 	offStr       string
 	mode         app.PlayMode
 	modeStr      string
+	qualKey      string
+	qualBadge    string
+	qualHiRes    bool
+	qualNote     string
+	pathKey      string
+	localFormat  string
 }
 
-// nowPlaying 是顶栏正中那一行 `NOW PLAYING · i / n`。
+// nowPlaying 是顶栏元数据 `NOW PLAYING · i / n`。
 func (t *fullTexts) nowPlaying(idx, n int) string {
 	if t.now == "" || t.nowIdx != idx || t.nowN != n {
 		t.nowIdx, t.nowN = idx, n
@@ -749,4 +934,30 @@ func (t *fullTexts) modeLabel(m app.PlayMode) string {
 		t.mode, t.modeStr = m, "切换播放模式："+m.Desc()
 	}
 	return t.modeStr
+}
+
+// qualityMeta 缓存音质徽章与码率说明（避免每帧 strings.ToUpper 分配）。
+func (t *fullTexts) qualityMeta(q string) (badge string, hires bool, note string) {
+	if q == "" {
+		return "", false, ""
+	}
+	if t.qualKey != q {
+		t.qualKey = q
+		t.qualBadge, t.qualHiRes = fullQualityLabel(q)
+		t.qualNote = q
+	}
+	return t.qualBadge, t.qualHiRes, t.qualNote
+}
+
+// formatBadge 返回本地音频扩展名格式徽章（如 FLAC / MP3 / M4A），按路径缓存。
+func (t *fullTexts) formatBadge(path string) string {
+	if path == "" {
+		return ""
+	}
+	if t.pathKey != path {
+		t.pathKey = path
+		ext := strings.TrimPrefix(filepath.Ext(path), ".")
+		t.localFormat = strings.ToUpper(ext)
+	}
+	return t.localFormat
 }
