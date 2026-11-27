@@ -76,20 +76,20 @@ func TestNotchControlsKeepTheDarkPaletteUnderLightTheme(t *testing.T) {
 	}
 	tt.Move(0, 0)
 
-	// 开着的随机键：图形是深色档 accent-text（比浅色档亮得多，R 通道 > 浅色档的 0xB8）。
+	// 开着的随机键：图形是深色档 accent-text（#38BDF8，明显亮于浅色档 #0369A1）。
 	n.app.SetPlayMode(app.PlayModeRandom)
 	tt.Frame()
 	settleNotch(t, tt)
 	img = tt.Image()
-	var maxR uint8
+	var maxB uint8
 	for y := int(b.Y); y < int(b.Y+b.H); y++ {
 		for x := int(b.X); x < int(b.X+b.W); x++ {
-			maxR = max(maxR, img.RGBAAt(x, y).R)
+			maxB = max(maxB, img.RGBAAt(x, y).B)
 		}
 	}
-	light := mygoui.Hex("#B8300F") // 浅色朱砂的 accent-text（DESIGN §0′《颜色令牌》）
-	if int(maxR) <= int(light.R)+8 {
-		t.Errorf("开着的随机键最亮 R = %d，没比浅色 accent-text（%v）亮：还在用浅色配色", maxR, light)
+	light := tok.Base(false, "neutral").AccentText
+	if int(maxB) <= int(light.B)+8 {
+		t.Errorf("开着的随机键最亮 B = %d，没比浅色 accent-text（%v）亮：还在用浅色配色", maxB, light)
 	}
 }
 

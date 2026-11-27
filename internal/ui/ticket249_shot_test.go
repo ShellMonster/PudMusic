@@ -43,7 +43,7 @@ func TestRenderTicket249Shots(t *testing.T) {
 		t.Skip("设 BIU_SHOT_DIR 才会存图")
 	}
 
-	for _, preset := range []app.Accent{app.AccentCinnabar, app.AccentAmber} {
+	for _, preset := range []app.Accent{app.AccentNeutral, app.AccentRose} {
 		for _, dark := range []bool{false, true} {
 			name := shotName(preset, dark)
 

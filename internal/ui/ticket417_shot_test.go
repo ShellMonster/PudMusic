@@ -105,22 +105,22 @@ func TestRenderNameLinkShots(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			// 01 动态条目上的作者名（暖纸）：**用户点名的那一处**。
 			{
-				tt, _ := nameLinkDynamicShell(t, dark, app.AccentCinnabar)
+				tt, _ := nameLinkDynamicShell(t, dark, app.AccentNeutral)
 				save(t, dir, "90-动态条目-作者名悬停-暖纸-"+name+".png", tt)
 			}
 			// 02 同一处（暮光·琥珀）：另一套色相——下划线跟着主色走。
 			{
-				tt, _ := nameLinkDynamicShell(t, dark, app.AccentAmber)
+				tt, _ := nameLinkDynamicShell(t, dark, app.AccentRose)
 				save(t, dir, "91-动态条目-作者名悬停-暮光-"+name+".png", tt)
 			}
 			// 03 播放条上的 UP 名（暖纸）。
 			{
-				tt, _ := nameLinkPlaybarShell(t, dark, app.AccentCinnabar)
+				tt, _ := nameLinkPlaybarShell(t, dark, app.AccentNeutral)
 				save(t, dir, "92-播放条-UP名悬停-暖纸-"+name+".png", tt)
 			}
 			// 04 同一处（暮光·琥珀）。
 			{
-				tt, _ := nameLinkPlaybarShell(t, dark, app.AccentAmber)
+				tt, _ := nameLinkPlaybarShell(t, dark, app.AccentRose)
 				save(t, dir, "93-播放条-UP名悬停-暮光-"+name+".png", tt)
 			}
 		})

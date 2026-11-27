@@ -82,11 +82,11 @@ func TestEveryFontOptionIsDrawnInItsOwnFont(t *testing.T) {
 // TestPickingAnAccentChangesTheWholeTheme 验点一枚强调色，设置和整份主题一起换。
 func TestPickingAnAccentChangesTheWholeTheme(t *testing.T) {
 	tt, s, _, _ := shellOnAppearance(t, app.DefaultSettings(""))
-	clickSetting(t, tt, s, "松绿")
-	if got := s.app.SettingsSnapshot().Accent; got != app.AccentPine {
-		t.Errorf("设置里的强调色是 %q，want pine", got)
+	clickSetting(t, tt, s, "声学钴蓝")
+	if got := s.app.SettingsSnapshot().Accent; got != app.AccentCobalt {
+		t.Errorf("设置里的强调色是 %q，want cobalt", got)
 	}
-	if got, want := BuildTheme(s.app.SettingsSnapshot(), false).Accent, tok.AccentColor("pine", false); got != want {
+	if got, want := BuildTheme(s.app.SettingsSnapshot(), false).Accent, tok.AccentColor("cobalt", false); got != want {
 		t.Errorf("这一帧主题的强调色是 %v，want %v", got, want)
 	}
 }

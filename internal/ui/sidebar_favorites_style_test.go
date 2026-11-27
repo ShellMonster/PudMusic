@@ -40,8 +40,8 @@ import (
 // 比度不是同一个数（实测最低的是经典浅色 4.83:1，暖纸浅色 5.00:1）。
 func TestTheFavoritesTextIsReadableOnTheSidebar(t *testing.T) {
 	for _, preset := range []app.Accent{
-		app.AccentIndigo, app.AccentCinnabar,
-		app.AccentAmber, app.AccentPine,
+		app.AccentCobalt, app.AccentNeutral,
+		app.AccentRose, app.AccentDynamic,
 	} {
 		for _, dark := range []bool{false, true} {
 			shade := "浅色"

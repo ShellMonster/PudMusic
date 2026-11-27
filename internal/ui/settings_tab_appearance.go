@@ -18,15 +18,16 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// accentOptions 是强调色那四档（朱砂 / 靛青 / 松绿 / 琥珀），顺序就是画面上从左到右。
+// accentOptions 是主控与点缀色预设那四档（墨黑极简 / 声学钴蓝 / 玫瑰红 / 跟随封面），
+// 顺序对齐原型 `pages.js`。
 var accentOptions = []struct {
 	accent app.Accent
 	label  string
 }{
-	{app.AccentCinnabar, "朱砂"},
-	{app.AccentIndigo, "靛青"},
-	{app.AccentPine, "松绿"},
-	{app.AccentAmber, "琥珀"},
+	{app.AccentNeutral, "墨黑极简"},
+	{app.AccentCobalt, "声学钴蓝"},
+	{app.AccentRose, "玫瑰红"},
+	{app.AccentDynamic, "跟随封面"},
 }
 
 // themeModes 是三档深浅（深色 / 浅色 / 跟随系统），顺序是原型 `.theme-cards` 里的顺序。
@@ -76,8 +77,13 @@ func (s *Shell) settingsAppearance(c *ui.Context, st app.Settings, ro bool) {
 			if !st.CoverAccent {
 				cd.row("accent", "强调色", "用在正在播放、选中和主要按钮上", func() { s.accentSwatches(c, st, ro) })
 			}
-			cd.switchRow("coverAccent", "封面取色", "强调色跟着当前歌曲的封面变", st.CoverAccent,
-				func(cur *app.Settings, on bool) { cur.CoverAccent = on })
+			cd.switchRow("coverAccent", "封面取色", "强调色跟着当前歌曲的封面变", st.CoverAccentOn(),
+				func(cur *app.Settings, on bool) {
+					cur.CoverAccent = on
+					if !on && cur.Accent == app.AccentDynamic {
+						cur.Accent = app.AccentNeutral
+					}
+				})
 			selectRow(cd, "fontScale", "界面字号", "", st.FontScale, []enumItem[app.FontScale]{
 				{app.FontScaleSmall, "紧凑"}, {app.FontScaleStd, "标准"}, {app.FontScaleLarge, "大"},
 			}, func(v app.FontScale) { s.applySetting("界面字号", func(cur *app.Settings) { cur.FontScale = v }) })
@@ -126,11 +132,16 @@ func (s *Shell) accentSwatches(c *ui.Context, st app.Settings, ro bool) {
 			b = b.Border(2, ring).Transition(motion.Fade)
 			b.Children(func() {
 				ui.Box(c).Key("accent-dot:" + string(o.accent)).Width(swatchDot).Height(swatchDot).
-					Radius(swatchDot / 2).Background(tok.AccentColor(string(o.accent), c.Theme().Dark))
+					Radius(swatchDot / 2).Background(tok.SwatchColor(string(o.accent), c.Theme().Dark))
 			})
 			if b.Clicked() {
 				pickAccent := o.accent
-				s.applySetting("强调色", func(cur *app.Settings) { cur.Accent = pickAccent })
+				s.applySetting("强调色", func(cur *app.Settings) {
+					cur.Accent = pickAccent
+					if pickAccent != app.AccentDynamic {
+						cur.CoverAccent = false
+					}
+				})
 			}
 		}
 	})
@@ -159,11 +170,14 @@ func (s *Shell) themeCard(c *ui.Context, label string, mode app.ThemeMode, selec
 	var bg, side, bar, fg ui.Color
 	switch mode {
 	case app.ThemeModeDark:
-		bg, side, bar, fg = ui.Hex("#0e0f11"), ui.Hex("#121315"), ui.Hex("#121315"), ui.Hex("#ecebe8")
+		dp := tok.Base(true, "neutral")
+		bg, side, bar, fg = dp.Bg, dp.Side, dp.BgElevated, dp.Text
 	case app.ThemeModeLight:
-		bg, side, bar, fg = ui.Hex("#f6f6f5"), ui.Hex("#eeefef"), ui.Hex("#eeefef"), ui.Hex("#141518")
+		lp := tok.Base(false, "neutral")
+		bg, side, bar, fg = lp.Bg, lp.Side, lp.BgElevated, lp.Text
 	default:
-		bg, side, bar, fg = ui.Hex("#2a2b2e"), ui.Hex("#121315"), ui.Hex("#888888"), ui.Hex("#888888")
+		dp := tok.Base(true, "neutral")
+		bg, side, bar, fg = ui.Hex("#27272A"), dp.Side, ui.Hex("#71717A"), ui.Hex("#A1A1AA")
 	}
 	b.Children(func() {
 		ui.Column(c).FillWidth().Children(func() {

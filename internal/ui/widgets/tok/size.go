@@ -1,49 +1,47 @@
 package tok
 
-// 圆角令牌（原型 `--r-4` / `--r-8` / `--r-12` / `--r-pill`）。
+// 圆角令牌（对齐 PC 声学工作台原型 `--r-xs` 4 / `--r-sm` 6 / `--r-md` 10 / `--r-lg` 14 / `--r-xl` 18，
+// 同时保留既有导出常量名 R2..R12 / Pill 供全仓复用）。
 const (
-	// R2 / R3 / R6 / R10 是原型里零星出现的小圆角：R2 进度条 / 下划线 / 选中条，R3 预览缩略图里的细条，
-	// R6 计数角标 / 视频卡角标 / 画中画菜单项，R10 画中画清晰度菜单。
-	R2  float32 = 2
-	R3  float32 = 3
-	R6  float32 = 6
-	R10 float32 = 10
-	// R4 是小封面（40 / 56）、kbd、角标、侧栏收藏夹封面。
-	R4 float32 = 4
-	// R8 是控件、列表行、卡片封面、输入框、select（也是 `ui.Theme.Radius`）。
-	R8 float32 = 8
-	// R12 是卡片、设置卡、抽屉、弹层、对话框、主视觉区、UP 卡。
-	R12 float32 = 12
-	// Pill 是按钮、Chip、搜索框、Toast：框架按高度的一半画成胶囊。
+	R2   float32 = 2
+	R3   float32 = 3
+	R4   float32 = 4  // --r-xs：小封面、角标、kbd
+	R6   float32 = 6  // --r-sm：导航项、曲目行、小按钮、菜单项
+	R8   float32 = 8  // 控件、标准按钮、输入框、封面（也是 `ui.Theme.Radius`）
+	R10  float32 = 10 // --r-md：音乐卡、快捷卡、搜索联想层、右键菜单
+	R12  float32 = 12 // 卡片、抽屉、对话框
+	R14  float32 = 14 // --r-lg：设置卡、主视觉封面、浮层、桌面歌词条
+	R18  float32 = 18 // --r-xl：大浮窗与模态容器
 	Pill float32 = 999
 )
 
-// 外壳尺寸（原型 `--side-w` / `--top-h` / `--bar-h` 及 `.win[data-collapsed]`）。
-// T1 用它们重排外壳；页面用它们算内容区。
+// 外壳尺寸（对齐原型 `styles.css`：`--side-w: 236px`、折叠 `68px`、`--top-h: 52px`、
+// `--dock-h: 72px`、`--inspector-w: 320px`）。
 const (
-	// SideW 是侧栏展开宽。
-	SideW float32 = 232
-	// SideCollapsedW 是侧栏收起宽（只剩图标）；内容区 < 1024 时也自动收起。
-	SideCollapsedW float32 = 72
+	// SideW 是侧栏展开默认宽。
+	SideW float32 = 236
+	// SideCollapsedW 是侧栏收起宽（仅图标）；内容区 < AutoCollapseBelow 时自动收起。
+	SideCollapsedW float32 = 68
 	// TopH 是顶栏高。
-	TopH float32 = 60
-	// BarH 是播放条高。
-	BarH float32 = 84
-	// AutoCollapseBelow 是窗口内容宽小于它时侧栏自动收起（原型 1024 那条媒体查询）。
+	TopH float32 = 52
+	// BarH 是底部播放坞高（原型 `--dock-h`）。
+	BarH float32 = 72
+	// InspectorW 是右侧上下文工作栏宽（原型 `--inspector-w`）。
+	InspectorW float32 = 320
+	// AutoCollapseBelow 是窗口内容宽小于它时侧栏自动收起。
 	AutoCollapseBelow float32 = 1024
 )
 
-// 组件尺寸（原型组件 CSS，DESIGN.md §0′ 的组件表）。公共组件包 `widgets/pud`
-// 用的就是这几个数。
+// 组件尺寸（公共组件包 `widgets/pud` 使用）。
 const (
-	// IconHit 是图标键命中区（`.icon-btn` 36）；IconHitRow 是列表行内那一档（32）。
+	// IconHit 是图标键命中区（`.icon-btn`）；IconHitRow 是列表行内那一档（32）。
 	IconHit    float32 = 36
 	IconHitRow float32 = 32
 	// Icon 是图标本身（18）；IconSm 是按钮 / 搜索框里的 16；IconXs 是 Chip 里的 12。
 	Icon   float32 = 18
 	IconSm float32 = 16
 	IconXs float32 = 12
-	// BtnH / BtnSmH 是按钮标准高 40 和小号高 32。
+	// BtnH / BtnSmH 是按钮标准高与小号高。
 	BtnH   float32 = 40
 	BtnSmH float32 = 32
 	// PlayBtn 是播放条播放键（44）；PlayBtnFull 是全屏那一枚（64）。
@@ -51,7 +49,7 @@ const (
 	PlayBtnFull float32 = 64
 	// ChipH 是 Chip 高（30）。
 	ChipH float32 = 30
-	// SearchW / SearchH 是顶栏搜索框（440 × 38，胶囊）。
+	// SearchW / SearchH 是顶栏搜索框尺寸。
 	SearchW float32 = 440
 	SearchH float32 = 38
 	// MiniSearchH 是列表工具栏里的小搜索框（32）。

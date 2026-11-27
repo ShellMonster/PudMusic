@@ -19,11 +19,11 @@ import (
 func PopPanel(c *ui.Context, key string) ui.Element {
 	p := pal(c)
 	e := ui.Column(c).Key(key).MinWidth(tok.PopMinW).Padding(space.Px8).Radius(tok.R12).
-		Background(p.Surface).Border(1, p.Line.Alpha(0.7)).Transition(motion.PopIn)
+		Background(p.BgElevated).Border(1, p.Line).Transition(motion.PopIn)
 	return shadow.PopQuiet(e, c.Theme())
 }
 
-// PopStyle 给一块**别处建好的面板**（框架 `PopoverBase` 递进回调的那一块）上 `.pop` 的外观：surface 底、
+// PopStyle 给一块**别处建好的面板**（框架 `PopoverBase` 递进回调的那一块）上 `.pop` 的外观：bg-elevated 底、
 // 1 像素 line 描边、圆角 12、`--shadow-pop`、内边距 8、最小宽 minW、进场 `motion.PopIn`。位置（`AttachTo` /
 // `Margin`）由调用方接着链。key 必须稳定。
 //
@@ -31,7 +31,7 @@ func PopPanel(c *ui.Context, key string) ui.Element {
 func PopStyle(c *ui.Context, panel ui.Element, key string, minW float32) ui.Element {
 	p := pal(c)
 	e := panel.Key(key).MinWidth(minW).Padding(space.Px8).Radius(tok.R12).
-		Background(p.Surface).Border(1, p.Line).Transition(motion.PopIn).Label(key)
+		Background(p.BgElevated).Border(1, p.Line).Transition(motion.PopIn).Label(key)
 	return shadow.Pop(e, c.Theme())
 }
 
@@ -124,7 +124,7 @@ func DialogScrim(c *ui.Context, key string) (clicked bool) {
 func DrawerPanel(c *ui.Context, key string, bottom float32) ui.Element {
 	p := pal(c)
 	e := ui.Column(c).Key(key).Absolute().Top(0).Right(0).Bottom(bottom).Width(tok.DrawerW).
-		Background(p.Surface).Transition(motion.DrawerIn(tok.DrawerW)).
+		Background(p.BgElevated).Transition(motion.DrawerIn(tok.DrawerW)).
 		BorderStartWidth(1).BorderColor(p.Line)
 	return shadow.Pop(e, c.Theme())
 }
@@ -156,7 +156,7 @@ func DrawerSub(c *ui.Context, children func()) {
 // 里面用 `DialogBody` + `DialogFoot`。
 func DialogPanel(c *ui.Context, key string) ui.Element {
 	p := pal(c)
-	e := ui.Column(c).Key(key).Width(tok.DialogW).Background(p.Surface).Border(1, p.Line).
+	e := ui.Column(c).Key(key).Width(tok.DialogW).Background(p.BgElevated).Border(1, p.Line).
 		Radius(tok.R12).Transition(motion.PopIn)
 	return shadow.Pop(e, c.Theme())
 }
@@ -193,11 +193,10 @@ const (
 // 返回操作键被点了没有。
 func Toast(c *ui.Context, key, msg, icon, action string) (acted bool) {
 	p := pal(c)
-	// 反色：深色下底是浅的、字是深的，操作键的主色字要在浅底上读得出来——浅底上用
-	// accent（深色主题）/ 原型给浅色主题的 #ff8a70 的对位：压深一档的 accent-text 反着用。
+	// 反色胶囊：浅色主题下深底（PrimaryBg / Text）需要暗底高对比的点缀色，深色主题下浅底用当前点缀色。
 	actionFg := p.Accent
 	if !c.Theme().Dark {
-		actionFg = ui.Hex("#ff8a70")
+		actionFg = tok.OfFull(c.Theme()).Accent
 	}
 	e := ui.Row(c).Key(key).Padding(space.Px10, space.Px16).Gap(space.Px8).AlignItems(ui.Center).
 		Radius(tok.Pill / 2).Background(p.Text).Transition(motion.ToastIn).Shrink(0)

@@ -9,10 +9,20 @@ import (
 	"github.com/ShellMonster/PudMusic/internal/app"
 )
 
-// TestAccentDefaultsToCinnabar：新设置的强调色是朱砂（「深夜唱片行」§0′）。
-func TestAccentDefaultsToCinnabar(t *testing.T) {
-	if got := app.DefaultSettings("").Accent; got != app.AccentCinnabar {
-		t.Fatalf("默认强调色是 %q，想要朱砂", got)
+// TestAccentDefaultsToNeutral：新设置的强调色是墨黑极简（PC 声学工作台默认）。
+func TestAccentDefaultsToNeutral(t *testing.T) {
+	st := app.DefaultSettings("")
+	if got := st.Accent; got != app.AccentNeutral {
+		t.Fatalf("默认强调色是 %q，想要 neutral", got)
+	}
+	if !st.InspectorOpen || st.InspectorTab != app.InspectorTabLyrics {
+		t.Fatalf("默认右侧工作栏状态错误：open=%v tab=%q", st.InspectorOpen, st.InspectorTab)
+	}
+	if st.DesktopLyricsOpen || st.DesktopLyricsLocked || st.DesktopLyricsLines != app.DefaultDesktopLyricsLines {
+		t.Fatalf("默认桌面歌词状态错误：open=%v locked=%v lines=%d", st.DesktopLyricsOpen, st.DesktopLyricsLocked, st.DesktopLyricsLines)
+	}
+	if st.SideMenuWidth != app.DefaultSideMenuWidth {
+		t.Fatalf("默认侧栏宽度是 %v，want %v", st.SideMenuWidth, app.DefaultSideMenuWidth)
 	}
 }
 
@@ -31,22 +41,67 @@ func loadAppSettings(t *testing.T, body string) app.Settings {
 	return s
 }
 
-// TestAccentLoad：四种强调色原样读回；空的、不认识的落到朱砂，不报错。
+// TestAccentLoad：四种新强调色原样读回；旧版强调色平滑迁移，空的和不认识的落到 neutral。
 func TestAccentLoad(t *testing.T) {
 	cases := []struct {
 		raw  string
 		want app.Accent
 	}{
-		{`"cinnabar"`, app.AccentCinnabar},
-		{`"indigo"`, app.AccentIndigo},
-		{`"pine"`, app.AccentPine},
-		{`"amber"`, app.AccentAmber},
-		{`""`, app.AccentCinnabar},
-		{`"neon"`, app.AccentCinnabar},
+		{`"neutral"`, app.AccentNeutral},
+		{`"cobalt"`, app.AccentCobalt},
+		{`"rose"`, app.AccentRose},
+		{`"dynamic"`, app.AccentDynamic},
+		// 旧版强调色平滑迁移
+		{`"cinnabar"`, app.AccentNeutral},
+		{`"indigo"`, app.AccentCobalt},
+		{`"pine"`, app.AccentNeutral},
+		{`"amber"`, app.AccentNeutral},
+		// 空串与未知值回落默认
+		{`""`, app.AccentNeutral},
+		{`"neon"`, app.AccentNeutral},
 	}
 	for _, c := range cases {
 		if got := loadAppSettings(t, `"accent": `+c.raw).Accent; got != c.want {
 			t.Errorf("accent %s 读成 %q，想要 %q", c.raw, got, c.want)
+		}
+	}
+}
+
+// TestWorkspaceSettingsNormalize：右侧工作栏与桌面歌词字段的默认值、合法枚举与边界钳制。
+func TestWorkspaceSettingsNormalize(t *testing.T) {
+	// 旧文件没有这些键时：InspectorOpen 默认 true，InspectorTab 默认 lyrics，DesktopLyricsLines 默认 2。
+	legacy := loadAppSettings(t, `"themeMode": "light"`)
+	if !legacy.InspectorOpen {
+		t.Errorf("缺少 inspectorOpen 时应默认 true")
+	}
+	if legacy.InspectorTab != app.InspectorTabLyrics {
+		t.Errorf("缺少 inspectorTab 时是 %q，want lyrics", legacy.InspectorTab)
+	}
+	if legacy.DesktopLyricsOpen || legacy.DesktopLyricsLocked || legacy.DesktopLyricsLines != 2 {
+		t.Errorf("缺少桌面歌词字段时为 open=%v locked=%v lines=%d",
+			legacy.DesktopLyricsOpen, legacy.DesktopLyricsLocked, legacy.DesktopLyricsLines)
+	}
+
+	// 显式关闭 inspectorOpen 必须保持 false。
+	closed := loadAppSettings(t, `"inspectorOpen": false, "inspectorTab": "parts", "desktopLyricsLines": 1`)
+	if closed.InspectorOpen || closed.InspectorTab != app.InspectorTabParts || closed.DesktopLyricsLines != 1 {
+		t.Errorf("显式值被覆盖：open=%v tab=%q lines=%d", closed.InspectorOpen, closed.InspectorTab, closed.DesktopLyricsLines)
+	}
+
+	// 非法 tab 回落 lyrics；超出 1..2 的行数钳制到 2。
+	clamped := loadAppSettings(t, `"inspectorTab": "unknown", "desktopLyricsLines": 9`)
+	if clamped.InspectorTab != app.InspectorTabLyrics {
+		t.Errorf("非法 inspectorTab 读成 %q，want lyrics", clamped.InspectorTab)
+	}
+	if clamped.DesktopLyricsLines != app.MaxDesktopLyricsLines {
+		t.Errorf("desktopLyricsLines=9 没钳到 2：%d", clamped.DesktopLyricsLines)
+	}
+	if got := loadAppSettings(t, `"desktopLyricsLines": -3`).DesktopLyricsLines; got != app.DefaultDesktopLyricsLines {
+		t.Errorf("desktopLyricsLines=-3 读成 %d，want 2", got)
+	}
+	for _, tab := range []string{app.InspectorTabQueue, app.InspectorTabLyrics, app.InspectorTabComments, app.InspectorTabParts} {
+		if got := loadAppSettings(t, `"inspectorTab": "`+tab+`"`).InspectorTab; got != tab {
+			t.Errorf("合法 inspectorTab %q 读成 %q", tab, got)
 		}
 	}
 }
@@ -60,8 +115,8 @@ func TestOldThemeSettingsMigrateSilently(t *testing.T) {
 		`"themePreset": 3, "primaryColor": null, "backgroundColor": ""`,
 	} {
 		s := loadAppSettings(t, body)
-		if s.Accent != app.AccentCinnabar {
-			t.Errorf("%s：强调色读成 %q，想要朱砂", body, s.Accent)
+		if s.Accent != app.AccentNeutral {
+			t.Errorf("%s：强调色读成 %q，想要 neutral", body, s.Accent)
 		}
 	}
 	if got := loadAppSettings(t, `"themeMode": "schedule"`).ThemeMode; got != app.ThemeModeSystem {
@@ -83,7 +138,7 @@ func TestSavedSettingsDropOldThemeKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.Update(func(s *app.Settings) { s.Accent = app.AccentAmber }); err != nil {
+	if _, err := st.Update(func(s *app.Settings) { s.Accent = app.AccentRose }); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Close(); err != nil {
@@ -99,7 +154,7 @@ func TestSavedSettingsDropOldThemeKeys(t *testing.T) {
 			t.Errorf("写回去的设置里还有旧键 %s：\n%s", key, b)
 		}
 	}
-	if !strings.Contains(string(b), `"accent": "amber"`) {
+	if !strings.Contains(string(b), `"accent": "rose"`) {
 		t.Errorf("新的 accent 没写进去：\n%s", b)
 	}
 }

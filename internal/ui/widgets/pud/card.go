@@ -93,10 +93,10 @@ func coverPlay(c *ui.Context, key, title string, shown bool) bool {
 		AnimatePose(fade, ui.Animation{Duration: motion.Fast, Ease: motion.EaseOut}).
 		Children(func() {
 			b := ui.ButtonBase(c).Key(key).Label("播放 "+title).Size(tok.CoverPlay, tok.CoverPlay).
-				Radius(tok.CoverPlay / 2).Background(p.Accent).AlignItems(ui.Center).Justify(ui.Center)
+				Radius(tok.CoverPlay / 2).Background(p.PrimaryBg).AlignItems(ui.Center).Justify(ui.Center)
 			b = shadow.CoverPlay(b)
 			b = b.AnimatePose(lift, ui.Animation{Duration: motion.Med, Ease: motion.EaseOut})
-			b.Children(func() { glyph(c, "play", 20, p.AccentInk) })
+			b.Children(func() { glyph(c, "play", 20, p.PrimaryFg) })
 			clicked = b.Clicked()
 		})
 	return shown && clicked
@@ -240,9 +240,9 @@ func UCard(c *ui.Context, key string, u UpCard, w float32) (ev UpCardEvents) {
 	p := pal(c)
 	card := ui.ButtonBase(c).Key(key).Label("打开 " + u.Name + " 的空间").Width(w).Shrink(0).Padding(space.Px16).
 		Gap(space.Px16).AlignItems(ui.Center).Radius(tok.R12)
-	border, bg := p.Line, ui.Color{}
+	border, bg := p.Line, p.Surface
 	if card.Hovered() {
-		border, bg = p.LineStrong, p.Surface
+		border, bg = p.LineStrong, composite(p.Surface, p.Hover)
 	}
 	card = card.Border(1, border).Background(bg).Transition(motion.Fade)
 	card.Children(func() {

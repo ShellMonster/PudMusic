@@ -28,7 +28,7 @@ func TestRenderSuggestEnterShots(t *testing.T) {
 	if dir == "" {
 		t.Skip("设 BIU_SHOT_DIR 才会存图")
 	}
-	for _, preset := range []app.Accent{app.AccentCinnabar, app.AccentIndigo} {
+	for _, preset := range []app.Accent{app.AccentNeutral, app.AccentCobalt} {
 		for _, dark := range []bool{false, true} {
 			shade := "浅色"
 			if dark {

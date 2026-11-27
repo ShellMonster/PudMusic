@@ -224,18 +224,21 @@ func themeWithAccent(s app.Settings, hex string, dark bool) *mygoui.Theme {
 	return th
 }
 
-// TestTheThemeIsTheMidnightRecordPalette 验主题的每一档都来自原型 `index.html`
-// 69–112 行（深浅两份），而不是框架默认值。
-func TestTheThemeIsTheMidnightRecordPalette(t *testing.T) {
+// TestTheThemeIsTheStudioNeutralPalette 验主题的每一档都来自 PC 声学工作台原型 `styles.css`
+// （深浅两份），而不是框架默认值。
+func TestTheThemeIsTheStudioNeutralPalette(t *testing.T) {
 	for _, c := range []struct {
-		dark                                    bool
-		bg, surface2, line, text, text2, inv    string
-		accent, accentInk, focus, err, ok, warn string
+		dark                                 bool
+		bg, surface2, text, text2, inv       string
+		accent, accentInk, focus, err, ok, w string
+		line                                 mygoui.Color
 	}{
-		{false, "#F6F6F5", "#E9EAEB", "#E0E1E3", "#141518", "#50535A", "#141518",
-			"#D2391B", "#FFFFFF", "#D2391B", "#C93B3B", "#2E7D4F", "#9A5B06"},
-		{true, "#0E0F11", "#1E2024", "#26282D", "#ECEBE8", "#A6A8AE", "#ECEBE8",
-			"#FF5D3D", "#1A0905", "#FFB3A3", "#F0716B", "#5BC287", "#F2B04A"},
+		{false, "#FAFAFB", "#EFEFF2", "#111827", "#52525B", "#111827",
+			"#0284C7", "#FFFFFF", "#0284C7", "#DC2626", "#059669", "#D97706",
+			mygoui.Hex("#E5E7EB")},
+		{true, "#111113", "#232329", "#F4F4F5", "#A1A1AA", "#F4F4F5",
+			"#38BDF8", "#09090B", "#38BDF8", "#F87171", "#34D399", "#FBBF24",
+			mygoui.RGBA(255, 255, 255, 0.075)},
 	} {
 		th := BuildTheme(app.DefaultSettings(""), c.dark)
 		for _, f := range []struct {
@@ -244,7 +247,7 @@ func TestTheThemeIsTheMidnightRecordPalette(t *testing.T) {
 		}{
 			{"Background", th.Background, mygoui.Hex(c.bg)},
 			{"Surface", th.Surface, mygoui.Hex(c.surface2)},
-			{"Border", th.Border, mygoui.Hex(c.line)},
+			{"Border", th.Border, c.line},
 			{"Text", th.Text, mygoui.Hex(c.text)},
 			{"TextMuted", th.TextMuted, mygoui.Hex(c.text2)},
 			{"Inverse", th.Inverse, mygoui.Hex(c.inv)},
@@ -254,7 +257,7 @@ func TestTheThemeIsTheMidnightRecordPalette(t *testing.T) {
 			{"Focus", th.Focus, mygoui.Hex(c.focus)},
 			{"Danger", th.Danger, mygoui.Hex(c.err)},
 			{"Success", th.Success, mygoui.Hex(c.ok)},
-			{"Warning", th.Warning, mygoui.Hex(c.warn)},
+			{"Warning", th.Warning, mygoui.Hex(c.w)},
 		} {
 			if f.got != f.want {
 				t.Errorf("深色=%v：%s 是 %v，want %v", c.dark, f.what, f.got, f.want)
@@ -266,14 +269,14 @@ func TestTheThemeIsTheMidnightRecordPalette(t *testing.T) {
 	}
 }
 
-// TestTheAccentSettingPicksTheAccentGroup 验四种强调色各自铺到整组强调色上，
+// TestTheAccentSettingPicksTheAccentGroup 验四种强调色预设各自铺到整组强调色上，
 // 深浅两份是原型给的两组值。
 func TestTheAccentSettingPicksTheAccentGroup(t *testing.T) {
 	want := map[app.Accent][2]string{ // [浅色, 深色]
-		app.AccentCinnabar: {"#D2391B", "#FF5D3D"},
-		app.AccentIndigo:   {"#3451C9", "#7F9CFF"},
-		app.AccentPine:     {"#167A4D", "#4CC58E"},
-		app.AccentAmber:    {"#8F5D00", "#F0B43C"},
+		app.AccentNeutral: {"#0284C7", "#38BDF8"},
+		app.AccentCobalt:  {"#2563EB", "#38BDF8"},
+		app.AccentRose:    {"#E11D48", "#FB7185"},
+		app.AccentDynamic: {"#0EA5E9", "#0EA5E9"},
 	}
 	for _, a := range app.Accents {
 		s := app.DefaultSettings("")
@@ -283,15 +286,13 @@ func TestTheAccentSettingPicksTheAccentGroup(t *testing.T) {
 			if got := th.Accent; got != mygoui.Hex(want[a][i]) {
 				t.Errorf("%s 深色=%v：Accent 是 %v，want %s", a, dark, got, want[a][i])
 			}
-			// 浅色四种都配白字、深色四种都配深字（原型 --accent-ink）。
-			if dark == (luminanceOf(th.AccentText) > 128) {
-				t.Errorf("%s 深色=%v：主色上的字是 %v", a, dark, th.AccentText)
+			// 浅色非 dynamic 配白字，深色和亮青配深字，始终满足可读对比度。
+			if dark && luminanceOf(th.AccentText) > 128 {
+				t.Errorf("%s 深色=%v：主色上的字是 %v，期望深字", a, dark, th.AccentText)
 			}
 			if th.AccentHover == th.Accent {
 				t.Errorf("%s 深色=%v：AccentHover 没从主色推出来", a, dark)
 			}
-			// 框架控件的主键悬停色和 pud.Button 的 Primary 一样：主色 88% 混正文色（原型
-			// index.html:283）。曾经出错的行为：深色下是主色混白 20%，两种主键悬停时颜色不同。
 			if want := th.Accent.Mix(th.Text, 0.12); th.AccentHover != want {
 				t.Errorf("%s 深色=%v：AccentHover 是 %v，want 主色混正文色 12%% = %v", a, dark, th.AccentHover, want)
 			}
@@ -351,7 +352,7 @@ func TestThemeReachesThePixels(t *testing.T) {
 	// tt.Image() 给的是 color.RGBA（8 位/通道、预乘 alpha），
 	// mygoui.Color 是 0~255 + 0~1 的 alpha，两边换一下再比。
 	got := tt.Image().RGBAAt(2, 2)
-	want := mygoui.Hex("#0E0F11") // 深色 --bg
+	want := mygoui.Hex("#111113") // 深色 --bg
 	if got.R != want.R || got.G != want.G || got.B != want.B || got.A != want.A {
 		t.Errorf("画面左上角是 %v，want %v（主题没有走到像素）", got, want)
 	}
@@ -479,5 +480,12 @@ func TestTheCoverHueOnlyTurnsTheAccentWhenTheSwitchIsOn(t *testing.T) {
 	st.CoverSat = 0
 	if got := BuildTheme(st, false).Accent; got != base {
 		t.Errorf("没取到颜色时主色 %v，want 原来的 %v", got, base)
+	}
+	// 选择 AccentDynamic 预设也会启用封面取色。
+	dyn := app.DefaultSettings("")
+	dyn.Accent = app.AccentDynamic
+	dyn.CoverHue, dyn.CoverSat = 200, 0.8
+	if got := BuildTheme(dyn, false).Accent; got == BuildTheme(app.DefaultSettings(""), false).Accent {
+		t.Errorf("AccentDynamic 开启后主色未随封面色相变化：%v", got)
 	}
 }

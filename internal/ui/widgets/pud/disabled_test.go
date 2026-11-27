@@ -157,9 +157,9 @@ func TestDisabledOpacityMatchesThePrototype(t *testing.T) {
 		}
 	})
 	t.Run("按钮", func(t *testing.T) {
-		var accent ui.Color
-		tt := disabledScene(t, ui.RGB(0, 0, 0), func(c *ui.Context) {
-			accent = pal(c).Accent
+		var primaryBg ui.Color
+		tt := disabledScene(t, ui.RGB(255, 255, 255), func(c *ui.Context) {
+			primaryBg = pal(c).PrimaryBg
 			ButtonDisabled(c, "op-btn", Primary, Std, "禁用主键", "", true)
 		})
 		r, ok := tt.Find("禁用主键")
@@ -167,9 +167,9 @@ func TestDisabledOpacityMatchesThePrototype(t *testing.T) {
 			t.Fatal("没找到按钮")
 		}
 		got := fillPixel(tt.Image(), r)
-		want := ui.RGB(0, 0, 0).Mix(accent, btnDisabledOpacity)
+		want := ui.RGB(255, 255, 255).Mix(primaryBg, btnDisabledOpacity)
 		if !near(got.R, want.R, 6) || !near(got.G, want.G, 6) || !near(got.B, want.B, 6) {
-			t.Errorf("禁用主色键底色 %v，want ≈ %v（主色 45%% 压黑底）", got, want)
+			t.Errorf("禁用主色键底色 %v，want ≈ %v（PrimaryBg 45%% 压白底）", got, want)
 		}
 	})
 }

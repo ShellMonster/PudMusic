@@ -61,7 +61,7 @@ func PageHeadFnEyebrow(c *ui.Context, eyebrowFn func(), title string, winW float
 				if eyebrowFn != nil {
 					top += space.Px8
 				}
-				typo.Display(ui.Text(c, title), size).LineHeight(leading.PageTitle).LetterSpacing(size*0.01).
+				typo.Display(ui.Text(c, title), size).LineHeight(leading.PageTitle).
 					Margin(top, space.None, -trim, space.None).
 					SingleLine().Ellipsis("…")
 				if ledeFn != nil {

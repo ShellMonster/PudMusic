@@ -24,18 +24,19 @@ import (
 	"testing"
 
 	"github.com/ShellMonster/PudMusic/internal/app"
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
 	mygoui "github.com/egoist/mygo/ui"
 )
 
-// 令牌表里那三个语义色和那道分隔线（[浅色, 深色]）。
+// PC 声学工作台原型 `styles.css` 里的三个语义色和分隔线（[浅色, 深色]）。
 //
-// ⚠️ **写死在这里，而不是从主题里取**：这一组要断的就是「和令牌表一致」，
+// ⚠️ **写死在这里，而不是从主题里取**：这一组要断的就是「和原型令牌表一致」，
 // 从主题里取就变成自己跟自己比了。
 var (
-	tokenDanger  = [2]string{"#C93B3B", "#F0716B"}
-	tokenWarning = [2]string{"#9A5B06", "#F2B04A"}
-	tokenSuccess = [2]string{"#2E7D4F", "#5BC287"}
-	tokenLine    = [2]string{"#E0E1E3", "#26282D"}
+	tokenDanger  = [2]string{"#DC2626", "#F87171"}
+	tokenWarning = [2]string{"#D97706", "#FBBF24"}
+	tokenSuccess = [2]string{"#059669", "#34D399"}
+	tokenLine    = [2]mygoui.Color{mygoui.Hex("#E5E7EB"), mygoui.RGBA(255, 255, 255, 0.075)}
 )
 
 func shadeIdx(dark bool) int {
@@ -128,11 +129,11 @@ func TestTheSemanticColorsReachThePixels(t *testing.T) {
 // ② 分隔线
 // ─────────────────────────────────────────────────────────────────────────────
 
-// TestTheDividerMatchesTheTokens 断分隔线就是 `--line`（浅 #E0E1E3 / 深 #26282D）。
+// TestTheDividerMatchesTheTokens 断分隔线就是 `--line`（浅 #E5E7EB / 深 rgba(255,255,255,0.075)）。
 func TestTheDividerMatchesTheTokens(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		th := BuildTheme(app.DefaultSettings(""), dark)
-		if want := mygoui.Hex(tokenLine[shadeIdx(dark)]); th.Border != want {
+		if want := tokenLine[shadeIdx(dark)]; th.Border != want {
 			t.Errorf("深色=%v：分隔线是 %v，want %v（--line）", dark, th.Border, want)
 		}
 	}
@@ -156,10 +157,10 @@ func TestTheDividerReachesThePixels(t *testing.T) {
 			})
 			img := tt.Image()
 			th := BuildTheme(app.DefaultSettings(""), dark)
-			want := rgb(th.Border)
+			want := rgb(th.Border.Over(tok.Of(th).BgElevated))
 			// 抽屉贴在窗口右边，宽度 queueDrawerWidth，左缘就是那条线。
 			got := img.RGBAAt(shadowW-queueDrawerWidth, 200)
-			if got != want {
+			if !sameColor(got, want) {
 				t.Errorf("抽屉左缘那条线是 %v，want %v（主题里的分隔线）", got, want)
 			}
 		})

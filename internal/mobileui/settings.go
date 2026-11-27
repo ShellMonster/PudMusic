@@ -344,7 +344,7 @@ func (s *shell) appearanceSettings(c *ui.Context, state *settingsPageData, st ap
 		settingsPanel(c, "appearance-colors", func() {
 			settingRow(c, "accent", "强调色", "用在正在播放、选中和主要按钮上", func() {
 				ui.Row(c).Shrink(0).Children(func() {
-					choices := []settingChoice[app.Accent]{{app.AccentCinnabar, "朱砂"}, {app.AccentIndigo, "靛青"}, {app.AccentPine, "松绿"}, {app.AccentAmber, "琥珀"}}
+					choices := []settingChoice[app.Accent]{{app.AccentNeutral, "墨黑极简"}, {app.AccentCobalt, "声学钴蓝"}, {app.AccentRose, "玫瑰红"}, {app.AccentDynamic, "跟随封面"}}
 					for _, choice := range choices {
 						selected := choice.value == st.Accent
 						button := ui.ButtonBase(c).Key(string(choice.value)).Label(choice.label).Selected(selected).Column().
@@ -355,7 +355,7 @@ func (s *shell) appearanceSettings(c *ui.Context, state *settingsPageData, st ap
 								ring = palette.Focus
 							}
 							ui.Box(c).Size(26, 26).Radius(13).Border(1, ring).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-								ui.Box(c).Size(22, 22).Radius(11).Background(tok.AccentColor(string(choice.value), c.Theme().Dark))
+								ui.Box(c).Size(22, 22).Radius(11).Background(tok.SwatchColor(string(choice.value), c.Theme().Dark))
 							})
 							settingsText(c, choice.label, 11, palette.Text2)
 						})

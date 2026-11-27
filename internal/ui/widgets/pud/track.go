@@ -203,6 +203,8 @@ func TrackRow(c *ui.Context, key string, t Track, w float32) (ev TrackEvents) {
 		row = row.Background(c.Theme().Background)
 	case hot:
 		row = row.Background(p.Hover)
+	case t.Playing:
+		row = row.Background(p.ActiveBg)
 	}
 	if !t.Chosen {
 		row = row.Transition(motion.Fade)

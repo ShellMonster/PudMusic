@@ -54,9 +54,9 @@ type themeKey struct {
 	mode app.ThemeMode
 	// font 是设置里的字体（空串或系统默认 = 不设）。
 	font string
-	// accent 是设置里的强调色（朱砂 / 靛青 / 松绿 / 琥珀）。
+	// accent 是设置里的主控与点缀色预设（neutral / cobalt / rose / dynamic）。
 	accent app.Accent
-	// coverHue / coverSat 是封面取色那一对（只在 coverAccent 开着时有值）。
+	// coverHue / coverSat 是封面取色那一对（只在 CoverAccentOn 开着时有值）。
 	coverHue, coverSat float64
 	// dark 是这份主题**实际要的那一档深浅**（见 `effectiveDark`）。
 	//
@@ -73,14 +73,14 @@ type themeKey struct {
 }
 
 func coverHueOf(s app.Settings) float64 {
-	if s.CoverAccent {
+	if s.CoverAccentOn() {
 		return s.CoverHue
 	}
 	return 0
 }
 
 func coverSatOf(s app.Settings) float64 {
-	if s.CoverAccent {
+	if s.CoverAccentOn() {
 		return s.CoverSat
 	}
 	return 0
@@ -198,7 +198,7 @@ func (s *Shell) applyFrameThemeMode(c *ui.Context, force app.ThemeMode) {
 	if force != "" {
 		st.ThemeMode = force
 	}
-	if st.CoverAccent {
+	if st.CoverAccentOn() {
 		st.CoverHue, st.CoverSat = s.tint.sync(s.app.Snapshot().CoverURL, s.wake.invalidate)
 	}
 	scale.SetUser(st.FontScale.Factor())
@@ -275,9 +275,9 @@ func buildTheme(s app.Settings, systemDark bool, p ui.Preferences) *ui.Theme {
 	t.AccentText = pal.AccentInk
 	t.Focus = pal.Focus
 
-	// 封面取色盖在强调色之后：开着且取到了颜色，主色换成封面的色相（亮度按深浅定），
-	// 底上字按亮度挑黑白（`applyAccent`），焦点环跟着主色走。
-	if s.CoverAccent && s.CoverSat > 0 {
+	// 封面取色盖在强调色之后：开着（独立开关或 AccentDynamic 预设）且取到了颜色，
+	// 主色换成封面的色相（亮度按深浅定），底上字按亮度挑黑白（`applyAccent`），焦点环跟着主色走。
+	if s.CoverAccentOn() && s.CoverSat > 0 {
 		if c, ok := parseHexColor(covertint.Hue{H: s.CoverHue, S: s.CoverSat}.Color(dark)); ok {
 			applyAccent(t, c)
 			t.Focus = c
@@ -363,7 +363,7 @@ func applyAccent(t *ui.Theme, a ui.Color) {
 	// 把主色换成任何颜色，写死的阈值保证不了这件事）。
 	t.AccentText = white
 	if ink.Luminance(a) > ink.PivotLuminance {
-		t.AccentText = ui.Color{R: 24, G: 24, B: 27, A: 255}
+		t.AccentText = ui.Color{R: 9, G: 9, B: 11, A: 255}
 	}
 }
 

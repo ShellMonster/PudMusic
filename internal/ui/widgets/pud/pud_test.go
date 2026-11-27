@@ -1,6 +1,11 @@
 package pud
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
+	"github.com/egoist/mygo/ui"
+)
 
 // TestGridColsStepDownWithTheWindowWidth：6 / 5 / 4 / 2 列（原型 `.card-grid` 的 `max-width` 媒体查询，
 // 按窗口宽）；视频网格 4 / 3 / 1 列。
@@ -45,5 +50,48 @@ func TestTrackColumnsFillTheRow(t *testing.T) {
 	}
 	if _, album, _ := trackCols(1020); album == 0 {
 		t.Error("列表宽 1020 却没有专辑列")
+	}
+}
+
+// TestPrimaryButtonUsesPrimaryBgAcrossAccents 锁住主控按钮在 neutral 下使用高对比墨黑/纯白，
+// 在 cobalt / rose 下使用对应主控色。
+func TestPrimaryButtonUsesPrimaryBgAcrossAccents(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		accent string
+		dark   bool
+	}{
+		{"light-neutral", "neutral", false},
+		{"dark-neutral", "neutral", true},
+		{"light-cobalt", "cobalt", false},
+		{"dark-rose", "rose", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := tok.Base(tc.dark, tc.accent)
+			tt := ui.NewTester(func(c *ui.Context) {
+				th := ui.LightTheme()
+				if tc.dark {
+					th = ui.DarkTheme()
+				}
+				th.Background = p.Bg
+				th.Text = p.Text
+				th.TextMuted = p.Text2
+				th.Accent = p.Accent
+				th.AccentText = p.AccentInk
+				c.SetTheme(th)
+				ui.Box(c).Size(300, 120).Background(p.Bg).Padding(24).Children(func() {
+					Button(c, "primary", Primary, Std, "播放全部", "")
+				})
+			}, 300, 120)
+			tt.Frame()
+			r, ok := tt.Find("播放全部")
+			if !ok {
+				t.Fatalf("没找到主按钮")
+			}
+			got := fillPixel(tt.Image(), r)
+			if !near(got.R, p.PrimaryBg.R, 3) || !near(got.G, p.PrimaryBg.G, 3) || !near(got.B, p.PrimaryBg.B, 3) {
+				t.Errorf("%s: 主按钮底色 = %v, want PrimaryBg %v", tc.name, got, p.PrimaryBg)
+			}
+		})
 	}
 }

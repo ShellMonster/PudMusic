@@ -52,20 +52,33 @@ const (
 	DefaultMiniLyricsCurtain = true
 )
 
-// 侧栏宽度的三个数：
+// 侧栏宽度的三个数（PC 声学工作台原型 `styles.css`）：
 //
-//	COLLAPSED_WIDTH = 64    折叠后多宽
-//	MIN_WIDTH       = 180   展开时的下限，拖到它下面就折叠
-//	MAX_WIDTH       = 300   展开时的上限
+//	COLLAPSED_WIDTH = 68    折叠后多宽
+//	MIN_WIDTH       = 190   展开时的下限，拖到它下面就折叠
+//	MAX_WIDTH       = 340   展开时的上限
 //
 // 放在这一层而不是界面层，是因为 normalize 也要用：设置文件是用户能直接编辑的，
 // 一个 `sideMenuWidth: 99999` 不该一路穿到画界面的那一行。
 const (
-	// 设计规范 v0.1 §4：展开 220（可拖 180 到 300），折叠 64 仅图标。
-	CollapsedSideMenuWidth = 64.0
-	MinSideMenuWidth       = 180.0
-	MaxSideMenuWidth       = 300.0
-	DefaultSideMenuWidth   = 220.0
+	CollapsedSideMenuWidth = 68.0
+	MinSideMenuWidth       = 190.0
+	MaxSideMenuWidth       = 340.0
+	DefaultSideMenuWidth   = 236.0
+)
+
+// 右侧上下文工作栏与桌面悬浮歌词的默认值与合法范围。
+const (
+	DefaultInspectorOpen = true
+	InspectorTabQueue    = "queue"
+	InspectorTabLyrics   = "lyrics"
+	InspectorTabComments = "comments"
+	InspectorTabParts    = "parts"
+	DefaultInspectorTab  = InspectorTabLyrics
+
+	MinDesktopLyricsLines     = 1
+	MaxDesktopLyricsLines     = 2
+	DefaultDesktopLyricsLines = 2
 )
 
 // ClampSideMenuWidth 把一个宽度拉进 [MinSideMenuWidth, MaxSideMenuWidth]。
@@ -94,29 +107,35 @@ const (
 	ThemeModeDark   ThemeMode = "dark"
 )
 
-// Accent 是强调色：「深夜唱片行」只有一套主题，强调色四选一
-// （原型 `index.html` 115–120 行，深浅各一组值，见 `internal/ui/widgets/tok`）。
+// Accent 是主控与点缀色预设（PC 声学工作台原型 `styles.css`，深浅各一组值，
+// 见 `internal/ui/widgets/tok`）：
+//
+//	neutral  墨黑极简（默认：高对比墨黑/纯白主控 + 声学天蓝/靛青点缀）
+//	cobalt   声学钴蓝
+//	rose     玫瑰红
+//	dynamic  跟随封面（从当前歌曲封面主色调推导）
 //
 // # 老设置怎么读
 //
-// 旧版本的 `themePreset`（暖纸 / 暮光 / 柔雾 / 青瓷 / 墨宣 / 紫檀 / 靛夜 / 经典）、
-// `primaryColor`（自定义主色）、`backgroundColor`（自定义底色）三个键**已经删了**：
-// `encoding/json` 对不认识的键是忽略的，所以老文件照常解析，那三格读进来就丢掉，
-// 外观落到默认的朱砂。缺键、空串、不认识的值也都落到朱砂（`normalize`）。
+// 旧版本的强调色字符串在 `normalize` 里平滑迁移，不报错：
+//   - `indigo` → `cobalt`
+//   - `cinnabar` / `pine` / `amber` → `neutral`（缺键、空串或不认识的值同样落到 `neutral`）
+//
+// 更早版本的 `themePreset` / `primaryColor` / `backgroundColor` 仍由 `encoding/json` 忽略。
 type Accent string
 
 const (
-	AccentCinnabar Accent = "cinnabar" // 朱砂（默认）
-	AccentIndigo   Accent = "indigo"   // 靛青
-	AccentPine     Accent = "pine"     // 松绿
-	AccentAmber    Accent = "amber"    // 琥珀
+	AccentNeutral Accent = "neutral" // 墨黑极简（默认）
+	AccentCobalt  Accent = "cobalt"  // 声学钴蓝
+	AccentRose    Accent = "rose"    // 玫瑰红
+	AccentDynamic Accent = "dynamic" // 跟随封面
 )
 
 // DefaultAccent 是新设置和认不出的值落到的强调色。
-const DefaultAccent = AccentCinnabar
+const DefaultAccent = AccentNeutral
 
 // Accents 是全部强调色，按设置页里的顺序。
-var Accents = []Accent{AccentCinnabar, AccentIndigo, AccentPine, AccentAmber}
+var Accents = []Accent{AccentNeutral, AccentCobalt, AccentRose, AccentDynamic}
 
 // 音质档位。默认是有损的高品质档（音乐库 320K / 投稿 192K），无损/杜比是显式选项——
 // 拿不到时由取流那层自动退到最高有损，不报错。
@@ -364,8 +383,17 @@ type Settings struct {
 	SideMenuWidth            float64                  `json:"sideMenuWidth"`
 	SideMenuCollectionFolded SideMenuCollectionFolded `json:"sideMenuCollectionFolded"`
 	SideMenuCollectionOrder  SideMenuCollectionOrder  `json:"sideMenuCollectionOrder"`
-	ReportPlayHistory        bool                     `json:"reportPlayHistory"`
-	LocalMusicDirs           []string                 `json:"localMusicDirs"`
+	// InspectorOpen / InspectorTab 是右侧上下文工作栏的展开态与当前页签
+	// （queue / lyrics / comments / parts）。默认展开、落到 lyrics。
+	InspectorOpen bool   `json:"inspectorOpen"`
+	InspectorTab  string `json:"inspectorTab"`
+	// DesktopLyricsOpen / DesktopLyricsLocked / DesktopLyricsLines 是桌面悬浮歌词窗的
+	// 开关、锁定态与显示行数（1 或 2，默认 2）。
+	DesktopLyricsOpen   bool     `json:"desktopLyricsOpen"`
+	DesktopLyricsLocked bool     `json:"desktopLyricsLocked"`
+	DesktopLyricsLines  int      `json:"desktopLyricsLines"`
+	ReportPlayHistory   bool     `json:"reportPlayHistory"`
+	LocalMusicDirs      []string `json:"localMusicDirs"`
 
 	// PlayMode 是播放模式（顺序 / 循环 / 随机 / 单曲）。
 	PlayMode PlayMode `json:"playMode"`
@@ -583,6 +611,11 @@ func (s Settings) EQGains() [10]float64 {
 	return audio.EQPresetByID(s.EQPreset).Gains
 }
 
+// CoverAccentOn 报当前是否启用了封面动态取色（独立开关或选择了 AccentDynamic 预设）。
+func (s Settings) CoverAccentOn() bool {
+	return s.CoverAccent || s.Accent == AccentDynamic
+}
+
 // MiniLyricsCurtainOn 报「迷你播放器点封面展开歌词卷帘」那一格是开是关。
 //
 // ⚠️ **nil 算「开」**：这一格的默认是开（票 #536），而 nil 是「这份设置里
@@ -665,8 +698,13 @@ func DefaultSettings(downloadPath string) Settings {
 			Created:   []int64{},
 			Collected: []int64{},
 		},
-		ReportPlayHistory: true,
-		LocalMusicDirs:    []string{},
+		InspectorOpen:       DefaultInspectorOpen,
+		InspectorTab:        DefaultInspectorTab,
+		DesktopLyricsOpen:   false,
+		DesktopLyricsLocked: false,
+		DesktopLyricsLines:  DefaultDesktopLyricsLines,
+		ReportPlayHistory:   true,
+		LocalMusicDirs:      []string{},
 
 		// 空序列表示每个账号都还没有已读基准；请求动态更新时传 0。
 		//
@@ -756,7 +794,13 @@ func LoadSettings(path string) (Settings, error) {
 		return DefaultSettings(""), fmt.Errorf("app: 读设置 %s: %w", path, err)
 	}
 
-	var f settingsFile
+	// InspectorOpen 默认开：旧版 settings.json 缺少该键时保留默认开启，
+	// 显式写了 false 的文件会被 json.Unmarshal 覆盖成 false。
+	f := settingsFile{
+		AppSettings: Settings{
+			InspectorOpen: DefaultInspectorOpen,
+		},
+	}
 	if err := json.Unmarshal(b, &f); err != nil {
 		backupSettings(path)
 		return DefaultSettings(""), fmt.Errorf("%w: %s (%v)", ErrSettingsCorrupt, path, err)
@@ -787,16 +831,32 @@ func (s *Settings) normalize() {
 		s.FontFamily = DefaultFontFamily
 	}
 	// 「没设过」和「被钳到区间里」是两件事，兜底值必须分开：
-	// 文件里没有这一格，或者写的是 0 → 给默认的 220；写了但是越界则钳进 [180, 300]。
+	// 文件里没有这一格，或者写的是 0 → 给默认的 236；写了但是越界则钳进 [190, 340]。
 	if s.SideMenuWidth <= 0 {
 		s.SideMenuWidth = DefaultSideMenuWidth
 	} else {
 		s.SideMenuWidth = ClampSideMenuWidth(s.SideMenuWidth)
 	}
+	s.InspectorTab = pickEnum(s.InspectorTab, DefaultInspectorTab,
+		InspectorTabQueue, InspectorTabLyrics, InspectorTabComments, InspectorTabParts)
+	if s.DesktopLyricsLines <= 0 {
+		s.DesktopLyricsLines = DefaultDesktopLyricsLines
+	} else if s.DesktopLyricsLines < MinDesktopLyricsLines {
+		s.DesktopLyricsLines = MinDesktopLyricsLines
+	} else if s.DesktopLyricsLines > MaxDesktopLyricsLines {
+		s.DesktopLyricsLines = MaxDesktopLyricsLines
+	}
 
 	// 旧的 `schedule`（定时）档认不出，落到跟随系统。
 	s.ThemeMode = pickEnum(s.ThemeMode, ThemeModeSystem,
 		ThemeModeSystem, ThemeModeLight, ThemeModeDark)
+	// 平滑迁移旧版强调色（indigo → cobalt；cinnabar/pine/amber → neutral）。
+	switch s.Accent {
+	case "indigo":
+		s.Accent = AccentCobalt
+	case "cinnabar", "pine", "amber":
+		s.Accent = AccentNeutral
+	}
 	s.Accent = pickEnum(s.Accent, DefaultAccent, Accents...)
 	// 认不出的值归一成默认的有损档；无损和杜比拿不到时由取流层退档。
 	s.AudioQuality = pickEnum(s.AudioQuality, AudioQualityHigh,

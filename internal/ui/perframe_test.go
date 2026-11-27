@@ -44,7 +44,7 @@ import (
 func TestTheFrameThemeIsNotRebuiltEveryFrame(t *testing.T) {
 	s := &Shell{}
 	settings := app.DefaultSettings("")
-	settings.Accent = app.AccentIndigo
+	settings.Accent = app.AccentCobalt
 	prefs := mygoui.Preferences{}
 
 	// 第一帧：建一份出来。
@@ -52,7 +52,7 @@ func TestTheFrameThemeIsNotRebuiltEveryFrame(t *testing.T) {
 	if first == nil {
 		t.Fatal("主题没建出来")
 	}
-	if want := tok.AccentColor("indigo", false); first.Accent != want {
+	if want := tok.AccentColor("cobalt", false); first.Accent != want {
 		t.Errorf("主题的主色是 %v，want %v（设置里的强调色没铺上去）", first.Accent, want)
 	}
 
@@ -85,7 +85,7 @@ func TestTheFrameThemeIsNotRebuiltEveryFrame(t *testing.T) {
 func TestTheThemeFollowsTheSettingsTheMomentTheyChange(t *testing.T) {
 	var got themeProbe
 	classic := app.DefaultSettings("")
-	classic.Accent = app.AccentIndigo
+	classic.Accent = app.AccentCobalt
 	b := newTestShell(t, withSettings(classic),
 		withView(func(s *Shell) func(*mygoui.Context) {
 			return func(c *mygoui.Context) {
@@ -95,18 +95,18 @@ func TestTheThemeFollowsTheSettingsTheMomentTheyChange(t *testing.T) {
 		}))
 
 	b.tt.Frame()
-	if want := tok.AccentColor("indigo", false); got.accent != want {
+	if want := tok.AccentColor("cobalt", false); got.accent != want {
 		t.Fatalf("起点就不对：主色是 %v，want %v", got.accent, want)
 	}
 
 	// 用户在设置里挑了一个别的强调色。
 	if _, err := b.a.UpdateSettings(func(s *app.Settings) {
-		s.Accent = app.AccentPine
+		s.Accent = app.AccentRose
 	}); err != nil {
 		t.Fatal(err)
 	}
 	b.tt.Frame()
-	if want := tok.AccentColor("pine", false); got.accent != want {
+	if want := tok.AccentColor("rose", false); got.accent != want {
 		t.Errorf("改了强调色之后下一帧还是 %v，want %v——\n"+
 			"缓存没被设置变更作废（界面上会停在旧的主色，而那不报错）", got.accent, want)
 	}

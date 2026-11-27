@@ -214,7 +214,7 @@ func (a *App) NotchPlayerEnabled() bool {
 func (a *App) CoverAccentEnabled() bool {
 	settingsReads.Add(1)
 	if slot := a.settingsSlot(); slot != nil && slot.store != nil {
-		return slot.store.Snapshot().CoverAccent
+		return slot.store.Snapshot().CoverAccentOn()
 	}
 	return false
 }

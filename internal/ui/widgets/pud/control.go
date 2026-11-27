@@ -39,13 +39,13 @@ func Switch(c *ui.Context, key string, on *bool, label string) (toggled bool) {
 func SelectBox(c *ui.Context, key, current string, w float32) ui.Element {
 	p := pal(c)
 	b := ui.ButtonBase(c).Key(key).Label(current).Height(tok.SelectH).Radius(tok.R8).
-		Padding(space.None, space.Px10, space.None, space.Px12).Gap(space.Px8).AlignItems(ui.Center).Background(p.Surface2)
+		Padding(space.None, space.Px10, space.None, space.Px12).Gap(space.Px8).AlignItems(ui.Center).Background(p.Surface)
 	if w > 0 {
 		b = b.Width(w)
 	}
-	border := p.LineStrong
+	border := p.Line
 	if b.Hovered() {
-		border = p.Text3
+		border = p.LineStrong
 	}
 	b = b.Border(1, border).Transition(motion.Fade)
 	b.Children(func() {
@@ -97,7 +97,7 @@ func miniSearch(c *ui.Context, key string, value *string, placeholder string, l 
 	p := pal(c)
 	var in ui.Element
 	ui.Row(c).Key(key).Height(l.h).PaddingX(l.padX).Gap(l.gap).AlignItems(ui.Center).
-		Radius(l.h / 2).Background(p.Surface2).Children(func() {
+		Radius(l.h/2).Background(p.Surface).Border(1, p.Line).Children(func() {
 		glyph(c, "search", l.icon, p.Text3)
 		c.Key(key + ":input")
 		in = ui.TextInputBase(c, value).Label(placeholder).Placeholder(placeholder).
@@ -150,6 +150,6 @@ func RangeFill(p *ui.Painter, r ui.Rect, t tok.Palette, frac float32, hot bool) 
 	p.Fill(ui.Rect{X: r.X, Y: y, W: r.W * frac, H: h}, fill, h/2)
 	if hot {
 		d := tok.RangeThumb
-		p.Fill(ui.Rect{X: r.X + r.W*frac - d/2, Y: r.Y + (r.H-d)/2, W: d, H: d}, t.Text, d/2)
+		p.Fill(ui.Rect{X: r.X + r.W*frac - d/2, Y: r.Y + (r.H-d)/2, W: d, H: d}, t.PrimaryBg, d/2)
 	}
 }

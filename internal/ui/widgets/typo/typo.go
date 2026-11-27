@@ -1,34 +1,21 @@
-// Package typo 是「深夜唱片行」的字体入口（DESIGN.md §0′）：宋体标题、等宽小字、
-// 等宽数字、Eyebrow 小标。
+// Package typo 是 PC 声学工作台的字体入口：现代无衬线标题（加粗 + 紧凑负字距）、
+// 等宽小字与等宽数字（`tnum`）、Eyebrow 小标。
 //
-// # 三种字体
+// # 字体分层（对齐原型 `styles.css`）
 //
-//	Display  宋体 700（随包的思源宋体 / Noto Serif SC Bold 子集）  20 号及以上的标题
-//	Mono     macOS SF Mono（没有就 Menlo）/ Windows Consolas        Eyebrow、kbd、音质角标
-//	正文     系统默认（苹方 / 微软雅黑），这里不管                     其余一切
+//	Display  系统无衬线 700 + 负字距 (-0.015em)    页标题、分区标题、大数字
+//	Mono     macOS SF Mono（回退 Menlo）/ Windows Consolas  Eyebrow、kbd、音质角标、时长
+//	正文     系统默认无衬线（SF Pro / PingFang SC / Segoe UI / 微软雅黑）
 //
 // # 用法
 //
-//	typo.Display(ui.Text(c, "推荐音乐"), scale.Font(c, scale.PageTitle))
+//	typo.Display(ui.Text(c, "发现音乐"), scale.Font(c, scale.PageTitle))
 //	typo.Mono(ui.Text(c, "⌘K")).FontSize(scale.Font(c, scale.Size11))
 //	typo.Num(ui.Text(c, "4:29"))
-//	typo.Eyebrow(c, "Album of the day")     // 11 号等宽 600、全大写、字距 0.2em、text-3
-//
-// # 随包字体
-//
-// 标题字体是 `fonts/NotoSerifSC-Bold-subset.ttf`：Noto Serif SC 可变字体
-// （google/fonts 的 `ofl/notoserifsc`）固定在 wght=700，再用 fonttools 的
-// `pyftsubset` 裁到 GB2312 全部字符 + ASCII + 常用标点 / 全角符号（7645 字，
-// 约 3.2MB）。OFL 1.1 许可，原文在 `fonts/OFL.txt`，随包那一份在
-// `resources/licenses/noto-serif-sc-OFL.txt`（`internal/licensing` 盯着）。
-// 子集之外的字（生僻字）由系统按回退规则补字，字形会换成系统宋体 / 黑体。
-//
-// 注册在 `internal/ui.Run` 里、建窗口之前调 `Register`；`Display` 自己也会在第一次
-// 用到时补一次（测试和预览不走 `Run`），所以忘了调也不会画成系统字体。
+//	typo.Eyebrow(c, "Studio")
 package typo
 
 import (
-	_ "embed"
 	"runtime"
 	"strings"
 	"sync"
@@ -38,35 +25,28 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-//go:embed fonts/NotoSerifSC-Bold-subset.ttf
-var serifBold []byte
+// DisplayFamily 是标题用的字体族名：空串表示继承系统无衬线字体（现代 PC 声学工作台风格，
+// 不再覆盖成衬线字体）。
+const DisplayFamily = ""
 
-// serifRegular 是同一族的常规体（wght=400，字符范围和 Bold 那份一样）：原型里没写字重的宋体
-// （`.ly` 歌词、`.day-head`、`.set-group h3`、`.drawer-head h2`、`.dlg-body h2`、`.empty strong`、
-// `.login-prompt strong`、`.lprev`）用它。和 Bold 注册在同一个族名下，框架按字重挑。
-//
-//go:embed fonts/NotoSerifSC-Regular-subset.ttf
-var serifRegular []byte
-
-// DisplayFamily 是随包宋体注册进框架时用的族名。别处不要写这个字面量，用 `Display`。
-const DisplayFamily = "PudMusic Serif"
+// DisplayTrackingRatio / DisplayRegularTrackingRatio 是标题的负字距比例
+// （原型 `.section-title { letter-spacing: -0.015em }` / `.brand-name { letter-spacing: -0.01em }`）。
+const (
+	DisplayTrackingRatio        float32 = 0.015
+	DisplayRegularTrackingRatio float32 = 0.01
+)
 
 var (
 	registerOnce sync.Once
-	registerErr  error
 	monoFamily   string
 )
 
-// Register 把随包宋体注册进框架，并定下等宽字体那一族。可以重复调，只注册一次。
+// Register 初始化字体族解析（定下等宽字体那一族）。可以重复调，只初始化一次。
 func Register() error {
 	registerOnce.Do(func() {
-		registerErr = ui.RegisterFont(serifBold, DisplayFamily)
-		if registerErr == nil {
-			registerErr = ui.RegisterFont(serifRegular, DisplayFamily)
-		}
 		monoFamily = pickMono()
 	})
-	return registerErr
+	return nil
 }
 
 // pickMono 按平台挑等宽字体：macOS 先找 SF Mono（系统自带，但不是每台都暴露给
@@ -86,28 +66,25 @@ func pickMono() string {
 	return "monospace"
 }
 
-// Display 给文字套上宋体 700，字号 size（已经乘过系统缩放的那个数，一般是
-// `scale.Font(c, scale.PageTitle)`）。原型里 20 号及以上的标题都走它。
+// Display 给标题文字套上现代无衬线粗体（700）与紧凑负字距（-0.015em），字号为 size
+// （已经乘过系统缩放的数，一般是 `scale.Font(c, scale.PageTitle)`）。
 func Display(e ui.Element, size float32) ui.Element {
 	_ = Register()
-	return e.Font(DisplayFamily).FontSize(size).FontWeight(700)
+	return e.FontSize(size).FontWeight(700).LetterSpacing(-size * DisplayTrackingRatio)
 }
 
-// DisplayRegular 给文字套上宋体常规（400）：原型里写了 `font-family: var(--font-display)` 而没写
-// `font-weight` 的地方（`.ly`、`.day-head`、`.set-group h3`、`.drawer-head h2`、`.dlg-body h2`、
-// `.empty strong`、`.login-prompt strong`、`.lprev`）。写了 700 的标题用 `Display`。
+// DisplayRegular 给次级标题 / 歌词 / 抽屉头套上现代无衬线半粗体（600）与轻微负字距（-0.01em）。
 func DisplayRegular(e ui.Element, size float32) ui.Element {
 	_ = Register()
-	return e.Font(DisplayFamily).FontSize(size).FontWeight(400)
+	return e.FontSize(size).FontWeight(600).LetterSpacing(-size * DisplayRegularTrackingRatio)
 }
 
-// DisplayNatural 是宋体（Noto Serif SC）一行字的自然高度和字号的比（实测 48 号 = 68.98，
-// 约 1.437）。框架的 `LineHeight` / `FixedLineHeight` 只能把行高**加大**，不能压到自然高度
-// 以下，而原型的大标题行高是 1.05–1.3（`.hero-title` 1.05、`.h-page` 1.15），所以大标题会比
-// 原型高出一截。用 `DisplayTrim` 算出上下各该缩回多少，调用方用负外边距补回去。
-const DisplayNatural = 1.437
+// DisplayNatural 是系统无衬线标题一行字的自然高度与字号比（约 1.25；此前随包宋体为 1.437）。
+// 框架的 `LineHeight` 只能把行高加大，不能压到自然高度以下；大标题需要更紧凑行高时，
+// 用 `DisplayTrim` 算出上下各该缩回的像素。
+const DisplayNatural = 1.25
 
-// DisplayTrim 是 size 号宋体要按行高 lh 排时，上下各该用负外边距缩回的像素。
+// DisplayTrim 是 size 号标题要按行高 lh 排时，上下各该用负外边距缩回的像素。
 func DisplayTrim(size, lh float32) float32 {
 	if lh >= DisplayNatural {
 		return 0
@@ -115,8 +92,7 @@ func DisplayTrim(size, lh float32) float32 {
 	return (DisplayNatural - lh) * size / 2
 }
 
-// Mono 给文字套上等宽字体（只用在 Eyebrow 小标、kbd 键帽、音质角标）。字号、字重
-// 由调用方定。
+// Mono 给文字套上等宽字体并打开等宽数字（`tnum`），用于 Eyebrow、kbd、音质角标与时间读数。
 func Mono(e ui.Element) ui.Element {
 	_ = Register()
 	return e.Font(monoFamily).FontFeatures("tnum")
@@ -128,26 +104,18 @@ func Num(e ui.Element) ui.Element {
 	return e.FontFeatures("tnum")
 }
 
-// EyebrowSize 是 Eyebrow 的字号（原型 `--fs-11`）；EyebrowTracking 是字距（0.2em）。
+// EyebrowSize 是 Eyebrow 的字号；EyebrowTracking 是字距（0.12em–0.2em）。
 const (
 	EyebrowSize     float32 = 11
 	EyebrowTracking float32 = EyebrowSize * 0.2
 )
 
-// Eyebrow 是页头 / 主视觉上面那一行小标（原型 `.eyebrow`）：11 号等宽、400（原型 index.html 267
-// 没写字重，继承 body 的 400）、全大写、字距 0.2em、第三级文字色。字距走框架的 `LetterSpacing`（每个字后面加
-// 2.2 DIP），不用空格近似。
-//
-// 字号**不**乘系统缩放：它是装饰性小标，和图标一样跟着固定像素走（原型里它在
-// 页头那一行的位置是按 11 排的）。
+// Eyebrow 是页头 / 分区上面那一行小标：11 号等宽、全大写、宽字距、第三级文字色。
 func Eyebrow(c *ui.Context, text string) ui.Element {
 	return EyebrowText(c, strings.ToUpper(text))
 }
 
 // EyebrowText 是 Eyebrow 不转大写的那一半：排版一样，但文字原样画。
-//
-// 用在大小写本身有意义的场合——搜索词、用户名、标题。小写词被转成全大写，
-// 用户看到的是另一个词（`Taylor Swift` → `TAYLOR SWIFT`）。
 func EyebrowText(c *ui.Context, text string) ui.Element {
 	return Mono(ui.Text(c, text)).
 		FontSize(EyebrowSize).FontWeight(400).LetterSpacing(EyebrowTracking).LineHeight(leading.Body).

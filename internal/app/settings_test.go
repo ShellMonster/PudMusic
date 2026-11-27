@@ -60,7 +60,12 @@ func TestSettingsSurviveARestart(t *testing.T) {
 	if _, err := st.Update(func(s *app.Settings) {
 		s.ThemeMode = app.ThemeModeDark
 		s.BorderRadius = 16
-		s.Accent = app.AccentPine
+		s.Accent = app.AccentCobalt
+		s.InspectorOpen = false
+		s.InspectorTab = app.InspectorTabQueue
+		s.DesktopLyricsOpen = true
+		s.DesktopLyricsLocked = true
+		s.DesktopLyricsLines = 1
 		s.LocalMusicDirs = []string{"/music/a", "/music/b"}
 	}); err != nil {
 		t.Fatal(err)
@@ -77,8 +82,14 @@ func TestSettingsSurviveARestart(t *testing.T) {
 	t.Cleanup(func() { again.Close() })
 
 	got := again.Snapshot()
-	if got.ThemeMode != app.ThemeModeDark || got.BorderRadius != 16 || got.Accent != app.AccentPine {
+	if got.ThemeMode != app.ThemeModeDark || got.BorderRadius != 16 || got.Accent != app.AccentCobalt {
 		t.Errorf("重启后拿到的是 %+v", got)
+	}
+	if got.InspectorOpen || got.InspectorTab != app.InspectorTabQueue {
+		t.Errorf("工作栏状态没存住：open=%v tab=%q", got.InspectorOpen, got.InspectorTab)
+	}
+	if !got.DesktopLyricsOpen || !got.DesktopLyricsLocked || got.DesktopLyricsLines != 1 {
+		t.Errorf("桌面歌词状态没存住：open=%v locked=%v lines=%d", got.DesktopLyricsOpen, got.DesktopLyricsLocked, got.DesktopLyricsLines)
 	}
 	if len(got.LocalMusicDirs) != 2 || got.LocalMusicDirs[0] != "/music/a" {
 		t.Errorf("本地音乐目录没存住：%v", got.LocalMusicDirs)

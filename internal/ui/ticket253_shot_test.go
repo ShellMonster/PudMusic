@@ -37,10 +37,10 @@ func TestRenderTicket253Shots(t *testing.T) {
 		preset app.Accent
 		dark   bool
 	}{
-		{"暖纸", app.AccentCinnabar, false},
-		{"暖纸", app.AccentCinnabar, true},
-		{"经典", app.AccentIndigo, false},
-		{"经典", app.AccentIndigo, true},
+		{"暖纸", app.AccentNeutral, false},
+		{"暖纸", app.AccentNeutral, true},
+		{"经典", app.AccentCobalt, false},
+		{"经典", app.AccentCobalt, true},
 	} {
 		name := "浅色"
 		if c.dark {

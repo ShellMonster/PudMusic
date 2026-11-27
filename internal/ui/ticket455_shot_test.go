@@ -30,10 +30,10 @@ import (
 // 的两处新东西（那一枚「人」是白的一层、失败那一格是 `t.Warning`）压在不同的底色
 // 上——多一套方案就多一组主色/底色的组合。
 var ticket455Presets = []app.Accent{
-	app.AccentCinnabar,
-	app.AccentAmber,
-	app.AccentPine,
-	app.AccentIndigo,
+	app.AccentNeutral,
+	app.AccentRose,
+	app.AccentDynamic,
+	app.AccentCobalt,
 }
 
 // TestRenderTicket455Shots 存这一票改过的那几处：四套方案 × 深浅两套。

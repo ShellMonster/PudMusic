@@ -88,14 +88,21 @@ func button(c *ui.Context, key string, kind Kind, size Size, label, mono, icon s
 	var bg, fg, border ui.Color
 	switch kind {
 	case Primary:
-		bg, fg = p.Accent, p.AccentInk
+		bg, fg = p.PrimaryBg, p.PrimaryFg
 		if hot {
-			bg = p.Accent.Mix(p.Text, 0.12)
+			bg = p.PrimaryBg.Mix(p.Bg, 0.12)
 		}
 	case Ghost:
-		fg, border = p.Text, p.LineStrong
-		if hot {
-			bg, border = p.Hover, p.Text3
+		if fullMode {
+			fg, border = p.Text, p.LineStrong
+			if hot {
+				bg, border = p.Hover, p.Text3
+			}
+		} else {
+			bg, fg, border = p.Surface, p.Text, p.Line
+			if hot {
+				bg, border = p.Surface2, p.LineStrong
+			}
 		}
 	case Quiet:
 		fg = p.Text2
@@ -103,8 +110,11 @@ func button(c *ui.Context, key string, kind Kind, size Size, label, mono, icon s
 			fg, bg = p.Text, p.Hover
 		}
 	case Danger:
-		// 原型 `.btn-danger { background: var(--err); color: #fff }`：白字，两套主题都一样。
+		// 原型 `.btn-danger { background: var(--danger); color: #fff }`：白字，两套主题都一样。
 		bg, fg = p.Err, ui.RGB(255, 255, 255)
+		if hot {
+			bg = p.Err.Mix(p.Bg, 0.12)
+		}
 	}
 	b = b.Background(bg).Border(1, border).TextColor(fg).Transition(motion.Fade)
 	if off {
@@ -285,7 +295,7 @@ func chip(c *ui.Context, key, label, icon string, pressed, disabled bool) ui.Ele
 	bg, fg := p.Surface2, p.Text2
 	switch {
 	case pressed:
-		bg, fg = p.Text, p.Bg
+		bg, fg = p.PrimaryBg, p.PrimaryFg
 	case b.Hovered() && !disabled:
 		bg, fg = p.Press, p.Text
 	}
@@ -316,16 +326,16 @@ func Kbd(c *ui.Context, keys string) ui.Element {
 //	pud.Badge(c, "HI-RES", true); pud.Badge(c, "SQ", false)
 func Badge(c *ui.Context, label string, hires bool) ui.Element {
 	p := pal(c)
-	border, fg := p.LineStrong, p.Text2
+	bg, border, fg := p.Surface2, p.Line, p.Text2
 	if hires {
-		border, fg = p.Accent.Alpha(0.5), p.AccentText
+		bg, border, fg = p.AccentSoft, p.AccentBorder, p.AccentText
 	}
 	// ⚠️ **字居中靠包一层盒子**，不靠 Text 的行高：Text 的内容块在自己的盒子
 	// 里是顶对齐的——18 高的徽章放 10 号字（行高 ≈ 15.5），上面留白比下面多，
 	// 视觉上字就贴顶（用户截图实测：上 5px / 下 1px）。原型 `.badge` 是
 	// inline-flex + align-items:center，所以这里把描边/圆角/高度挂在外面的
 	// Box 上、字在盒子里居中，而不是往 Text 上想办法。
-	return ui.Box(c).Height(tok.BadgeH).PaddingX(space.Px6).Border(1, border).Radius(tok.R4).
+	return ui.Box(c).Height(tok.BadgeH).PaddingX(space.Px6).Background(bg).Border(1, border).Radius(tok.R4).
 		AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
 		Children(func() {
 			typo.Mono(ui.Text(c, label)).FontSize(10).FontWeight(700).LetterSpacing(0.4).
@@ -333,16 +343,21 @@ func Badge(c *ui.Context, label string, hires bool) ui.Element {
 		})
 }
 
-// DropButton 是带下拉箭头的小幽灵键（原型 `.btn.btn-ghost.btn-sm` 里放「图标 + 文字 + down」，
-// 如历史记录的日期范围）：高 32、左右 14、icon 16 + 文字 13 号 600 + 右边 16 的向下箭头，缝 8。
+// DropButton 是带下拉箭头的小次要键：高 32、左右 14、icon 16 + 文字 13 号 600 + 右边 16 的向下箭头，缝 8。
 func DropButton(c *ui.Context, key, label, icon string) ui.Element {
 	p := pal(c)
 	b := ui.ButtonBase(c).Key(key).Label(label).Height(tok.BtnSmH).Radius(tok.BtnSmH / 2).PaddingX(space.Px14).
 		Gap(space.Px8).AlignItems(ui.Center).Justify(ui.Center).Shrink(0)
-	var bg, border ui.Color
-	border = p.LineStrong
+	bg, border := p.Surface, p.Line
+	if fullMode {
+		bg, border = ui.Color{}, p.LineStrong
+	}
 	if b.Hovered() {
-		bg, border = p.Hover, p.Text3
+		if fullMode {
+			bg, border = p.Hover, p.Text3
+		} else {
+			bg, border = p.Surface2, p.LineStrong
+		}
 	}
 	b = b.Background(bg).Border(1, border).TextColor(p.Text).Transition(motion.Fade)
 	b.Children(func() {
@@ -364,7 +379,7 @@ func ChipCount(c *ui.Context, key, label, count string, pressed bool) ui.Element
 	bg, fg := p.Surface2, p.Text2
 	switch {
 	case pressed:
-		bg, fg = p.Text, p.Bg
+		bg, fg = p.PrimaryBg, p.PrimaryFg
 	case b.Hovered():
 		bg, fg = p.Press, p.Text
 	}

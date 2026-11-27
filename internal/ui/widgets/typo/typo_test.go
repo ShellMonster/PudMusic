@@ -6,61 +6,72 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// TestTheSerifIsRegistered：随包宋体注册得上，注册之后框架的字体表里有它。
-func TestTheSerifIsRegistered(t *testing.T) {
+// TestRegisterInitializesMonoWithoutBundledSerif：Register 定下等宽字体族，
+// 不再向系统字体表注册随包宋体。
+func TestRegisterInitializesMonoWithoutBundledSerif(t *testing.T) {
 	if err := Register(); err != nil {
-		t.Fatalf("注册随包宋体失败：%v", err)
+		t.Fatalf("Register 失败：%v", err)
 	}
-	found := false
-	for _, f := range ui.FontFamilies() {
-		if f.Name == DisplayFamily {
-			found = true
-			if !f.Registered {
-				t.Errorf("%q 在字体表里，但没标成应用注册的", DisplayFamily)
-			}
-		}
-	}
-	if !found {
-		t.Fatalf("注册之后字体表里没有 %q", DisplayFamily)
+	if DisplayFamily != "" {
+		t.Errorf("DisplayFamily = %q，期望空串（使用系统无衬线）", DisplayFamily)
 	}
 	if monoFamily == "" {
 		t.Error("等宽字体那一族没定下来")
 	}
-}
-
-// TestTheSubsetIsTheAgreedSize：子集在 3–5MB（票面目标），不是整套 25MB 的可变字体。
-func TestTheSubsetIsTheAgreedSize(t *testing.T) {
-	if n := len(serifBold); n < 2_500_000 || n > 5_500_000 {
-		t.Errorf("随包宋体 %d 字节，want 3–5MB 的子集", n)
-	}
-}
-
-// TestDisplayDrawsInTheSerif：同一句话，Display 画出来和系统字体画出来的墨不一样
-// （宋体真的用上了），而且宋体比系统粗体的字面更宽或一样宽——起码不是同一份像素。
-func TestDisplayDrawsInTheSerif(t *testing.T) {
-	render := func(display bool) []byte {
-		img := ui.Render(func(c *ui.Context) {
-			e := ui.Text(c, "推荐音乐 晚上好")
-			if display {
-				Display(e, 48)
-			} else {
-				e.FontSize(48).FontWeight(700)
-			}
-		}, 400, 80, 1)
-		return img.Pix
-	}
-	a, b := render(true), render(false)
-	same := len(a) == len(b)
-	if same {
-		for i := range a {
-			if a[i] != b[i] {
-				same = false
-				break
-			}
+	for _, f := range ui.FontFamilies() {
+		if f.Name == "PudMusic Serif" {
+			t.Errorf("字体表里不应再注册随包宋体 %q", f.Name)
 		}
 	}
-	if same {
-		t.Fatal("Display 画出来和系统粗体一个像素都不差——随包宋体没用上")
+}
+
+// TestDisplayUsesModernSansWithTightTracking：Display 用系统无衬线粗体加紧凑负字距，
+// 同一段标题比不加负字距的系统粗体更紧（更窄）。
+func TestDisplayUsesModernSansWithTightTracking(t *testing.T) {
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Children(func() {
+			ui.Row(c).Children(func() {
+				Display(ui.Text(c, "Acoustic Studio 发现音乐"), 32).SingleLine()
+			})
+			ui.Row(c).Children(func() {
+				ui.Text(c, "Acoustic Studio 发现音乐 ").FontSize(32).FontWeight(700).SingleLine()
+			})
+		})
+	}, 700, 140)
+	tt.Frame()
+	tight, ok := tt.Find("Acoustic Studio 发现音乐")
+	if !ok {
+		t.Fatalf("没画出 Display 标题，文字有 %q", tt.Texts())
+	}
+	plain, ok := tt.Find("Acoustic Studio 发现音乐 ")
+	if !ok {
+		t.Fatalf("没画出对照无衬线粗体")
+	}
+	if tight.W >= plain.W {
+		t.Errorf("Display 宽 %.1f，不小于无负字距对照行 %.1f——紧凑负字距没生效", tight.W, plain.W)
+	}
+}
+
+// TestMonoUsesTabularNumbers：Mono 等宽字体下 1111 与 8888 占同样宽。
+func TestMonoUsesTabularNumbers(t *testing.T) {
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Children(func() {
+			ui.Row(c).Children(func() { Mono(ui.Text(c, "11:11")).FontSize(14).SingleLine() })
+			ui.Row(c).Children(func() { Mono(ui.Text(c, "88:88")).FontSize(14).SingleLine() })
+		})
+	}, 300, 80)
+	tt.Frame()
+	a, okA := tt.Find("11:11")
+	b, okB := tt.Find("88:88")
+	if !okA || !okB {
+		t.Fatalf("没画出等宽数字：%q", tt.Texts())
+	}
+	diff := a.W - b.W
+	if diff < 0 {
+		diff = -diff
+	}
+	if diff > 1.0 {
+		t.Errorf("Mono 下 11:11 宽 %.2f 与 88:88 宽 %.2f 不一致", a.W, b.W)
 	}
 }
 

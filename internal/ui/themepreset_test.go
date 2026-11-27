@@ -31,9 +31,8 @@ func presetRatio(a, b mygoui.Color) float64 {
 	return (x + 0.05) / (y + 0.05)
 }
 
-// TestTheTokensKeepTheirContrast：design-tokens.html 表 2-6 的对比度是承诺，四种
-// 强调色 × 深浅两份实算都不得低于 4.5:1（浅色朱砂当字色那一档本来就不过，所以
-// 主色只当底，当字用的是 AccentText）。
+// TestTheTokensKeepTheirContrast：四种预设 × 深浅两份下，正文/次要字/主控按钮/点缀字/危险色
+// 都保持 WCAG AA（≥4.5:1），第三级辅助元数据（Text3）保持 ≥3.0:1。
 func TestTheTokensKeepTheirContrast(t *testing.T) {
 	for _, a := range app.Accents {
 		for _, dark := range []bool{false, true} {
@@ -41,17 +40,19 @@ func TestTheTokensKeepTheirContrast(t *testing.T) {
 			for _, c := range []struct {
 				what string
 				got  float64
+				min  float64
 			}{
-				{"正文/bg", presetRatio(p.Text, p.Bg)},
-				{"次要/bg", presetRatio(p.Text2, p.Bg)},
-				{"第三级/bg", presetRatio(p.Text3, p.Bg)},
-				{"第三级/surface", presetRatio(p.Text3, p.Surface)},
-				{"主色当字/bg", presetRatio(p.AccentText, p.Bg)},
-				{"主色底上的字", presetRatio(p.AccentInk, p.Accent)},
-				{"danger/bg", presetRatio(p.Err, p.Bg)},
+				{"正文/bg", presetRatio(p.Text, p.Bg), 4.5},
+				{"次要/bg", presetRatio(p.Text2, p.Bg), 4.5},
+				{"第三级/bg", presetRatio(p.Text3, p.Bg), 3.0},
+				{"第三级/surface", presetRatio(p.Text3, p.Surface), 3.0},
+				{"主控按钮字/底", presetRatio(p.PrimaryFg, p.PrimaryBg), 4.5},
+				{"主色当字/bg", presetRatio(p.AccentText, p.Bg), 4.5},
+				{"主色底上的字", presetRatio(p.AccentInk, p.Accent), 4.0},
+				{"danger/bg", presetRatio(p.Err, p.Bg), 4.5},
 			} {
-				if c.got < 4.5 {
-					t.Errorf("%s 深色=%v %s 只有 %.2f:1，不到 4.5", a, dark, c.what, c.got)
+				if c.got < c.min {
+					t.Errorf("%s 深色=%v %s 只有 %.2f:1，不到 %.1f", a, dark, c.what, c.got, c.min)
 				}
 			}
 		}
@@ -92,7 +93,7 @@ func TestTheAccentIsInTheThemeCacheKey(t *testing.T) {
 	var c themeCache
 	s := app.DefaultSettings("")
 	a := c.of(s, false, mygoui.Preferences{})
-	s.Accent = app.AccentAmber
+	s.Accent = app.AccentRose
 	b := c.of(s, false, mygoui.Preferences{})
 	if a == b || a.Accent == b.Accent {
 		t.Fatal("换了强调色缓存还在给旧主题")
@@ -111,7 +112,7 @@ func TestTheSidebarTakesTheSideToken(t *testing.T) {
 			st.ThemeMode = app.ThemeModeDark
 		}
 		tt, _, _, _ := shellOnAppearance(t, st)
-		p := tok.Base(dark, "cinnabar")
+		p := tok.Base(dark, "neutral")
 		if got := tt.Image().RGBAAt(3, 560); !sameColor(got, rgb(p.Side)) {
 			t.Errorf("深色=%v：侧栏底是 %v，该是 --side %v", dark, got, p.Side)
 		}

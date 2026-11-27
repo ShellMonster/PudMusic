@@ -41,10 +41,10 @@ func animatePoseShots() []struct {
 		dark   bool
 		preset app.Accent
 	}{
-		{"浅色-暖纸", false, app.AccentCinnabar},
-		{"深色-暖纸", true, app.AccentCinnabar},
-		{"深色-暮光", true, app.AccentAmber},
-		{"浅色-柔雾", false, app.AccentPine},
+		{"浅色-暖纸", false, app.AccentNeutral},
+		{"深色-暖纸", true, app.AccentNeutral},
+		{"深色-暮光", true, app.AccentRose},
+		{"浅色-柔雾", false, app.AccentDynamic},
 	}
 }
 

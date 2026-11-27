@@ -313,7 +313,7 @@ func TestTheCardColorsFollowTheModeChange(t *testing.T) {
 	s, tt, a := cardColorShell(t, 4, withSettings(st))
 
 	before := s.cardStyleOf(s.theme.base)
-	if want := tok.Base(false, "cinnabar").Surface; before.bg != want {
+	if want := tok.Base(false, "neutral").Surface; before.bg != want {
 		t.Fatalf("浅色那一档的卡片底该是 %v，却是 %v", want, before.bg)
 	}
 	if _, err := a.UpdateSettings(func(cur *app.Settings) {
@@ -323,7 +323,7 @@ func TestTheCardColorsFollowTheModeChange(t *testing.T) {
 	}
 	tt.Frame()
 	after := s.cardStyleOf(s.theme.base)
-	if want := tok.Base(true, "cinnabar").Surface; after.bg != want {
+	if want := tok.Base(true, "neutral").Surface; after.bg != want {
 		t.Errorf("换成深色之后卡片底是 %v，该是 %v——「立刻生效」这条断了", after.bg, want)
 	}
 }
@@ -344,7 +344,7 @@ func TestTheCardColorsFollowTheSystemDarkChange(t *testing.T) {
 	s, tt, _ := cardColorShell(t, 4, withSettings(st), systemIsDark(false))
 
 	light := s.cardStyleOf(s.theme.base)
-	if want := tok.Base(false, "cinnabar").Surface; light.bg != want {
+	if want := tok.Base(false, "neutral").Surface; light.bg != want {
 		t.Fatalf("浅色那一档的卡片底是 %v，该是 %v", light.bg, want)
 	}
 
@@ -353,7 +353,7 @@ func TestTheCardColorsFollowTheSystemDarkChange(t *testing.T) {
 	tt.Frame()
 
 	dark := s.cardStyleOf(s.theme.base)
-	if want := tok.Base(true, "cinnabar").Surface; dark.bg != want {
+	if want := tok.Base(true, "neutral").Surface; dark.bg != want {
 		t.Errorf("系统切到深色之后卡片底是 %v，该是深色那一档的 surface %v——"+
 			"「立刻跟上」这条断了（缓存的键里没有深浅？）", dark.bg, want)
 	}
