@@ -931,11 +931,10 @@ func (s *Shell) viewCollection(c *ui.Context, r *ui.Route) {
 			p.list.SetAlbumMode(pud.AlbumModeFor(winW))
 			p.list.SetInsetX(padX)
 			p.list.View(c)
-			if p.multi || len(p.picked) > 0 {
-				ui.Column(c).FillWidth().PaddingX(padX).Children(func() {
-					s.viewCollectionBatchBar(c, p)
-				})
-			}
+		}
+		if (p.multi || len(p.picked) > 0) &&
+			empty != collectionEmptyNoFavorites && empty != collectionEmptyNoResults && empty != collectionEmptyAllHidden {
+			s.viewCollectionBatchBar(c, p, padX)
 		}
 	})
 	s.viewCollectionConfirm(c, p)

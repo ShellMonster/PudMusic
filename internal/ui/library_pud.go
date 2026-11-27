@@ -217,21 +217,24 @@ func studioInlineSearch(c *ui.Context, key string, value *string, placeholder st
 		c.Key(key + ":input")
 		in = ui.TextInputBase(c, value).Label(placeholder).Placeholder(placeholder).
 			Grow(1).MinWidth(0).FontSize(scale.Font(c, scale.Size12)).TextColor(p.Text)
-		if *value != "" {
-			c.Key(key + ":clear")
-			clr := ui.ButtonBase(c).Label("清空筛选").Size(18, 18).Shrink(0).
-				AlignItems(ui.Center).Justify(ui.Center)
-			col := p.Text3
-			if clr.Hovered() {
-				col = p.Text
-			}
-			clr.Children(func() {
-				ui.Icon(c, pud.Icon("x")).FontSize(11).TextColor(col)
-			})
-			if clr.Clicked() {
-				*value = ""
-				in.Focus()
-			}
+		if *value == "" {
+			// 透明占位：保持输入框宽度与命中中心在空/非空间稳定，避免首字跳动。
+			ui.Box(c).Size(18, 18).Shrink(0)
+			return
+		}
+		c.Key(key + ":clear")
+		clr := ui.ButtonBase(c).Label("清空筛选").Size(18, 18).Shrink(0).
+			AlignItems(ui.Center).Justify(ui.Center)
+		col := p.Text3
+		if clr.Hovered() {
+			col = p.Text
+		}
+		clr.Children(func() {
+			ui.Icon(c, pud.Icon("x")).FontSize(11).TextColor(col)
+		})
+		if clr.Clicked() {
+			*value = ""
+			in.Focus()
 		}
 	})
 	return in

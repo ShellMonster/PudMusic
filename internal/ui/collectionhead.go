@@ -1,6 +1,6 @@
 // 收藏夹 / 合集 / 系列页的声学工作台头部与工具条（原型 `viewCollection` / `.hero-header` / `.sticky-toolbar`）。
 //
-//	头部     156×156 圆角封面（含封面微氛围底色与柔影）、Eyebrow（我喜欢的音乐 / 自建收藏夹 / 收藏的合集）、
+//	头部     156×156 圆角封面（含封面微氛围底色与柔影）、Eyebrow（收藏夹 · 私密 / 我喜欢的音乐 / 自建收藏夹 / 视频合集 / 视频系列）、
 //	         粗体无衬线标题、简介、等宽元信息（owner · N 首曲目 · 时长）、主/次动作键与 ⋯ 菜单
 //	工具条   左侧多选提示 + 服务端排序下拉（CollectionSort），右侧歌单内联筛选（在歌单内筛选…）
 //
@@ -154,29 +154,26 @@ func (s *Shell) viewCollectionHeader(c *ui.Context, p *collectionPage) {
 }
 
 // collectionEyebrow 返回歌单页顶部的分类 Eyebrow：
-// 默认收藏夹为「我喜欢的音乐」；自建收藏夹为「自建收藏夹」；合集为「收藏的合集」；私密追加「 · 私密」。
+// 私密收藏夹优先显示「收藏夹 · 私密」；默认收藏夹为「我喜欢的音乐」；自建收藏夹为「自建收藏夹」；
+// 合集为「视频合集」；系列为「视频系列」。
 func collectionEyebrow(typ bili.CollectionType, info app.CollectionInfo, mine bool) string {
-	var k string
 	switch {
-	case info.Loaded && info.Default:
-		k = "我喜欢的音乐"
+	case typ == bili.CollectionFavorite && info.Loaded && info.Private:
+		return "收藏夹 · 私密"
+	case typ == bili.CollectionFavorite && info.Loaded && info.Default:
+		return "我喜欢的音乐"
 	case typ == bili.CollectionFavorite:
 		if mine {
-			k = "自建收藏夹"
-		} else {
-			k = "收藏夹"
+			return "自建收藏夹"
 		}
+		return "收藏夹"
 	case typ == bili.CollectionAlbum:
-		k = "收藏的合集"
+		return "视频合集"
 	case typ == bili.CollectionSeries:
-		k = "视频系列"
+		return "视频系列"
 	default:
-		k = typ.Label()
+		return typ.Label()
 	}
-	if typ == bili.CollectionFavorite && info.Loaded && info.Private {
-		k += " · 私密"
-	}
-	return k
 }
 
 // viewCollectionMeta 是等宽元信息一行（owner · N 首曲目 · 共 M 分钟 · 播放/收藏数 · 仅自己可见）。

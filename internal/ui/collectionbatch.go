@@ -33,7 +33,7 @@ import (
 // 当显式开启多选（`p.multi`）或通过 Cmd/Ctrl / Shift 直接选中曲目（`len(p.picked) > 0`）时出现。
 //
 // ⚠️ **「全选」的判定是严格长度相等**（`allSelected`），不是集合比较。
-func (s *Shell) viewCollectionBatchBar(c *ui.Context, p *collectionPage) {
+func (s *Shell) viewCollectionBatchBar(c *ui.Context, p *collectionPage, padX float32) {
 	t := c.Theme()
 	pl := tok.Of(t)
 	chosen := len(p.picked)
@@ -42,9 +42,10 @@ func (s *Shell) viewCollectionBatchBar(c *ui.Context, p *collectionPage) {
 	none := chosen == 0
 	canRemove := p.ref.Type == bili.CollectionFavorite && s.collectionMine(info) && !info.Default
 
-	// 外层居中容器让胶囊在底部浮起，不撑满整宽。
-	ui.Row(c).Key("collection-batch-wrap").FillWidth().Justify(ui.Center).
-		Padding(space.Px8, space.None, space.Px14, space.None).Children(func() {
+	// 页面级底部绝对定位浮动层：居中悬停在底部播放条上方，不参与曲目列表滚动流。
+	// 外层容器 PassThrough，让胶囊两侧空白仍可透传点击与滚轮事件到底下列表。
+	ui.Row(c).Key("collection-batch-wrap").Absolute().Left(0).Right(0).Bottom(space.Px16).
+		PaddingX(padX).Justify(ui.Center).PassThrough().Children(func() {
 		bar := ui.Row(c).Key("collection-batch-bar").Wrap().AlignItems(ui.Center).Gap(space.Px8).
 			Padding(space.Px8, space.Px16).Radius(tok.Pill).
 			Background(pl.PrimaryBg).TextColor(pl.PrimaryFg)

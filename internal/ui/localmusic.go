@@ -359,10 +359,12 @@ func (p *localPage) viewDropZone(c *ui.Context, st app.LocalMusicState) {
 			ui.Popover(c, dirBtn, &p.manageOpen, func() {
 				p.viewManageDirsPopover(c, st)
 			})
+			addKind := pud.Ghost
 			if len(st.Roots) == 0 {
-				if pud.Button(c, "local:add-dir", pud.Primary, pud.Sm, "添加目录", "open").Clicked() {
-					p.addDirectory()
-				}
+				addKind = pud.Primary
+			}
+			if pud.Button(c, "local:add-dir", addKind, pud.Sm, "添加目录", "open").Clicked() {
+				p.addDirectory()
 			}
 		})
 	})

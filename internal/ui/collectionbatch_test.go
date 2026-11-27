@@ -16,6 +16,7 @@ import (
 
 	"github.com/ShellMonster/PudMusic/internal/app"
 	"github.com/ShellMonster/PudMusic/internal/service/bili"
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -542,12 +543,17 @@ func wantChosen(t *testing.T, tt *ui.Tester, n int) {
 	wantText(t, tt, "首")
 }
 
-// TestCollectionCmdAndShiftSelectActivatesFloatingBatchBar 锁定桌面快捷多选：
-// 不点「多选」开关，直接 Cmd/Ctrl 点选 + Shift 区间选也能拉起底部浮动胶囊批量条，点「取消」清空。
+// TestCollectionCmdAndShiftSelectActivatesFloatingBatchBar 锁定桌面快捷多选与浮动批量条钉底：
+// 不点「多选」开关，直接 Cmd/Ctrl 点选 + Shift 区间选也能拉起底部浮动胶囊批量条；
+// 列表大幅滚动时胶囊条保持固定悬停在播放条上方不随内容滚走，点「取消」清空。
 func TestCollectionCmdAndShiftSelectActivatesFloatingBatchBar(t *testing.T) {
-	_, s, tt := collectionShellOpts(t, []shellOpt{at(1200, 900)}, "", "12345",
-		mediaOf(1, "歌 一"), mediaOf(2, "歌 二"), mediaOf(3, "歌 三"))
-	waitSongs(t, tt, s, 3)
+	medias := make([]map[string]any, 0, 24)
+	for i := 1; i <= 24; i++ {
+		medias = append(medias, mediaOf(i, "歌 "+strconv.Itoa(i)))
+	}
+	const winW, winH = 1200, 720
+	_, s, tt := collectionShellOpts(t, []shellOpt{at(winW, winH)}, "", "12345", medias...)
+	waitSongs(t, tt, s, 24)
 
 	dontWantText(t, tt, "收藏到歌单")
 	shown := s.collection.list.visibleItems()
@@ -563,6 +569,28 @@ func TestCollectionCmdAndShiftSelectActivatesFloatingBatchBar(t *testing.T) {
 	}
 	settleFrame(tt)
 	wantChosen(t, tt, 3)
+
+	before, ok := tt.Find("收藏到歌单")
+	if !ok {
+		t.Fatal("浮动批量条上的「收藏到歌单」未画出来")
+	}
+	if before.Y <= winH/2 || before.Y+before.H > winH-tok.BarH {
+		t.Fatalf("浮动批量条未固定在底部播放条上方：bounds=%+v，winH=%d barH=%.0f", before, winH, tok.BarH)
+	}
+
+	// 大幅向下滚动曲目列表：列表确实滚了，但浮动批量条坐标不变。
+	tt.Scroll(600, 420, 0, 1200)
+	settleFrame(tt)
+	if off := s.collection.list.ScrollOffset(); off <= 200 {
+		t.Fatalf("列表滚动后偏移量只有 %.1f，未进入滚动状态", off)
+	}
+	after, ok := tt.Find("收藏到歌单")
+	if !ok {
+		t.Fatal("滚动列表后浮动批量条消失了（不应随列表内容滚出视口）")
+	}
+	if after.Y != before.Y || after.X != before.X {
+		t.Errorf("滚动列表后浮动批量条位置漂移：before=%+v after=%+v", before, after)
+	}
 
 	if err := tt.Click("取消"); err != nil {
 		t.Fatalf("点浮动批量条上的取消：%v", err)
