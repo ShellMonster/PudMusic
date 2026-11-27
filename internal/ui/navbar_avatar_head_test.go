@@ -72,12 +72,14 @@ func TestTheAvatarMenuHeadShowsTheNicknameAndUID(t *testing.T) {
 	}
 
 	// 40×40 头像在昵称/UID 列左边，缝 12（space.Px12），垂直与两行字居中。
+	// 使用独立的测试常量而非生产常量 avatarMenuHeadSide，确保生产尺寸改错时测试能捕获回归。
+	const wantAvatarSide = 40
 	textMidY := (headName.Y + uid.Y + uid.H) / 2
 	face := mygoui.Rect{
-		X: headName.X - float32(space.Px12) - avatarMenuHeadSide,
-		Y: textMidY - avatarMenuHeadSide/2,
-		W: avatarMenuHeadSide,
-		H: avatarMenuHeadSide,
+		X: headName.X - float32(space.Px12) - wantAvatarSide,
+		Y: textMidY - wantAvatarSide/2,
+		W: wantAvatarSide,
+		H: wantAvatarSide,
 	}
 	if face.X < menu.X || face.Y < menu.Y || face.Y+face.H > menu.Y+menu.H {
 		t.Errorf("菜单头部 40×40 头像框 %v 落在浮层 %v 之外", face, menu)

@@ -82,8 +82,8 @@ func (l *feedBaselineLog) all() []string {
 }
 
 // TestTheRedDotSitsOnTheTopRightOfTheIcon 验新版声学工作台侧栏「关注动态」导航行右侧的
-// 6×6 主色未读圆点：既在精确尺寸（6×6，允许 1px 抗锯齿误差）与右对齐位置（距行右沿 space.Px10、
-// 垂直与行居中），又真的画上了主色像素。
+// 6×6 主色未读圆点：既在精确尺寸（6×6）与右对齐位置（距行右沿 space.Px10、
+// 垂直与行居中），又真的画上了精确 6×6 的主色像素。
 func TestTheRedDotSitsOnTheTopRightOfTheIcon(t *testing.T) {
 	s, tt := newLoggedInShell(t, "42")
 	tt.SetFocused(true)
@@ -115,26 +115,28 @@ func TestTheRedDotSitsOnTheTopRightOfTheIcon(t *testing.T) {
 		t.Fatalf("无障碍树里没有「关注动态」导航行按钮")
 	}
 
-	// 1. 精确尺寸断言：布局框为 6×6（允许 1px 误差）。
+	// 1. 精确尺寸断言：布局框精确为 6×6（不容忍 ±1px，防止 7×7 圆点误过）。
 	const wantSide = float32(6)
-	if absF32(dot.W-wantSide) > 1 || absF32(dot.H-wantSide) > 1 {
-		t.Errorf("未读点布局尺寸为 %.1f×%.1f，want %.0f×%.0f（误差 ≤ 1px）", dot.W, dot.H, wantSide, wantSide)
+	if dot.W != wantSide || dot.H != wantSide {
+		t.Errorf("未读点布局尺寸为 %.3f×%.3f，want %.0f×%.0f", dot.W, dot.H, wantSide, wantSide)
 	}
 
 	// 2. 精确位置断言：在「关注动态」导航行内部右侧，距行右沿 space.Px10（10px），垂直与行居中，且在文字右侧。
 	gotX := dot.X + dot.W/2
 	gotY := dot.Y + dot.H/2
-	wantX := navRow.X + navRow.W - float32(space.Px10) - wantSide/2
+	gotRight := dot.X + dot.W
+	wantRight := navRow.X + navRow.W - float32(space.Px10)
+	wantX := wantRight - wantSide/2
 	wantY := navRow.Y + navRow.H/2
 	if dot.X < labelRect.X+labelRect.W {
-		t.Errorf("未读点 x=%.1f 落在「关注动态」文字（右沿 %.1f）里面，应在右侧", dot.X, labelRect.X+labelRect.W)
+		t.Errorf("未读点 x=%.3f 落在「关注动态」文字（右沿 %.3f）里面，应在右侧", dot.X, labelRect.X+labelRect.W)
 	}
-	if absF32(gotX-wantX) > 1 || absF32(gotY-wantY) > 1 {
-		t.Errorf("未读点中心在 (%.1f, %.1f)，want (%.1f, %.1f)（导航行 %v，右内边距 %d，尺寸 %.0f×%.0f）",
-			gotX, gotY, wantX, wantY, navRow, space.Px10, wantSide, wantSide)
+	if gotRight != wantRight || gotX != wantX || gotY != wantY {
+		t.Errorf("未读点右沿=%.3f 中心=(%.3f, %.3f)，want 右沿=%.3f 中心=(%.3f, %.3f)（导航行 %v，右内边距 %d，尺寸 %.0f×%.0f）",
+			gotRight, gotX, gotY, wantRight, wantX, wantY, navRow, space.Px10, wantSide, wantSide)
 	}
 
-	// 3. 像素颜色与实际渲染尺寸断言：中心像素为主色，且相对行底色的渲染包围盒为 6×6（±1px 抗锯齿误差）。
+	// 3. 像素颜色与实际渲染尺寸断言：中心像素为主色，且相对行底色的渲染包围盒精确为 6×6。
 	pal := tok.Of(BuildTheme(s.app.SettingsSnapshot(), false))
 	want := pal.Accent
 	img := tt.Image()
@@ -172,11 +174,12 @@ func TestTheRedDotSitsOnTheTopRightOfTheIcon(t *testing.T) {
 	if maxX < minX || maxY < minY {
 		t.Fatalf("未读点区域 [%d..%d, %d..%d] 内没有绘制像素", x0, x1, y0, y1)
 	}
-	pixW := float32(maxX - minX + 1)
-	pixH := float32(maxY - minY + 1)
-	if absF32(pixW-wantSide) > 1 || absF32(pixH-wantSide) > 1 {
-		t.Errorf("未读点渲染像素包围盒为 %.0f×%.0f（[%d..%d, %d..%d]），want %.0f×%.0f（±1px 抗锯齿误差）",
-			pixW, pixH, minX, maxX, minY, maxY, wantSide, wantSide)
+	const wantPixSide = 6
+	pixW := maxX - minX + 1
+	pixH := maxY - minY + 1
+	if pixW != wantPixSide || pixH != wantPixSide {
+		t.Errorf("未读点渲染像素包围盒为 %d×%d（[%d..%d, %d..%d]），want %d×%d",
+			pixW, pixH, minX, maxX, minY, maxY, wantPixSide, wantPixSide)
 	}
 }
 
