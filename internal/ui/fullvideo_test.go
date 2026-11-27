@@ -189,3 +189,155 @@ func TestTheQualityMenuListsTheAvailableTiersAndRestartsInPlace(t *testing.T) {
 		t.Error("换画质不该退出 MV 影院或关掉视频")
 	}
 }
+
+// TestMVCinemaStopsVideoOnNilOrNonVideoTrackAndRestartsOnReturn 锁定 MV 影院在切歌时的视频与 mvTrackKey 清理：
+// 从在线视频切到本地无视频曲目、再切回同一首在线视频时，中间停止视频并清空 mvTrackKey，切回后重新启动视频；
+// 从在线视频切到无曲目（空队列）、再切回同一首在线视频时同样停止并重启。
+// 曾经出错的行为：无视频或无曲目时未清 mvTrackKey，切回同一首在线视频后不会再次拉起解码。
+func TestMVCinemaStopsVideoOnNilOrNonVideoTrackAndRestartsOnReturn(t *testing.T) {
+	s, tt, qns := videoTesterQN(t)
+	onlineTrack, ok := s.app.CurrentItem()
+	if !ok {
+		t.Fatal("缺少初始在线视频曲目")
+	}
+
+	if err := tt.Click("MV 影院"); err != nil {
+		t.Fatal(err)
+	}
+	waitFrames(t, tt, "首次启动 MV 视频", func() bool {
+		return len(*qns) == 1 && s.vv.bm != nil && s.app.VideoPhase() != app.VideoOff
+	})
+	s.app.Pause()
+	if s.full.mvTrackKey == "" {
+		t.Fatal("MV 启动后 mvTrackKey 为空")
+	}
+
+	// 1. 切到本地无视频曲目：必须停止视频并清空 mvTrackKey。
+	if err := s.app.Enqueue(app.LocalItem(flacPath(t))); err != nil {
+		t.Fatalf("加入本地无视频曲目失败：%v", err)
+	}
+	localIdx := s.app.Queue().Len() - 1
+	if err := s.app.PlayAt(localIdx); err != nil {
+		t.Fatalf("切到本地无视频曲目失败：%v", err)
+	}
+	waitFrames(t, tt, "切到本地无视频曲目", func() bool {
+		return s.app.Snapshot().HasTrack && !s.app.VideoAvailable()
+	})
+	s.app.Pause()
+	tt.Frame()
+	if s.app.VideoPhase() != app.VideoOff {
+		t.Fatalf("切到本地无视频曲目后视频未停止：phase=%v", s.app.VideoPhase())
+	}
+	if s.vv.bm != nil {
+		t.Error("切到本地无视频曲目后残留旧视频位图")
+	}
+	if s.full.mvTrackKey != "" {
+		t.Errorf("切到本地无视频曲目后 mvTrackKey 未清空：%q", s.full.mvTrackKey)
+	}
+	if !tt.HasText("当前曲目无视频画面") {
+		t.Errorf("本地无视频曲目未展示无视频提示卡：%q", tt.Texts())
+	}
+
+	// 2. 切回同一首在线视频：应重新拉起视频解码。
+	beforeReturn := len(*qns)
+	if err := s.app.PlayAt(0); err != nil {
+		t.Fatalf("切回在线视频曲目失败：%v", err)
+	}
+	waitFrames(t, tt, "切回同一首在线视频后重启 MV", func() bool {
+		return s.app.VideoAvailable() && len(*qns) == beforeReturn+1 && s.vv.bm != nil && s.app.VideoPhase() != app.VideoOff
+	})
+	s.app.Pause()
+	if s.full.mode != fullModeMV || s.full.mvTrackKey == "" {
+		t.Fatalf("切回同一首在线视频后状态不对：mode=%v mvTrackKey=%q", s.full.mode, s.full.mvTrackKey)
+	}
+
+	// 3. 切到无曲目（空队列）：必须停止视频并清空 mvTrackKey，同时保留 MV 模式。
+	s.app.ClearQueue()
+	waitFrames(t, tt, "清空队列进入无曲目态", func() bool { return !s.app.Snapshot().HasTrack })
+	tt.Frame()
+	if s.app.VideoPhase() != app.VideoOff {
+		t.Fatalf("无曲目时视频未停止：phase=%v", s.app.VideoPhase())
+	}
+	if s.vv.bm != nil {
+		t.Error("无曲目时残留旧视频位图")
+	}
+	if s.full.mvTrackKey != "" {
+		t.Errorf("无曲目时 mvTrackKey 未清空：%q", s.full.mvTrackKey)
+	}
+	if s.full.mode != fullModeMV {
+		t.Errorf("无曲目过渡不应丢掉 MV 模式：mode=%v", s.full.mode)
+	}
+
+	// 4. 再次放回同一首在线视频：应重新拉起视频解码。
+	beforeNilReturn := len(*qns)
+	if err := s.app.Enqueue(onlineTrack); err != nil {
+		t.Fatalf("重新加入在线曲目失败：%v", err)
+	}
+	waitFrames(t, tt, "无曲目后放回同一首在线视频重启 MV", func() bool {
+		return s.app.VideoAvailable() && len(*qns) == beforeNilReturn+1 && s.vv.bm != nil && s.app.VideoPhase() != app.VideoOff
+	})
+	if s.full.mvTrackKey == "" {
+		t.Error("无曲目恢复后 mvTrackKey 为空")
+	}
+}
+
+// TestClosingFullPlayerStopsMVImmediatelyAndDoesNotRestartDuringExit 锁定：
+// 调用 closeFullPlayer 后立即停止 MV 视频（不等 240ms 退场动画结束），
+// 且退场动画期间渲染的帧不会重新拉起 MV 解码或展示加载转圈。
+// 曾经出错的行为：closeFullPlayer 等 finishFullPlayer 才停视频，退场期间仍可能维持或重启 MV。
+func TestClosingFullPlayerStopsMVImmediatelyAndDoesNotRestartDuringExit(t *testing.T) {
+	s, tt, qns := videoTesterQN(t)
+	if err := tt.Click("MV 影院"); err != nil {
+		t.Fatal(err)
+	}
+	waitFrames(t, tt, "MV 第一帧解码完成", func() bool {
+		return len(*qns) == 1 && s.vv.bm != nil && s.app.VideoPhase() != app.VideoOff
+	})
+
+	// 开始 240ms 退场动画：调用返回时视频必须已经立刻停止。
+	s.closeFullPlayer()
+	if !s.fullClosing() {
+		t.Fatalf("closeFullPlayer 后应进入 fullClosing：open=%v phase=%v", s.full.open, s.full.phase)
+	}
+	if s.app.VideoPhase() != app.VideoOff {
+		t.Fatalf("closeFullPlayer 未立即停止视频：phase=%v", s.app.VideoPhase())
+	}
+	if s.vv.bm != nil {
+		t.Error("closeFullPlayer 未立即回收视频位图")
+	}
+	if s.full.mvTrackKey != "" {
+		t.Errorf("closeFullPlayer 未清空 mvTrackKey：%q", s.full.mvTrackKey)
+	}
+
+	// 退场 240ms 期间连续渲染多帧，均处于 fullClosing 且不得重启视频。
+	tt.Frame()
+	for range 4 {
+		tt.Advance(40 * time.Millisecond)
+		tt.Frame()
+		if !s.fullClosing() {
+			t.Fatalf("240ms 退场尚未结束不应提前拆树：open=%v phase=%v", s.full.open, s.full.phase)
+		}
+		if s.app.VideoPhase() != app.VideoOff {
+			t.Fatalf("退场动画期间视频被重新启动：phase=%v", s.app.VideoPhase())
+		}
+		if len(*qns) != 1 {
+			t.Fatalf("退场动画期间重复调用了 VideoOpener：count=%d want 1", len(*qns))
+		}
+		if s.full.mvTrackKey != "" {
+			t.Errorf("退场动画期间重新写入了 mvTrackKey：%q", s.full.mvTrackKey)
+		}
+		if _, ok := tt.Find("正在加载视频"); ok {
+			t.Error("退场动画期间不应展示视频加载转圈")
+		}
+	}
+
+	// 推过 240ms 完成退场。
+	tt.Advance(120 * time.Millisecond)
+	tt.Frame()
+	if s.full.open || s.full.phase != fullGone {
+		t.Fatalf("超过 240ms 后退场未完成：open=%v phase=%v", s.full.open, s.full.phase)
+	}
+	if len(*qns) != 1 || s.app.VideoPhase() != app.VideoOff {
+		t.Fatalf("退场结束后视频状态异常：opens=%d phase=%v", len(*qns), s.app.VideoPhase())
+	}
+}

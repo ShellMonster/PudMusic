@@ -537,26 +537,34 @@ func (s *Shell) viewFullStudioHeader(c *ui.Context, st app.State, coverSz float3
 	})
 }
 
+// fullStudioZeroBars 是频谱与 EQ 模式在暂停时绘制静止基线柱的零值缓冲（每帧零分配，不触碰 App.SpectrumBars）。
+var fullStudioZeroBars [fullStudioSpecBars]float32
+
 // viewFullStudioSpectrum 是频谱与 EQ 模式里的多柱实时频谱可视化（原型 `.spectrum-bars`）。
-// 隐藏、暂停或偏好关闭频谱时立刻停止向 App 要 FFT 与绘制帧。
+// 隐藏、暂停、退场或偏好关闭频谱时立刻停止向 App 申报 SpectrumFull、不调用 SpectrumBars 也不请求绘制帧。
 func (s *Shell) viewFullStudioSpectrum(c *ui.Context, st app.State, w, h float32, prefs app.FullPlayerPrefs) {
 	p := tok.OfFull(c.Theme())
 	area := ui.Box(c).Key("full-spectrum").Width(w).Height(h).Shrink(0).
 		Role(ui.RoleImage).Label("频谱")
-	seen := s.presence.seen()
-	want := st.Playing && seen && prefs.ShowSpectrum && !s.fullClosing()
+	if s.app == nil {
+		return
+	}
+	want := s.wantFullSpectrum(st, prefs)
 	s.app.SetSpectrumWantedFor(app.SpectrumFull, want)
-
-	if !prefs.ShowSpectrum {
+	if !want {
+		if prefs.ShowSpectrum && s.presence.seen() && !s.fullClosing() {
+			col := s.fullStudioSpectrumColor(p)
+			area.Draw(func(painter *ui.Painter, r ui.Rect) {
+				paintStudioSpectrum(painter, r, fullStudioZeroBars[:], col)
+			})
+		}
 		return
 	}
 	bars := s.app.SpectrumBars(fullStudioSpecBars, h)
 	col := s.fullStudioSpectrumColor(p)
 	area.Draw(func(painter *ui.Painter, r ui.Rect) {
 		paintStudioSpectrum(painter, r, bars, col)
-		if want {
-			painter.AnimationFrame()
-		}
+		painter.AnimationFrame()
 	})
 }
 

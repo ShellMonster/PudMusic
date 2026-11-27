@@ -408,32 +408,58 @@ type partRow struct {
 	active bool
 }
 
+// wantFullSpectrum 统一判定满屏播放器这一帧是否应当申请 SpectrumFull、读取 SpectrumBars 并请求动画帧。
+func (s *Shell) wantFullSpectrum(st app.State, prefs app.FullPlayerPrefs) bool {
+	return s.app != nil && st.Playing && s.presence.seen() && prefs.ShowSpectrum && !s.fullClosing()
+}
+
 // setFullMode 切换全屏三态舞台模式，并干净管理视频与封面墙生命周期。
 func (s *Shell) setFullMode(mode fullStageMode) {
 	s.full.wall.open = false
 	prev := s.full.mode
 	s.full.mode = mode
 	if mode == fullModeMV {
-		s.full.theater = true
+		if s.fullClosing() {
+			s.stopFullVideo()
+			return
+		}
 		s.full.mvTrackKey = ""
 		s.ensureFullMVStarted()
 		return
 	}
-	if prev == fullModeMV || s.full.theater || s.app.VideoPhase() != app.VideoOff {
+	if prev == fullModeMV || s.full.theater || s.full.mvTrackKey != "" || (s.app != nil && s.app.VideoPhase() != app.VideoOff) {
 		s.stopFullVideo()
 	}
 }
 
 // ensureFullMVStarted 在 MV 影院模式下自动启动当前有视频曲目的解码（同一首只拉起一次）。
+// 退场中、无当前曲目或当前曲目不支持视频时，立刻停止视频并清空 mvTrackKey；
+// 切换到新曲目时先清理上一首残留的视频状态再拉起新曲目。
 func (s *Shell) ensureFullMVStarted() {
-	if !s.app.VideoAvailable() {
+	if s.app == nil {
 		return
 	}
-	key := coverIdentity(s, s.app.Snapshot())
-	if s.app.VideoPhase() == app.VideoOff && s.full.mvTrackKey != key {
-		s.full.mvTrackKey = key
-		s.app.StartVideo()
+	if s.fullClosing() {
+		s.stopFullVideo()
+		return
 	}
+	cur, ok := s.app.CurrentItem()
+	st := s.app.Snapshot()
+	if !ok || !st.HasTrack || !s.app.VideoAvailable() {
+		s.stopFullVideo()
+		return
+	}
+	key := cur.Identity()
+	if key == "" {
+		key = coverIdentity(s, st)
+	}
+	if s.full.mvTrackKey == key {
+		return
+	}
+	s.stopFullVideo()
+	s.full.theater = true
+	s.full.mvTrackKey = key
+	s.app.StartVideo()
 }
 
 // stopFullVideo 离开 MV 影院或关闭全屏时停止视频解码并回收位图与系统全屏状态。
@@ -443,7 +469,7 @@ func (s *Shell) stopFullVideo() {
 	if s.fullScreen && s.videoMadeFull {
 		s.setScreenFull(false)
 	}
-	if s.app.VideoPhase() != app.VideoOff {
+	if s.app != nil && s.app.VideoPhase() != app.VideoOff {
 		s.app.StopVideo()
 	}
 	s.vv.reset()
@@ -466,10 +492,15 @@ func (s *Shell) viewFullPlayer(c *ui.Context, st app.State) {
 	// ⚠️ **每一帧先清掉封面那一块**：弹幕是画在它**上面**的，不清的话画在上一帧的位置。
 	s.full.coverRect = ui.Rect{}
 	if !st.HasTrack {
-		// ⚠️ **没有歌的时候弹幕和频谱都要收掉**，留着锚点和轨道的话换歌回来那一帧会把
-		// 上一首的荡回来。
+		// ⚠️ **没有歌的时候弹幕、MV 视频和频谱都要收掉**，留着锚点、轨道或 mvTrackKey 的话
+		// 换歌回来那一帧会把上一首的荡回来，或让同一首在线 MV 无法重新拉起。
 		s.full.danmaku.reset()
-		s.app.SetSpectrumWantedFor(app.SpectrumFull, false)
+		if s.full.mode == fullModeMV || s.full.theater || s.full.mvTrackKey != "" || (s.app != nil && s.app.VideoPhase() != app.VideoOff) {
+			s.stopFullVideo()
+		}
+		if s.app != nil {
+			s.app.SetSpectrumWantedFor(app.SpectrumFull, false)
+		}
 		// 🔴 **不能在这里关掉自己**：换歌的那一瞬在线流是后台取流，这几百毫秒里
 		// `HasTrack` 恒为 false——关掉的话每一次换歌都会把满屏踢回普通窗口。
 		s.viewFullEmpty(c)
@@ -477,12 +508,15 @@ func (s *Shell) viewFullPlayer(c *ui.Context, st app.State) {
 	}
 
 	// 兼容直接设置 theater 的调用方：视作进入 MV 影院。
-	if s.full.theater && s.full.mode == fullModeLyrics {
+	if !s.fullClosing() && s.full.theater && s.full.mode == fullModeLyrics {
 		s.full.mode = fullModeMV
 	}
 	if s.full.mode == fullModeMV && !s.full.wall.open {
-		s.full.theater = true
-		s.ensureFullMVStarted()
+		if s.fullClosing() {
+			s.stopFullVideo()
+		} else {
+			s.ensureFullMVStarted()
+		}
 	}
 	phase := s.app.VideoPhase()
 	if phase == app.VideoOff {
@@ -638,16 +672,23 @@ func (s *Shell) finishFullPlayer() {
 	s.stopFullVideo()
 	s.full = fullPlayer{}
 	// 没人画频谱了：告诉 App 把 FFT 停掉（它自己不知道满屏关没关）。
-	s.app.SetSpectrumWantedFor(app.SpectrumFull, false)
+	if s.app != nil {
+		s.app.SetSpectrumWantedFor(app.SpectrumFull, false)
+	}
 }
 
-// closeFullPlayer 开始全屏播放器的退场动画。
+// closeFullPlayer 开始全屏播放器的退场动画，并立刻停止 MV 视频解码与频谱采集，
+// 不必等到 240ms 退场动画结束才释放解码器。
 func (s *Shell) closeFullPlayer() {
 	if !s.full.open || s.full.phase == fullOut {
 		return
 	}
 	s.full.phase = fullOut
 	s.full.exitBuilt = false
+	s.stopFullVideo()
+	if s.app != nil {
+		s.app.SetSpectrumWantedFor(app.SpectrumFull, false)
+	}
 }
 
 // openFullPlayer 开全屏播放器。

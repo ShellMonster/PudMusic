@@ -537,6 +537,84 @@ func TestFullPlayerStudioSpectrumStopsWhenPausedOrHidden(t *testing.T) {
 	if tt.FramePending() {
 		t.Error("暂停时频谱与 EQ 模式仍在请求帧")
 	}
+	if _, ok := tt.Find("频谱"); !ok {
+		t.Error("暂停时频谱与 EQ 模式丢失了频谱占位框")
+	}
+
+	// 4. 恢复播放后开始退场（fullClosing）：立刻停申报 SpectrumFull。
+	s.app.Play()
+	tt.Frame()
+	if !s.app.SpectrumWantedFor(app.SpectrumFull) {
+		t.Fatal("恢复播放后频谱与 EQ 模式未重新申报 SpectrumFull")
+	}
+	s.closeFullPlayer()
+	tt.Frame()
+	if !s.fullClosing() {
+		t.Fatal("closeFullPlayer 后应处于 fullClosing 退场状态")
+	}
+	if s.app.SpectrumWantedFor(app.SpectrumFull) {
+		t.Error("退场动画期间频谱与 EQ 模式仍在申报 SpectrumFull")
+	}
+}
+
+// TestFullPlayerMiniSpectrumStopsWhenPausedHiddenOrClosing 锁定歌词舞台底栏频谱的严格门控：
+// 暂停、窗口不可见或退场时停止申报 SpectrumFull 且不请求动画帧，同时保持占位框高度稳定。
+// 曾经出错的行为：暂停或隐藏时仍调用 SpectrumBars。
+func TestFullPlayerMiniSpectrumStopsWhenPausedHiddenOrClosing(t *testing.T) {
+	s, tt, _ := fullTester(t)
+	s.app.SetFullPlayerPrefs(app.FullPlayerPrefs{ShowSpectrum: true})
+	s.openFullPlayer()
+	for range 5 {
+		tt.Advance(300 * time.Millisecond)
+		tt.Frame()
+	}
+	if !s.app.SpectrumWantedFor(app.SpectrumFull) || !tt.FramePending() {
+		t.Fatalf("播放且可见时底栏频谱未启动：wanted=%v pending=%v",
+			s.app.SpectrumWantedFor(app.SpectrumFull), tt.FramePending())
+	}
+
+	// 1. 窗口不可见：停申报、停帧。
+	s.noteWindow(func(p *windowPresence) { p.focused = false })
+	tt.Frame()
+	if s.app.SpectrumWantedFor(app.SpectrumFull) || tt.FramePending() {
+		t.Errorf("窗口不可见时底栏频谱未停：wanted=%v pending=%v",
+			s.app.SpectrumWantedFor(app.SpectrumFull), tt.FramePending())
+	}
+
+	// 2. 窗口可见但暂停：停申报、停帧，占位框仍存在。
+	s.noteWindow(func(p *windowPresence) { p.focused = true })
+	s.app.Pause()
+	tt.Frame()
+	settleFull(t, tt)
+	tt.Frame()
+	if s.app.SpectrumWantedFor(app.SpectrumFull) || tt.FramePending() {
+		t.Errorf("暂停时底栏频谱未停：wanted=%v pending=%v",
+			s.app.SpectrumWantedFor(app.SpectrumFull), tt.FramePending())
+	}
+	if _, ok := tt.Find("频谱"); !ok {
+		t.Error("暂停时底栏频谱占位框丢失")
+	}
+
+	// 3. 恢复播放后开始退场：立刻停申报 SpectrumFull。
+	s.app.Play()
+	tt.Frame()
+	if !s.app.SpectrumWantedFor(app.SpectrumFull) {
+		t.Fatal("恢复播放后底栏频谱未重新申报 SpectrumFull")
+	}
+	s.closeFullPlayer()
+	tt.Frame()
+	if !s.fullClosing() {
+		t.Fatal("closeFullPlayer 后应处于 fullClosing 退场状态")
+	}
+	if s.app.SpectrumWantedFor(app.SpectrumFull) {
+		t.Error("退场动画期间底栏频谱仍在申报 SpectrumFull")
+	}
+
+	// 4. wantFullSpectrum 在 s.app == nil 时安全返回 false。
+	nilShell := &Shell{}
+	if nilShell.wantFullSpectrum(app.State{Playing: true}, app.FullPlayerPrefs{ShowSpectrum: true}) {
+		t.Error("s.app 为 nil 时 wantFullSpectrum 应当返回 false")
+	}
 }
 
 // TestAFullPlayerWithNoTrackShowsAnEmptyStateInsteadOfVanishing：换歌那几百毫秒 HasTrack 是 false，

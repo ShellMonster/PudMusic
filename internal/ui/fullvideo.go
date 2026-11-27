@@ -58,12 +58,15 @@ func (v *videoView) reset() { v.bm, v.w, v.h, v.frame, v.qOpen = nil, 0, 0, time
 
 // drawVideo 取帧、上传、画。radius 为 0 就是直角。
 func (s *Shell) drawVideo(p *ui.Painter, r ui.Rect, radius float32) {
+	p.Fill(r, ui.RGBA(0, 0, 0, 1), radius)
+	if s.app == nil || s.fullClosing() || s.app.VideoPhase() == app.VideoOff {
+		return
+	}
 	v := &s.vv
 	st := s.app.Snapshot()
 	if f, ok := s.app.VideoFrame(st.Position); ok {
 		v.upload(f, p.Now())
 	}
-	p.Fill(r, ui.RGBA(0, 0, 0, 1), radius)
 	if v.bm != nil {
 		p.Clip(r, radius, func() { p.Image(v.bm, r, ui.Contain) })
 	}
@@ -81,7 +84,7 @@ func (s *Shell) viewVideoWindow(c *ui.Context, phase app.VideoPhase, w, h float3
 		s.drawVideo(p, r, fullVideoRadius)
 	})
 	box.Children(func() {
-		if phase == app.VideoLoading || s.vv.bm == nil {
+		if !s.fullClosing() && phase != app.VideoOff && (phase == app.VideoLoading || s.vv.bm == nil) {
 			ui.Box(c).Absolute().Left(0).Top(0).Size(w, h).Center().Children(func() {
 				ui.Spinner(c).Label("正在加载视频")
 			})

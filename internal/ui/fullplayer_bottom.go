@@ -74,22 +74,23 @@ func (s *Shell) fullSpectrumColor() ui.Color {
 }
 
 // viewFullMiniSpectrum 是歌词舞台底栏上的极简氛围频谱条（18px，尊重 ShowSpectrum 与窗口可见性）。
+// 暂停、隐藏、退场或关闭频谱偏好时提前返回，不调用 SpectrumBars 也不请求动画帧。
 func (s *Shell) viewFullMiniSpectrum(c *ui.Context, st app.State) {
 	area := ui.Box(c).Key("full-spectrum").FillWidth().Height(fullMiniSpecH).Shrink(0).
 		Role(ui.RoleImage).Label("频谱")
-	if !s.pagePrefs().ShowSpectrum || s.fullClosing() {
-		s.app.SetSpectrumWantedFor(app.SpectrumFull, false)
+	if s.app == nil {
+		return
+	}
+	want := s.wantFullSpectrum(st, s.pagePrefs())
+	s.app.SetSpectrumWantedFor(app.SpectrumFull, want)
+	if !want {
 		return
 	}
 	bars := s.app.SpectrumBars(fullSpectrumBars, fullMiniSpecH)
 	color := s.fullSpectrumColor()
-	seen := s.presence.seen()
-	s.app.SetSpectrumWantedFor(app.SpectrumFull, st.Playing && seen)
 	area.Draw(func(p *ui.Painter, r ui.Rect) {
 		paintSpectrum(p, r, bars, color)
-		if st.Playing && seen {
-			p.AnimationFrame()
-		}
+		p.AnimationFrame()
 	})
 }
 
