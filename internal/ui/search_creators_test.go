@@ -36,7 +36,7 @@ func TestSearchCreatorsAreClickable(t *testing.T) {
 	}
 }
 
-// TestSearchUserCardsKeepClearanceAfterCreatorPreview locks spacing inside the combined search lead.
+// TestSearchUserCardsKeepClearanceAfterCreatorPreview locks spacing when switching from 综合 creator strip to UP 主 tab.
 func TestSearchUserCardsKeepClearanceAfterCreatorPreview(t *testing.T) {
 	s, tt := newSearchPage(t, "音乐", newSearchStub(24, 24))
 	s.search.creators.fetch = func(context.Context, string) ([]app.SearchItem, error) {
@@ -46,7 +46,7 @@ func TestSearchUserCardsKeepClearanceAfterCreatorPreview(t *testing.T) {
 	if err := tt.Click("UP 主"); err != nil {
 		t.Fatal(err)
 	}
-	waitFrames(t, tt, "用户卡片出现", func() bool { return tt.HasText("打开 测试UP 的空间") })
+	waitFrames(t, tt, "用户卡片出现", func() bool { return tt.HasText("打开 第 1 页 第 1 首 的空间") })
 	toolbar, ok := tt.Find("默认排序")
 	if !ok {
 		t.Fatal("找不到 UP 主排序控件")
@@ -229,13 +229,17 @@ func TestSearchCreatorHeaderKeepsPageGeometry(t *testing.T) {
 	tt.Frame()
 	<-entered
 	tt.Frame()
-	headBefore, ok := tt.Find("搜索「音乐」")
+	headBefore, ok := tt.Find("「音乐」的搜索结果")
 	if !ok {
-		t.Fatalf("预览还在路上时没有页头小标：%q", tt.Texts())
+		t.Fatalf("预览还在路上时没有搜索标题：%q", tt.Texts())
 	}
 	tabBefore, ok := tt.Find("UP 主")
 	if !ok {
 		t.Fatalf("预览还在路上时没有 Tab：%q", tt.Texts())
+	}
+	secBefore, ok := tt.Find("相关 UP 主")
+	if !ok {
+		t.Fatalf("预览还在路上时没有相关 UP 主标题：%q", tt.Texts())
 	}
 	actionBefore, ok := tt.Find("查看全部 UP 主")
 	if !ok {
@@ -243,20 +247,19 @@ func TestSearchCreatorHeaderKeepsPageGeometry(t *testing.T) {
 	}
 	close(release)
 	waitFrames(t, tt, "示例UP出现", func() bool { return tt.HasText("示例UP") })
-	headAfter, _ := tt.Find("搜索「音乐」")
+	headAfter, _ := tt.Find("「音乐」的搜索结果")
 	tabAfter, _ := tt.Find("UP 主")
+	secAfter, _ := tt.Find("相关 UP 主")
 	actionAfter, _ := tt.Find("查看全部 UP 主")
 	if headBefore.Y != headAfter.Y {
-		t.Errorf("搜索词行的 y 从 %.1f 跳到 %.1f", headBefore.Y, headAfter.Y)
+		t.Errorf("搜索标题的 y 从 %.1f 跳到 %.1f", headBefore.Y, headAfter.Y)
 	}
-	if beforeCenter, actionCenter := headBefore.Y+headBefore.H/2, actionBefore.Y+actionBefore.H/2; abs32(beforeCenter-actionCenter) > 12 {
-		t.Errorf("查看全部没有和搜索词同行：中心 y=%.1f / %.1f", beforeCenter, actionCenter)
+	if beforeCenter, actionCenter := secBefore.Y+secBefore.H/2, actionBefore.Y+actionBefore.H/2; abs32(beforeCenter-actionCenter) > 12 {
+		t.Errorf("查看全部没有和相关 UP 主同行：中心 y=%.1f / %.1f", beforeCenter, actionCenter)
 	}
-	if afterCenter, actionCenter := headAfter.Y+headAfter.H/2, actionAfter.Y+actionAfter.H/2; abs32(afterCenter-actionCenter) > 12 {
-		t.Errorf("结果回来后查看全部没有和搜索词同行：中心 y=%.1f / %.1f", afterCenter, actionCenter)
+	if afterCenter, actionCenter := secAfter.Y+secAfter.H/2, actionAfter.Y+actionAfter.H/2; abs32(afterCenter-actionCenter) > 12 {
+		t.Errorf("结果回来后查看全部没有和相关 UP 主同行：中心 y=%.1f / %.1f", afterCenter, actionCenter)
 	}
-	// 留 4px 余量：骨架里名字那一块固定高，真名字的行盒按字体度量算（差 2px 上下，
-	// 其它 rail 骨架也一样）。
 	if jump := tabAfter.Y - tabBefore.Y; jump > 4 || jump < -4 {
 		t.Errorf("Tab 的 y 从 %.1f 跳到 %.1f", tabBefore.Y, tabAfter.Y)
 	}

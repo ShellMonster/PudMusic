@@ -1,24 +1,30 @@
-// 搜索页那三个 Tab 的状态与应用页模型到列表行的转换。画法在 searchpage.go；
-// 这一层全是纯逻辑（拉页、映射、翻页重置），能单独测，view 函数要靠 Tester 才验得动。
+// 搜索页状态与纯逻辑：五档标签（综合 / 歌曲 / 视频 / UP 主 / 本地与收藏）、
+// 分页拉取、离线本地与收藏匹配、排序与操作接线。画法在 searchpage.go 与 search_creators.go。
 //
-// # 为什么是三个 Tab（上游只有「视频 / 用户」）
+// # 五档标签与三套网络列表的映射
 //
-// 多出来的「歌曲」是上游那个**默认开着**的「仅音乐分区」开关提上来的：它发的还是同一
-// 个 `search_type=video`，只是多了 `tids=3`（`video-list/index.tsx:24` 与 `:40`），
-// 也就是用户在上游看到的默认结果本来就是音乐分区。开关和 Tab 说的是同一件事，留两个
-// 入口只会让人以为它们不一样。每个 Tab 各有一份分页列表，让「切 Tab 不重置滚动位置」
-// 能真的成立（见 searchTab.current）。
-
+// 底层 B 站搜索只有三类网络分页列表（对应 `app.SearchTab` 0/1/2）：
+//   - `searchTabSong` (0)  音乐分区（`tids=3`）
+//   - `searchTabVideo` (1) 全部分区视频
+//   - `searchTabUser` (2)  UP 主
+//
+// 新增两档界面标签：
+//   - `searchTabAll` (3)   「综合」（默认首屏）：复用 `lists[searchTabSong]` 作为全部曲目底座，
+//     上方拼装「最佳匹配 + 相关单曲 Top 4」双栏摘要、「相关 UP 主」横栏与「本地曲库命中」；
+//   - `searchTabLocal` (4) 「本地与收藏」：完全离线搜索本地曲库与已收藏歌单，断网与未登录时照常可用。
 package ui
 
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/ShellMonster/PudMusic/internal/app"
 	"github.com/ShellMonster/PudMusic/internal/notice"
+	"github.com/ShellMonster/PudMusic/internal/service/localmusic"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/list"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/skeleton"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/space"
@@ -27,20 +33,51 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 三个 Tab。顺序就是侧栏／页面上从左到右的顺序。
+// 搜索页五档 Tab。前三个值与 `app.SearchTab` 严格 1:1 对齐，供网络分页列表索引。
 const (
 	// searchTabSong 是「歌曲」：只搜音乐分区（`tids=3`）。
-	searchTabSong = iota
+	searchTabSong = 0
 	// searchTabVideo 是「视频」：全部分区。
-	searchTabVideo
-	// searchTabUser 是「用户」。
-	searchTabUser
-	// searchTabCount 是 Tab 的个数。加 Tab 要改这一处。
-	searchTabCount = 3
+	searchTabVideo = 1
+	// searchTabUser 是「UP 主」。
+	searchTabUser = 2
+	// searchNetworkTabCount 是需要走网络分页列表的 Tab 数。
+	searchNetworkTabCount = 3
+
+	// searchTabAll 是默认首屏「综合」标签。
+	searchTabAll = 3
+	// searchTabLocal 是「本地与收藏」离线搜索标签。
+	searchTabLocal = 4
+	// searchTabCount 是界面 Tab 总数。
+	searchTabCount = 5
 )
 
-// searchTabNames 是三个 Tab 上的字。
-var searchTabNames = [searchTabCount]string{"歌曲", "视频", "用户"}
+// searchTabOrder 是界面顶栏药丸 Tab 从左到右的展示顺序。
+var searchTabOrder = [searchTabCount]int{
+	searchTabAll,
+	searchTabSong,
+	searchTabVideo,
+	searchTabUser,
+	searchTabLocal,
+}
+
+// searchTabNames 是各 Tab 内部名称（按常量下标索引）。
+var searchTabNames = [searchTabCount]string{"歌曲", "视频", "用户", "综合", "本地与收藏"}
+
+// searchNetworkTab 返回该界面 Tab 对应的网络分页列表下标。
+// 综合复用歌曲列表；本地与收藏完全离线，返回 false。
+func searchNetworkTab(tab int) (int, bool) {
+	switch tab {
+	case searchTabAll, searchTabSong:
+		return searchTabSong, true
+	case searchTabVideo:
+		return searchTabVideo, true
+	case searchTabUser:
+		return searchTabUser, true
+	default:
+		return -1, false
+	}
+}
 
 type videoSortOption struct {
 	Label string
@@ -68,101 +105,53 @@ var searchUserSorts = []userSortOption{
 	{"等级由低到高", app.SearchSortFifth},
 }
 
-// searchUserIDPrefix 是用户行的身份前缀。mid 本身唯一且稳定，加前缀是为了让
-// 「这一行是用户」在 ID 上就看得出来（将来要把三种结果合进同一个列表时有一半行
-// 裸着 mid 会分不清）。一首歌的 ID 是 bvid（`BV` 开头），撞不上。
+// searchUserIDPrefix 是用户行的身份前缀。mid 本身唯一且稳定，加前缀避免与 bvid 撞车。
 const searchUserIDPrefix = "u:"
 
 // searchUserItemType 是用户行那一项在 `app.Item.Type` 上的值。
-//
-// 用户不是歌，`app.Item` 里没有它的位置；而菜单那一层的协议只把 `app.Item` 递给回调
-// （`widgets/list/menu.go` 的 `doAction`），所以「用户刚按的是哪一个」得能从那一项本身
-// 答得出来——`Type` 说清它是什么，`Bvid` 那一格装 mid。
-//
-// ⚠️ **用户行永远不进播放队列**（`Play` 是跳路由，`Add` 是一句解释），所以这个 Type
-// 不会流到判重标识（`queue.go` 的 `streamKey`）里去。
 const searchUserItemType = app.ItemTypeUser
 
 // searchState 是搜索页记得的全部东西，一个窗口一份。
-//
-// ⚠️ 挂在 Shell 上而不是建成局部变量：即时模式每一帧都重画一遍，局部变量下一帧
-// 就没了。三个 Tab 的滚动位置、已加载的行、代次全靠它跨帧活着。
 type searchState struct {
 	creators creatorPreview
-	// tab 是当前选中的 Tab（`ui.Tabs` 直接写它）。
+	// tab 是当前选中的 Tab（searchTabAll / searchTabSong / searchTabVideo / searchTabUser / searchTabLocal）。
 	tab int
-	// tabKeyword 是当前 Tab 选择对应的搜索词。换词时默认回到歌曲结果，用户在
-	// 同一个词里手动切换到视频或 UP 主则保留当前 Tab。
+	// tabInit 标记是否已完成首次默认 Tab 初始化（未显式预选时首次落到「综合」）。
+	tabInit bool
+	// tabKeyword 是当前 Tab 选择对应的搜索词。换词时回到「综合」。
 	tabKeyword string
 
 	// sortOpen 是排序下拉此刻是不是展开的（一次只会展开一个）。
 	sortOpen bool
 
-	// sorts 是每个 Tab 各自的排序下标。
-	//
-	// ⚠️ **一个 Tab 一格**，不是一个全局值：Biu 的两个列表各有一份排序状态
-	// （`video-list` 一个 `order`、`user-list` 一个 `sortKey`），在「用户」里
-	// 按过「等级由高到低」再切回「视频」，那边的排序该还在原处。
-	sorts [searchTabCount]int
+	// sorts 是三个网络列表各自的排序下标。
+	sorts [searchNetworkTabCount]int
 
-	// lists 是每个 Tab 那一份分页列表。
-	lists [searchTabCount]searchTab
+	// lists 是三个网络列表（歌曲 / 视频 / UP 主）。
+	lists [searchNetworkTabCount]searchTab
 
-	// scroll 由三个结果列表共享；行状态仍各自独立，切 Tab 时保留视口锚点。
+	// scroll 由网络结果列表共享；行状态各自独立，切 Tab 时保留视口锚点。
 	scroll ui.ScrollState
+	// localScroll 是「本地与收藏」独立滚动位置。
+	localScroll ui.ScrollState
 
-	// fetch 拉一页。测试可以替换这一层，但生产实现只调用应用搜索边界。
+	// fetch 拉一页。测试可以替换这一层，生产实现调用应用搜索边界。
 	fetch func(tab int, ctx context.Context, page int) (list.Page, error)
 }
 
-// searchTab 是一个 Tab 的分页列表，外加「现在画着的这批结果是谁的」。
+// searchTab 是一个网络 Tab 的分页列表与已加载副本。
 type searchTab struct {
-	// list 是这一 Tab 的分页列表：翻页、防重入、取消、容器没填满自动续拉、
-	// 回顶按钮，全是它的事（`widgets/list/paged.go`）。
 	list *list.PagedList
 
-	// kw 是「现在这些结果对应的是哪一条查询」。**只由界面线程读写。**
-	kw string
-	// 首次切入时列表还在加载；等结果到达后恢复切换前的偏移，避免空列表将其夹到零。
+	kw            string
 	pendingScroll float32
 	restoreScroll bool
 
-	// mu 护着下面两样：拉页在后台 goroutine 里，界面线程同时在画、在点「全部播放」，
-	// 不加锁就是竞态（`go test -race` 会当场报出来）。
-	mu sync.Mutex
-	// gen 是这一 Tab 的代次，每次换查询 +1（见 current）。
-	//
-	// 🔴 分页列表自己也有一个代次，但**它管不到下面那个 loaded**：那是这里另抄的一份
-	// 「已经拿到手的行」，收结果的那一趟不经过分页列表的 `apply`，所以它的代次检查
-	// （`PagedList.apply` 里那句 `r.gen != p.gen`）盖不住它。没有这一道的话：换完关键词
-	// 之后**旧的**那一页迟到，用户在列表上已经看不见它了，按「全部播放」却把它一起
-	// 加进队列——用户搜的是新词，队列里混着旧词的歌（评审复现：先完成新响应再释放旧
-	// 响应，`loaded` 成了 [BVnew, BVold]）。
-	gen uint64
-	// query 是交给后台那次拉页用的查询。写它的是界面线程（换查询时），读它的
-	// 是后台 goroutine。
-	query searchQuerySpec
-	// loaded 是**已经拿到手的全部行**——「全部播放」要的就是它（不是屏幕上那十几行，
-	// 是用户一路翻到现在看过的全部）。
-	//
-	// ⚠️ 为什么不问分页列表要：它只报 `Paged().Loaded`，不给行本身，而这一层
-	// **只读不改**那个包。
-	loaded []list.Music
-	// total 是这一场搜索命中的**总数**（B 站给的 `numResults`）。
-	//
-	// ⚠️ **它不是「现在拿到手几行」**：翻页会一直加行，而这一场一共就这么多。
-	// 它是给「说给用户听」用的（无障碍，见 `announce.go`）：读屏软件用户看不见
-	// 屏幕上那十几行，得有一句「找到 N 个结果」，而那个 N 拿「屏幕上那几行」冒充
-	// 就是说了一个假数。
-	//
-	// 零 = 不知道（B 站没给，或者这一趟还没回来）。
-	total int
-	// announced 是「这一场搜索的结果已经念过了没有」（无障碍）。
-	//
-	// ⚠️ **按查询**的：换查询时清零（见 `current`）。
-	//
-	// ⚠️ **只由界面线程读写**（和 `tab` / `sorts` 一样）：念不念是界面这一侧
-	// 的决定，而后台那条线管不着。
+	mu        sync.Mutex
+	gen       uint64
+	query     searchQuerySpec
+	loaded    []list.Music
+	total     int
 	announced bool
 }
 
@@ -172,22 +161,18 @@ type searchQuerySpec struct {
 	sort    int
 }
 
-// init 把三个 Tab 建起来。Shell.New 调它。
+// init 把三个网络分页列表建起来。Shell.New 调它。
 func (st *searchState) init(s *Shell) {
+	st.tab = searchTabAll
 	st.fetch = s.fetchSearchTab
 	for i := range st.lists {
 		st.lists[i].list = list.NewPaged(s.images, s.searchActions(i), s.searchFetcher(i))
 		st.lists[i].list.SetScroll(&st.scroll)
-		// ⚠️ **「正在加载」那一格由外面递进去**（票 #138）：分页列表自己那一句是
-		// 13px 淡灰缩在列表左上角，而这一页的「没有结果」是居中 15pt 两行——
-		// 等的那几秒里那行字和回来之后那一格对不上。
 		if i == searchTabUser {
 			st.lists[i].list.SetEmptyView(searchUserSkeleton)
 		} else {
 			st.lists[i].list.SetEmptyView(loadingCell("正在加载…"))
 		}
-		// 播放量 / 投稿时间：歌曲和视频两档有，用户那一档两样都没有（见
-		// `searchColumns`）。**装在这里而不是每一帧**：一档 Tab 的列不会变。
 		st.lists[i].list.SetColumns(searchColumns(i, s))
 	}
 }
@@ -214,8 +199,7 @@ func searchUserSkeleton(c *ui.Context) {
 	})
 }
 
-// searchFetcher 交给分页列表：每次都转手问 `searchState.fetch`，所以测试换掉
-// `st.fetch` 之后**已经建好的**列表也跟着换。
+// searchFetcher 交给分页列表：转手问 `searchState.fetch`，便于测试替换。
 func (s *Shell) searchFetcher(tab int) list.Fetcher {
 	return func(ctx context.Context, page int) (list.Page, error) {
 		return s.search.fetch(tab, ctx, page)
@@ -229,9 +213,6 @@ func (s *Shell) fetchSearchTab(tab int, ctx context.Context, page int) (list.Pag
 	q, gen := t.query, t.gen
 	t.mu.Unlock()
 
-	// 「用户」那一档的第 1 页（默认排序）和页头那排相关 UP 主打的是同一个请求：
-	// 预览已经替它拉过一次，这里直接用，不再发第二遍（见 `creatorPreview.takePage`）。
-	// 换了排序就不复用——那一页的顺序和预览的不是一回事。
 	if tab == searchTabUser && page == 1 && q.sort == int(app.SearchSortDefault) {
 		if preview, ok := s.search.creators.takePage(q.keyword); ok {
 			return t.applyPage(gen, packUserPairs(searchItemsOf(preview.Items)), preview.Total, preview.HasMore), nil
@@ -254,8 +235,7 @@ func (s *Shell) fetchSearchTab(tab int, ctx context.Context, page int) (list.Pag
 	return t.applyPage(gen, songs, pg.Total, pg.HasMore), nil
 }
 
-// applyPage 把一页行记进「已经拿到手的全部行」，代次对不上就只回给列表、不记账
-// （旧查询迟到的页不能进「全部播放」）。
+// applyPage 把一页行记进「已经拿到手的全部行」，代次对不上就只回给列表、不记账。
 func (t *searchTab) applyPage(gen uint64, songs []list.Music, total int, hasMore bool) list.Page {
 	t.mu.Lock()
 	if gen == t.gen {
@@ -316,8 +296,7 @@ func searchItemsOf(items []app.SearchItem) []list.Music {
 	return out
 }
 
-// packUserPairs 把「用户」那一档的结果两个一组打包成行（原型的 UP 主结果是两列卡片）：
-// 第一个人是这一行，第二个挂在 `Pair` 上。行身份仍是第一个人的 ID（稳定且唯一）。
+// packUserPairs 把「用户」那一档的结果两个一组打包成行（两列卡片）。
 func packUserPairs(users []list.Music) []list.Music {
 	out := make([]list.Music, 0, (len(users)+1)/2)
 	for i := 0; i < len(users); i += 2 {
@@ -345,9 +324,6 @@ func searchUserSpaceURL(mid string) string {
 }
 
 // searchActions 是这一 Tab 的列表会做的操作。
-//
-// ⚠️ 搜索结果的动作数据已经在应用层准备好，UI 只把它转换为通用列表行。
-
 func (s *Shell) searchActions(tab int) list.Actions {
 	if tab == searchTabUser {
 		return s.searchUserActions()
@@ -358,23 +334,13 @@ func (s *Shell) searchActions(tab int) list.Actions {
 // searchUserActions 是用户 Tab 的那一份操作。
 func (s *Shell) searchUserActions() list.Actions {
 	acts := list.Actions{
-		// 双击 / 菜单「播放」= 进他的 UP 主空间（Biu 的
-		// `user-card.tsx:51`：`onPress={() => navigate(`/user/${u.mid}`)}`）。
 		Play: s.openSearchUser,
-		// 「立即播放」照实说一句为什么不**能用**：菜单是列表和网格共用的一份
-		// （`widgets/list` 的 menuItems），这一项在用户 Tab 照样摆着。给 nil
-		// 的话它会落到那句「现在还不能用」——而它其实早接上了（UP 主确实不是歌，
-		// 和下面几项是同一个理由）。
 		PlayNow: func(app.Item) {
 			s.addToast("UP 主不是歌，没有东西能立即播放；进他的空间听他的歌", notice.Warning)
 		},
 		Add: func([]app.Item) {
 			s.addToast("UP 主不是歌，加不进队列；进他的空间听他的歌", notice.Warning)
 		},
-		// 「下一首播放」照实说一句为什么不**能用**：菜单是列表和网格共用的一份
-		// （`widgets/list` 的 menuItems），这一项在用户 Tab 照样摆着。给 nil
-		// 的话它会落到那句「现在还不能用」——而它其实早接上了（UP 主确实不是歌，
-		// 和上面两项是同一个理由）。
 		PlayNext: func(app.Item) {
 			s.addToast("UP 主不是歌，没有东西可排；进他的空间听他的歌", notice.Warning)
 		},
@@ -388,9 +354,6 @@ func (s *Shell) searchUserActions() list.Actions {
 				s.addToast("打不开："+err.Error(), notice.Danger)
 			}
 		},
-		// ⚠️ 收藏 / 下载这两项**给的不是 nil**：给 nil 的话 `doAction` 会说
-		// 「现在还不能用」——那是一句假话（接口早就在了），而用户会以为这
-		// 个应用还没做完。UP 主不是歌，这两句是真的。
 		FavSelect: func(app.Item) {
 			s.addToast("UP 主不是歌，没有东西可收藏；进他的空间收藏他的歌", notice.Warning)
 		},
@@ -399,17 +362,12 @@ func (s *Shell) searchUserActions() list.Actions {
 		},
 		Notify: s.addToast,
 	}
-	// 焦点交接（票 #245 的 E4）：这一份是**另写**的（用户不是歌），所以焦点那
-	// 两项也得自己装——漏了的话用户 Tab 的列表就进不去焦点。
 	acts.Focus = s.registerContentFocus
 	acts.FocusOut = s.focusSide
 	return acts
 }
 
 // openSearchUser 跳到某个 UP 主的空间。
-//
-// items 是从那一行往后的一整段（`playFrom` 的协议，见 `widgets/list/shared.go`），
-// 所以取**第一个**——那才是用户按下去的那一行。
 func (s *Shell) openSearchUser(items []app.Item) {
 	if len(items) == 0 {
 		return
@@ -421,14 +379,102 @@ func (s *Shell) openSearchUser(items []app.Item) {
 	s.navigate(userPathPrefix + mid)
 }
 
-// searchPlayAll 是「全部播放」。
-//
-// ⚠️ **它和首页那一枚走同一个出口**（`playAllSongs`，票 #244 / UX 报告 §2 的
-// B6）：同一个动作在两个页面上各有一枚入口，而此前**只有搜索页有**——用户在
-// 一个页面能按、在另一个页面找不到，会以为是两个不同的功能。
-//
-// 票 #337（2026-10-24）：换成已经加载的这一批并从第一首播。
-// 上游 v1.16 搜索页曾走 addList，本项目在 playAllSongs 中统一成 PlayFrom。
+// searchPlayAll 是「播放全部」：替换播放队列并从第一首起播。
 func (s *Shell) searchPlayAll(t *searchTab) {
 	s.playAllSongs(t.snapshot())
+}
+
+// ── 离线本地曲库与收藏夹匹配（零网络延迟） ────────────────────────────────────
+
+// matchSearchLocal 在已挂载的本地曲库中按标题、文件名与目录名进行不区分大小写的离线检索。
+func (s *Shell) matchSearchLocal(keyword string) []localmusic.Track {
+	if !s.app.LocalMusicMounted() {
+		return nil
+	}
+	tracks := s.app.LocalMusicState().Tracks
+	if len(tracks) == 0 {
+		return nil
+	}
+	ql := strings.ToLower(strings.TrimSpace(keyword))
+	if ql == "" {
+		return tracks
+	}
+	out := make([]localmusic.Track, 0, min(len(tracks), 16))
+	for _, tr := range tracks {
+		if strings.Contains(strings.ToLower(tr.Title), ql) ||
+			strings.Contains(strings.ToLower(filepath.Base(tr.Path)), ql) ||
+			(tr.Root != "" && strings.Contains(strings.ToLower(filepath.Base(tr.Root)), ql)) {
+			out = append(out, tr)
+		}
+	}
+	return out
+}
+
+// matchSearchFavorites 在用户侧栏收藏夹与合集中进行离线关键词检索（遵守隐藏菜单设置）。
+func (s *Shell) matchSearchFavorites(keyword string) []homeFolder {
+	created := s.app.SideFavorites(app.FavoritesCreated)
+	collected := s.app.SideFavorites(app.FavoritesCollected)
+	if len(created) == 0 && len(collected) == 0 {
+		return nil
+	}
+	hidden := hiddenMenuKeys(s.app.HiddenMenuKeySet())
+	ql := strings.ToLower(strings.TrimSpace(keyword))
+	var out []homeFolder
+	seen := make(map[int64]bool)
+	scan := func(g app.FavoriteGroup, list []app.Favorite) {
+		for _, f := range visibleFavorites(list, hidden) {
+			if seen[f.ID] {
+				continue
+			}
+			if ql == "" || strings.Contains(strings.ToLower(f.Title), ql) {
+				seen[f.ID] = true
+				out = append(out, homeFolder{g: g, f: f})
+			}
+		}
+	}
+	scan(app.FavoritesCreated, created)
+	scan(app.FavoritesCollected, collected)
+	return out
+}
+
+// searchLocalTitle 返回本地曲目可读标题（缺标题时取去掉后缀的文件名）。
+func searchLocalTitle(tr localmusic.Track) string {
+	if tr.Title != "" {
+		return tr.Title
+	}
+	base := filepath.Base(tr.Path)
+	return strings.TrimSuffix(base, filepath.Ext(base))
+}
+
+// searchLocalExt 返回大写格式标签（如 "FLAC" / "WAV" / "MP3"）。
+func searchLocalExt(tr localmusic.Track) string {
+	if tr.Format != "" {
+		return strings.ToUpper(strings.TrimPrefix(tr.Format, "."))
+	}
+	return strings.ToUpper(strings.TrimPrefix(filepath.Ext(tr.Path), "."))
+}
+
+// searchLocalItem 将本地曲目转换成可播放的 app.Item。
+func searchLocalItem(tr localmusic.Track) app.Item {
+	item := app.LocalItem(tr.Path)
+	item.Title = searchLocalTitle(tr)
+	if tr.Root != "" {
+		item.Artist = filepath.Base(tr.Root)
+	}
+	return item
+}
+
+// searchLocalMusic 将本地曲目转换成 list.Music（供播放全部与最佳匹配复用）。
+func searchLocalMusic(tr localmusic.Track) list.Music {
+	folder := "本地音乐"
+	if tr.Root != "" {
+		folder = filepath.Base(tr.Root)
+	}
+	return list.Music{
+		ID:       "local:" + tr.ID,
+		Title:    searchLocalTitle(tr),
+		Owner:    folder,
+		Duration: tr.Duration,
+		Item:     searchLocalItem(tr),
+	}
 }

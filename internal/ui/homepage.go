@@ -1,27 +1,19 @@
-// 首页：推荐音乐（原型 `PAGES.home`，`app.js` 538–583 行；DESIGN.md §0′.T2）。
+// 探索首页 Discover（PC 声学工作台原型 `viewDiscover`，`prototype/PudMusic-PC端全新原型/pages.js`）。
 //
-// # 这一版摆什么
+// # 这一版摆什么（高效率 3 段节奏，不吃首屏）
 //
-// 一整页往下滚，从上到下：
+// 一整页往下滚，按扣除侧栏与右侧工作栏之后的真实中心舞台宽度自适应排布：
 //
-//	问候区     Eyebrow 日期 + 48 号宋体问候语（登录后带昵称）；右边「今天为你挑了 N 首」
-//	           「本周已听 hh:mm」，暂停中且有进度时多一枚「继续播放「歌名」m:ss」
-//	今日一张   封面取色和底色按 22% 混出的底、大封面、64 号宋体标题、艺人、两首曲目、
-//	           「播放」「全部加入队列」（取法见 homepage_hero.go）
-//	Tab        推荐 / 榜单 / 新歌（下划线样式），选中的那一档往下画
+//  1. 快速续播与常听（`homepage_hero.go`）：紧凑 2×3（窄舞台 2 列）横向快捷卡，涵盖续播当前曲目、
+//     每日推荐、我喜欢的音乐、本地无损库与前 2 个用户收藏夹（未登录回落推荐曲目），右侧带「漫游连播全部」。
+//  2. 精选音乐推荐（本文件）：16:10 宽封音乐卡片流（左下时长角标、悬停右下圆形播放 FAB、歌名、歌手与音质角标）。
+//  3. 榜单与新歌速递（`homepage_chart.go`）：宽舞台（>= 760px）左右双栏 Surface 面板
+//     （左「本周最热 Top」+「播放全部」、右「新歌速递」+「全部入队」与行尾「下一首播放」），窄舞台纵向堆叠。
 //
-//	推荐   每日推荐（6 张卡片 + 「播放全部」）、最近播放（横向 rail）、你的收藏夹（登录后）
-//	榜单   本周最热：大序号 + 封面 + 歌名 + 歌手和播放量 + 升降（homepage_chart.go）
-//	新歌   新歌速递：曲目行，那一列写「x 天前上传」
+// # 帧预算控制
 //
-// 旧的「发现总览」（横幅、四个入口磁贴、迷你榜、分档横滑）和六个翻页 Tab（音乐 / 鬼畜 /
-// 流行 / 热榜 / 原创榜 / 最近播放）整个删掉了：底层接口（`app.Recommend.Feed` 的各档）
-// 保留，界面入口只剩原型里有的这三档。
-//
-// # 取数
-//
-// 在 homepage_feed.go：每日推荐、本周最热、新歌速递、最近播放四摊，各取第一页。加载中画
-// 骨架，出错画空状态加「重试」。
+// 首页全部派生展示文本、格式化时长、预装箱 `any` 键和封面协议 URL 按 `feed.revision` 预计算在
+// `homeRenderCache` 中，每帧绘制热路径不做字符串拼接与重复设置读取，守住每帧分配预算。
 //
 // 🔴 铁律二：这一页的 view 开头先 `applyFrameTheme`，不许把主题放到别处设。
 // 页面级的 recover 在 `router.go` 的 `Shell.page` 上，这里不用再包一层。
@@ -29,6 +21,7 @@ package ui
 
 import (
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/ShellMonster/PudMusic/internal/app"
@@ -38,6 +31,7 @@ import (
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/list"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/pud"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/scale"
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/scrim"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/space"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/title"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
@@ -48,29 +42,124 @@ import (
 // homePath 是首页那条路由，和 routes 表里登记的是同一个字符串。
 const homePath = "/"
 
-// 三个 Tab 的下标，顺序和文字照原型（`PAGES.home` 的 `tabs`）。
+// 兼容保留的旧版 Tab 常量（部分跨包测试仍引用符号名）。
 const (
 	homeTabRec = iota
 	homeTabChart
 	homeTabNew
 )
 
-// homeTabLabels 是 Tab 上的字。
+// homeTabLabels 兼容保留的旧版 Tab 标签。
 var homeTabLabels = [...]string{"推荐", "榜单", "新歌"}
 
-// 各摊拿几首：原型每日推荐 6 张、最近播放 10 张、榜单 20 行。
+// 各摊展示条数。
 const (
 	homeDailyCount  = 6
 	homeRecentCount = 10
 	homeChartCount  = 20
 )
 
+// homeStageMaxW 是探索首页内容容器最大宽度（原型 `.page-container { max-width: 1180px }`）。
+const homeStageMaxW float32 = 1180
+
+// homeMaxW 兼容保留的旧版页面最大宽常量。
+const homeMaxW = 1280
+
+// 首页静态容器 key（预装箱为 any，避免每帧堆分配）。
+var (
+	keyHomeScroll  any = "home:scroll"
+	keyHomePage    any = "home:page"
+	keyHomeBody    any = "home:body"
+	keyHomeRecSec  any = "home:rec:sec"
+	keyHomeRecGrid any = "home:rec:grid"
+	homeRecRowKeys     = [3]any{"home:rec:r0", "home:rec:r1", "home:rec:r2"}
+)
+
+// homeCardData 是 Section 2「精选音乐推荐」16:10 卡片的预计算展示数据。
+type homeCardData struct {
+	key      string
+	playKey  string
+	bvid     string
+	title    string
+	label    string
+	owner    string
+	durText  string
+	quality  string
+	hiRes    bool
+	coverURL string
+	songIdx  int
+}
+
+// homeChartRowData 是 Section 3 左栏「本周最热 Top」的预计算行数据。
+type homeChartRowData struct {
+	key       any
+	bvid      string
+	rankText  string
+	top3      bool
+	title     string
+	label     string
+	sub       string
+	coverURL  string
+	quality   string
+	hiRes     bool
+	trendText string
+	trendUp   bool
+	songIdx   int
+}
+
+// homeNewRowData 是 Section 3 右栏「新歌速递」的预计算行数据。
+type homeNewRowData struct {
+	key       any
+	nextKey   any
+	bvid      string
+	title     string
+	label     string
+	nextLabel string
+	owner     string
+	dateText  string
+	coverURL  string
+	songIdx   int
+}
+
+// homeQuickLeadData 是卡 1 空闲态领衔曲目缓存。
+type homeQuickLeadData struct {
+	kind       homeKind
+	songIdx    int
+	quickTitle string
+	owner      string
+	coverURL   string
+}
+
+// homeQuickFallbackData 是卡 5/6 未登录时的推荐曲目补位缓存。
+type homeQuickFallbackData struct {
+	kind     homeKind
+	songIdx  int
+	title    string
+	sub      string
+	coverURL string
+}
+
+// homeRenderCache 缓存从 feed 派生的全部展示数据，按 feed.revision + 日期失效。
+type homeRenderCache struct {
+	revision        uint64
+	dayKey          int
+	ready           bool
+	daily           []homeCardData
+	chart           []homeChartRowData
+	news            []homeNewRowData
+	dailySub        string
+	lead            homeQuickLeadData
+	leadReady       bool
+	quickFallbacks  [2]homeQuickFallbackData
+	quickFallbacksN int
+}
+
 // homePage 是首页这一屏自己的状态。建一次，每一帧调 view。
 type homePage struct {
 	artistRevision uint64
 	artistReady    bool
 	artists        []string
-	// acts 是这一屏会做的操作（播放、加入队列）。
+	// acts 是这一屏会做的操作（播放、下一首播放、加入队列）。
 	acts list.Actions
 	// cache 是封面缓存（整个窗口共用一个）。
 	cache *imgcache.Cache
@@ -79,32 +168,56 @@ type homePage struct {
 	feed  homeFeed
 	loads homeLoads
 
-	// tab 是选中的 Tab，`pud.Tabs` 直接写它。
+	// tab 保留兼容字段。
 	tab int
 
-	// contentW 是内容区宽（上一帧量到的，0 = 还没量到）。
+	// contentW 是内容区宽（上一帧量到的中心舞台宽，0 = 还没量到）。
 	contentW float32
 	// scroll 是整页的滚动位置。
 	scroll ui.ScrollState
 
-	// week / weekAt 是「本周已听」的缓存：统计快照是整份值拷贝，不该每帧取一次。
-	week   time.Duration
-	weekAt time.Time
+	// week / weekAt / weekSub 是「本周已听」与副题文案的缓存：统计快照是整份值拷贝，
+	// 最多每 30 秒取一次，且避免每帧格式化字符串。
+	week    time.Duration
+	weekAt  time.Time
+	weekSub string
 
-	// win 是窗口宽（这一帧的）：原型的媒体查询看的是窗口，不是内容区，见 `homeLayoutFor`。
+	// win 是窗口宽（这一帧的）。
 	win float32
 
-	// hero / heroFor / heroOK 是「今日一张」选出来的那一份和它的依据（见 `heroSongs`）。
+	// hero / heroFor / heroOK 是当日领衔选出来的那一份和它的依据（见 `heroSongs`）。
 	hero    []list.Music
 	heroFor heroKey
 	heroOK  bool
-	// cleanTitles 是首页这份 feed 的显示标题缓存。title.Clean 自己也有
-	// 全局缓存，但首页一帧会在 Hero、卡片和最近播放里多次问同一条；
-	// 这里按 feed revision 失效，避免每次都跨锁查全局表。
+
+	// cleanTitles 是首页这份 feed 的显示标题缓存。
 	cleanTitleRevision uint64
 	cleanTitles        map[string]string
 
-	// day 是这一帧的时刻（「今日一张」按它选，问候语按它定）。
+	// rc 是按 feed revision 预计算的卡片与榜单行缓存。
+	rc homeRenderCache
+
+	// 快捷卡 1（当前曲目）的文案缓存，避免每帧拼字符串。
+	curQuickReady    bool
+	curQuickBvid     string
+	curQuickRawTitle string
+	curQuickSec      int
+	curQuickDur      time.Duration
+	curQuickTitle    string
+	curQuickSub      string
+	curQuickCover    string
+	curQuickPct      float32
+
+	// 快捷卡 3/4（红心 / 本地曲库）副题缓存。
+	localSubReady bool
+	localSubCount int
+	localSubText  string
+	likedSubReady bool
+	likedSubBound bool
+	likedSubCount int
+	likedSubText  string
+
+	// day 是这一帧的时刻。
 	day time.Time
 
 	// cur / hasCur / playing 是这一帧「正在放的那一首」（从 `Shell.pageInput` 采的）。
@@ -113,13 +226,12 @@ type homePage struct {
 	playing bool
 }
 
-// newHomePage 建首页这一摊状态。cache 是封面缓存，acts 是操作；wake 保留给接口兼容
-// （取数的唤醒走 `homeLoads.wake`）。
+// newHomePage 建首页这一摊状态。cache 是封面缓存，acts 是操作。
 func newHomePage(cache *imgcache.Cache, acts list.Actions, _ func()) *homePage {
 	return &homePage{acts: acts, cache: cache}
 }
 
-// SetSongs 换掉首页的歌（测试和还没接上的环境用）。三摊一起换，并记为「拉过、没有错」。
+// SetSongs 换掉首页的歌（测试和还没接上的环境用）。四摊一起换，并记为「拉过、没有错」。
 //
 // ⚠️ 只能由界面线程调：它改的正是 view 每帧读的那份状态。
 func (h *homePage) SetSongs(daily, chart, news, recent []list.Music) {
@@ -153,34 +265,54 @@ func (s *Shell) syncHome(_ *ui.Context) {
 	h.pull()
 }
 
-// view 画首页的内容。
+// stageWidth 估算或返回当前中心舞台可用宽度（扣除侧栏与右侧内联工作栏）。
+// 不调用 SettingsSnapshot，避免首页每帧多一次设置锁读取。
+func (h *homePage) stageWidth(ww float32, s *Shell) float32 {
+	if h.contentW > 0 {
+		return h.contentW
+	}
+	sideW := s.sideDrawnW
+	if sideW <= 0 {
+		if ww > 0 && ww <= tok.AutoCollapseBelow {
+			sideW = tok.SideCollapsedW
+		} else {
+			sideW = tok.SideW
+		}
+	}
+	cw := ww - sideW - s.inspectorDrawnW
+	if cw < 320 {
+		cw = 320
+	}
+	return cw
+}
+
+// view 画探索首页的内容。
 func (h *homePage) view(c *ui.Context, s *Shell) {
 	ww, _ := c.Size()
-	cw := h.contentW
-	if cw <= 0 {
-		cw = float32(ww) - tok.SideW
-	}
 	h.win = float32(ww)
-	lay := homeLayoutFor(h.win)
-	pad := lay.pad
-	// 原型 `.page { max-width: 1280px }`：窗口再宽，内容也停在 1280（含左右页边距）。
-	bodyW := cw
-	if bodyW > homeMaxW {
-		bodyW = homeMaxW
+	stageW := h.stageWidth(float32(ww), s)
+	pad := float32(26)
+	if stageW < 760 {
+		pad = space.Px16
 	}
+	bodyW := min(stageW, homeStageMaxW)
 	inner := bodyW - 2*pad
+	if inner < 280 {
+		inner = 280
+	}
 
 	in := s.pageInput()
 	h.day = c.Now()
 	h.cur, h.hasCur, h.playing = in.Current, in.HasCurrent, in.Playback.Playing
-	h.refreshWeek(s, c.Now())
+	h.refreshWeek(s, h.day)
+	h.ensureRenderCache()
 
-	ui.Scroll(c).Key("home:scroll").Grow(1).TrackScroll(&h.scroll).Children(func() {
-		outer := ui.Column(c).Key("home:page").FillWidth().AlignItems(ui.Center)
+	ui.Scroll(c).Key(keyHomeScroll).Grow(1).TrackScroll(&h.scroll).Children(func() {
+		outer := ui.Column(c).Key(keyHomePage).FillWidth().AlignItems(ui.Center)
 		outer.Children(func() {
-			ui.Column(c).Key("home:body").Width(bodyW).
-				Padding(space.PageTop, pad, space.PageBottom, pad).Children(func() {
-				h.viewBody(c, s, inner, in)
+			ui.Column(c).Key(keyHomeBody).Width(bodyW).
+				Padding(space.Px12, pad, space.Px32, pad).Children(func() {
+				h.viewBody(c, s, stageW, inner, in)
 			})
 		})
 		if w := outer.Bounds().W; w > 0 {
@@ -188,17 +320,10 @@ func (h *homePage) view(c *ui.Context, s *Shell) {
 		}
 	})
 
-	// 「回到顶部」那一枚（原型全局的 `.btt`，index.html 827 / app.js 1627：滚过 400 出现）。
-	// 首页滚的是整页这一个 `ui.Scroll`，位置就是 `h.scroll`（同设置页）。
 	list.BackToTop(c, h.scroll.Y, func() { h.scroll.Y = 0 })
 }
 
-// homeLayout 是首页随窗口宽度换挡的几个数。
-//
-// ⚠️ **原型的媒体查询看的是窗口宽度（视口），不是内容区**：窗口 ≤ 1280 卡片 5 列、≤ 1180 4 列
-// 且去掉曲目行的「专辑」列、榜单一列、≤ 1024 页边距 32（同时侧栏收起）、≤ 760 卡片 2 列
-// 页边距 16。`space.PageHorizontal` / `pud.GridCols` 拿的是内容区宽度，换算时把侧栏的 232
-// 当成恒定，在 1024 以下侧栏收到 72 之后会差一档，所以首页自己按窗口宽判。
+// homeLayout 兼容保留的旧版布局断点结构（`upspace_tabs.go` 仍读取 `.cols`）。
 type homeLayout struct {
 	pad       float32
 	cols      int
@@ -222,53 +347,346 @@ func homeLayoutFor(win float32) homeLayout {
 	return l
 }
 
-// homeMaxW 是页面最宽（原型 `.page { max-width: 1280px }`）。
-const homeMaxW = 1280
+// viewBody 画探索首页的三段主体：快速续播与常听 → 精选音乐推荐 → 榜单与新歌速递。
+func (h *homePage) viewBody(c *ui.Context, s *Shell, stageW, inner float32, in pageInput) {
+	// Section 1（快速续播与常听）包含离线可用的本地无损库与收藏夹，始终优先渲染。
+	h.viewQuickSection(c, s, stageW, inner, in)
 
-// viewBody 画页面里的东西：问候区 → 今日一张 → Tab → 选中那一档。
-func (h *homePage) viewBody(c *ui.Context, s *Shell, inner float32, in pageInput) {
-	daily, chart := &h.feed.sec[homeDaily], &h.feed.sec[homeChart]
-	hero := h.heroSongs()
-
-	// 整页只在「两摊都没有内容」时才换成骨架 / 错误；有一摊就先画一摊，另一摊在自己的位置
-	// 上说自己的状态。
-	none := len(daily.songs) == 0 && len(chart.songs) == 0
-	switch {
-	case none && chart.err != nil && daily.err != nil:
-		h.viewGreet(c, s, inner, in, 0)
-		pud.Empty(c, pud.ArtPlain, "推荐暂时加载不出来", daily.err.Error(), func() {
-			if pud.Button(c, "home:retry", pud.Primary, pud.Std, "重试", "refresh").Clicked() {
-				h.retry(homeDaily)
-				h.retry(homeChart)
-			}
+	daily, chart, news := &h.feed.sec[homeDaily], &h.feed.sec[homeChart], &h.feed.sec[homeNew]
+	none := len(daily.songs) == 0 && len(chart.songs) == 0 && len(news.songs) == 0
+	if none && daily.err != nil && chart.err != nil {
+		ui.Column(c).FillWidth().Margin(space.Px24, space.None, space.None, space.None).Children(func() {
+			pud.Empty(c, pud.ArtPlain, "推荐暂时加载不出来", daily.err.Error(), func() {
+				if pud.Button(c, "home:retry", pud.Primary, pud.Std, "重试", "refresh").Clicked() {
+					h.retry(homeDaily)
+					h.retry(homeChart)
+					h.retry(homeNew)
+				}
+			})
 		})
 		return
 	}
 
-	picked := len(hero)
-	if n := len(daily.songs); n > 0 {
-		picked += min(n, homeDailyCount)
+	// Section 2: 精选音乐推荐（16:10 卡片流）。
+	h.viewRecSection(c, s, stageW, inner)
+
+	// Section 3: 榜单与新歌速递（宽舞台双栏并排，窄舞台纵向堆叠）。
+	h.viewDualSection(c, s, stageW, inner)
+}
+
+// ── 预计算缓存（零每帧字符串分配） ──────────────────────────────────────────
+
+func (h *homePage) ensureRenderCache() {
+	y, mo, d := h.day.Date()
+	dayKey := y*10000 + int(mo)*100 + d
+	if h.rc.ready && h.rc.revision == h.feed.revision && h.rc.dayKey == dayKey {
+		return
 	}
-	h.viewGreet(c, s, inner, in, picked)
-	h.viewHero(c, s, inner, hero)
+	h.rc.ready = true
+	h.rc.revision = h.feed.revision
+	h.rc.dayKey = dayKey
 
-	ui.Column(c).FillWidth().Margin(space.Px32, space.None, space.None, space.None).Children(func() {
-		pud.Tabs(c, "home:tabs", &h.tab, []pud.Tab{{Label: homeTabLabels[0]}, {Label: homeTabLabels[1]}, {Label: homeTabLabels[2]}})
+	// 1. 每日推荐卡片（前 6 张）。
+	dailySongs := h.feed.sec[homeDaily].songs
+	dn := min(len(dailySongs), homeDailyCount)
+	h.rc.daily = h.rc.daily[:0]
+	for i := 0; i < dn; i++ {
+		m := dailySongs[i]
+		name := h.cleanTitle(m.Title)
+		q, hi := homeTrackQuality(m)
+		h.rc.daily = append(h.rc.daily, homeCardData{
+			key:      "home:daily:card:" + m.ID,
+			playKey:  "home:daily:play:" + m.ID,
+			bvid:     m.Item.Bvid,
+			title:    name,
+			label:    name,
+			owner:    m.Owner,
+			durText:  clockText(m.Duration),
+			quality:  q,
+			hiRes:    hi,
+			coverURL: imgcache.FormatURLProtocol(m.Cover),
+			songIdx:  i,
+		})
+	}
+	if dn > 0 {
+		h.rc.dailySub = fmt.Sprintf("今日精选 %d 首 · 每日更新", dn)
+	} else {
+		h.rc.dailySub = "根据你的收听偏好推荐"
+	}
+
+	// 2. 本周最热 Top 6。
+	chartSongs := h.feed.sec[homeChart].songs
+	cn := min(len(chartSongs), homeDualRowCount)
+	h.rc.chart = h.rc.chart[:0]
+	for i := 0; i < cn; i++ {
+		m := chartSongs[i]
+		name := h.cleanTitle(m.Title)
+		q, hi := homeTrackQuality(m)
+		var trendText string
+		var trendUp bool
+		if h.loads.trend != nil {
+			delta, ok := h.loads.trend(m.ID)
+			trendText, trendUp = homeTrendText(delta, ok)
+		}
+		h.rc.chart = append(h.rc.chart, homeChartRowData{
+			key:       any("home:chart:row:" + m.ID),
+			bvid:      m.Item.Bvid,
+			rankText:  fmt.Sprintf("%02d", i+1),
+			top3:      i < 3,
+			title:     name,
+			label:     "播放 " + name,
+			sub:       homeCardSub(m),
+			coverURL:  imgcache.FormatURLProtocol(m.Cover),
+			quality:   q,
+			hiRes:     hi,
+			trendText: trendText,
+			trendUp:   trendUp,
+			songIdx:   i,
+		})
+	}
+
+	// 3. 新歌速递 Top 6。
+	newSongs := h.feed.sec[homeNew].songs
+	nn := min(len(newSongs), homeDualRowCount)
+	h.rc.news = h.rc.news[:0]
+	for i := 0; i < nn; i++ {
+		m := newSongs[i]
+		name := h.cleanTitle(m.Title)
+		h.rc.news = append(h.rc.news, homeNewRowData{
+			key:       any("home:new:row:" + m.ID),
+			nextKey:   any("home:new:next:" + m.ID),
+			bvid:      m.Item.Bvid,
+			title:     name,
+			label:     "播放 " + name,
+			nextLabel: "下一首播放 " + name,
+			owner:     m.Owner,
+			dateText:  homeDaysAgo(m.PubTime, h.day),
+			coverURL:  imgcache.FormatURLProtocol(m.Cover),
+			songIdx:   i,
+		})
+	}
+
+	// 4. 卡 1 空闲领衔回落。
+	h.rc.leadReady = false
+	if len(dailySongs) > 0 {
+		m := dailySongs[0]
+		h.rc.lead = homeQuickLeadData{
+			kind:       homeDaily,
+			songIdx:    0,
+			quickTitle: "今日推荐 · " + h.cleanTitle(m.Title),
+			owner:      m.Owner,
+			coverURL:   imgcache.FormatURLProtocol(m.Cover),
+		}
+		h.rc.leadReady = true
+	} else if len(chartSongs) > 0 {
+		m := chartSongs[0]
+		h.rc.lead = homeQuickLeadData{
+			kind:       homeChart,
+			songIdx:    0,
+			quickTitle: "热榜精选 · " + h.cleanTitle(m.Title),
+			owner:      m.Owner,
+			coverURL:   imgcache.FormatURLProtocol(m.Cover),
+		}
+		h.rc.leadReady = true
+	}
+
+	// 5. 卡 5/6 未登录时的补位推荐曲目（优先从每日推荐第 2/3 首或热榜前 2 首取）。
+	h.rc.quickFallbacksN = 0
+	appendFB := func(kind homeKind, songs []list.Music, start int) {
+		for i := start; i < len(songs) && h.rc.quickFallbacksN < 2; i++ {
+			m := songs[i]
+			h.rc.quickFallbacks[h.rc.quickFallbacksN] = homeQuickFallbackData{
+				kind:     kind,
+				songIdx:  i,
+				title:    h.cleanTitle(m.Title),
+				sub:      homeCardSub(m),
+				coverURL: imgcache.FormatURLProtocol(m.Cover),
+			}
+			h.rc.quickFallbacksN++
+		}
+	}
+	appendFB(homeDaily, dailySongs, 1)
+	appendFB(homeChart, chartSongs, 0)
+}
+
+// homeTrackQuality 返回歌曲的简洁来源/音质标签。
+func homeTrackQuality(m list.Music) (label string, accent bool) {
+	if m.Item.IsLocal() {
+		return "无损", true
+	}
+	if m.View >= 100_000 {
+		return "Hi-Res", true
+	}
+	return "SQ", false
+}
+
+// homeQualityBadge 画紧凑音质小角标（原型 `.badge-hi` / `.badge-mv`）。
+func homeQualityBadge(c *ui.Context, label string, accent bool, p tok.Palette) {
+	if label == "" {
+		return
+	}
+	bg, border, fg := p.Surface2, p.Line, p.Text2
+	if accent {
+		bg, border, fg = p.AccentSoft, p.AccentBorder, p.AccentText
+	}
+	ui.Box(c).Height(18).PaddingX(space.Px5).Radius(tok.R4).
+		Background(bg).Border(1, border).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
+		Children(func() {
+			typo.Mono(ui.Text(c, label)).FontSize(10).FontWeight(700).TextColor(fg).SingleLine()
+		})
+}
+
+// ── Section 2：精选音乐推荐（16:10 卡片流） ─────────────────────────────────
+
+// recGridCols 按中心舞台可用宽算 16:10 卡片列数（对齐原型 `repeat(auto-fill, minmax(168px, 1fr))`）。
+func recGridCols(inner float32) int {
+	const minCardW = 168
+	cols := int((inner + space.Px14) / (minCardW + space.Px14))
+	if cols < 2 {
+		return 2
+	}
+	if cols > 6 {
+		return 6
+	}
+	return cols
+}
+
+func (h *homePage) viewRecSection(c *ui.Context, s *Shell, stageW, inner float32) {
+	p := tok.Of(c.Theme())
+	daily := &h.feed.sec[homeDaily]
+	cards := h.rc.daily
+	gap := float32(space.Px14)
+	cols := recGridCols(inner)
+	cw := cellW(inner, cols, gap)
+
+	ui.Column(c).Key(keyHomeRecSec).FillWidth().Margin(space.Px24, space.None, space.None, space.None).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Baseline).Justify(ui.SpaceBetween).Gap(space.Px12).
+			Margin(space.None, space.None, space.Px12, space.None).Children(func() {
+			ui.Text(c, "精选音乐推荐").FontSize(scale.Font(c, scale.Size16)).FontWeight(700).
+				TextColor(p.Text).SingleLine()
+			if stageW >= 540 {
+				ui.Text(c, "悬停或点击卡片即可快速播放").FontSize(scale.Font(c, scale.Size12)).
+					TextColor(p.Text3).SingleLine()
+			}
+		})
+
+		switch {
+		case len(cards) > 0:
+			ui.Column(c).Key(keyHomeRecGrid).FillWidth().Gap(gap).Children(func() {
+				rowIdx := 0
+				for start := 0; start < len(cards); start += cols {
+					end := min(start+cols, len(cards))
+					var rkey any
+					if rowIdx < len(homeRecRowKeys) {
+						rkey = homeRecRowKeys[rowIdx]
+					} else {
+						rkey = "home:rec:r" + strconv.Itoa(rowIdx)
+					}
+					rowIdx++
+					ui.Row(c).Key(rkey).FillWidth().Gap(gap).Children(func() {
+						for i := start; i < end; i++ {
+							h.viewRecCard(c, s, &cards[i], cw)
+						}
+					})
+				}
+			})
+		case daily.err != nil:
+			h.sectionError(c, "home:daily:retry", daily.err, func() { h.retry(homeDaily) })
+		case !h.waiting(homeDaily):
+			pud.Empty(c, pud.ArtPlain, "今天还没有推荐", "B 站暂时没有给出推荐，过一会儿再来看看。", nil)
+		default:
+			h.skeletonRecGrid(c, cols, cw, gap)
+		}
 	})
+}
 
-	switch h.tab {
-	case homeTabChart:
-		h.viewChart(c, s, inner)
-	case homeTabNew:
-		h.viewNew(c, s, inner)
-	default:
-		h.viewRec(c, s, inner)
+// viewRecCard 画一张 16:10 宽封音乐卡（原型 `.music-card`）。
+func (h *homePage) viewRecCard(c *ui.Context, s *Shell, card *homeCardData, w float32) {
+	p := tok.Of(c.Theme())
+	cur := h.hasCur && card.bvid != "" && card.bvid == h.cur.Bvid
+	coverW := w - 2*space.Px10
+	if coverW < 40 {
+		coverW = 40
+	}
+	coverH := coverW * 10 / 16
+
+	b := ui.ButtonBase(c).Key(card.key).Label(card.label).Width(w).
+		Radius(tok.R10).Background(p.Surface).Padding(space.Px10)
+	hot := b.Hovered()
+	border := p.Line
+	if hot {
+		border = p.LineStrong
+	}
+	b = b.Border(1, border)
+	b.Children(func() {
+		ui.Column(c).FillWidth().Children(func() {
+			// 16:10 封面框 + 左下时长角标 + 悬停右下圆形播放 FAB。
+			ui.Box(c).Size(coverW, coverH).Radius(tok.R6).Background(p.Surface2).Clip().
+				Margin(space.None, space.None, space.Px9, space.None).Children(func() {
+				if card.coverURL != "" {
+					imgcache.ViewRadius(c, h.cache, card.coverURL, coverW, coverH, tok.R6)
+				}
+				if card.durText != "" {
+					typo.Mono(ui.Text(c, card.durText)).FontSize(scale.Font(c, scale.Size10)).TextColor(ui.RGB(255, 255, 255)).
+						Background(ui.RGBA(0, 0, 0, scrim.VideoChip)).Radius(tok.R4).Padding(space.Px1, space.Px5).
+						SingleLine().Absolute().Left(7).Bottom(7)
+				}
+				if hot || cur {
+					ui.Box(c).Key(card.playKey).Size(34, 34).Radius(17).
+						Background(p.PrimaryBg).AlignItems(ui.Center).Justify(ui.Center).
+						Absolute().Right(8).Bottom(8).Children(func() {
+						ui.Icon(c, pud.Icon("play")).FontSize(14).TextColor(p.PrimaryFg)
+					})
+				}
+			})
+
+			titleCol := p.Text
+			if cur {
+				titleCol = p.AccentText
+			}
+			ui.Text(c, card.title).FontSize(scale.Font(c, scale.Size13)).FontWeight(600).
+				LineHeight(leading.Compact).TextColor(titleCol).SingleLine().Ellipsis("…")
+
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(space.Px6).
+				Margin(space.Px4, space.None, space.None, space.None).Children(func() {
+				owner := card.owner
+				if owner == "" {
+					owner = "B 站音乐"
+				}
+				ui.Text(c, owner).FontSize(scale.Font(c, scale.Size12)).LineHeight(leading.Compact).
+					TextColor(p.Text3).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+				homeQualityBadge(c, card.quality, card.hiRes, p)
+			})
+		})
+	})
+	if b.Clicked() {
+		h.playFrom(s, h.feed.sec[homeDaily].songs, card.songIdx)
 	}
 }
 
-// ── 问候区 ──────────────────────────────────────────────────────────────────
+// skeletonRecGrid 是 16:10 推荐卡的加载骨架。
+func (h *homePage) skeletonRecGrid(c *ui.Context, cols int, cw, gap float32) {
+	p := tok.Of(c.Theme())
+	coverW := max(cw-2*space.Px10, 40)
+	coverH := coverW * 10 / 16
+	ui.Row(c).FillWidth().Gap(gap).Children(func() {
+		for i := 0; i < cols; i++ {
+			idx := strconv.Itoa(i)
+			ui.Column(c).Key("home:daily:sk:"+idx).Width(cw).Radius(tok.R10).
+				Background(p.Surface).Border(1, p.Line).Padding(space.Px10).Children(func() {
+				pud.Skeleton(c, "home:daily:sk:"+idx+":c", coverW, coverH, tok.R6)
+				pud.Skeleton(c, "home:daily:sk:"+idx+":t", coverW*0.72, 13, tok.R4).
+					Margin(space.Px10, space.None, space.None, space.None)
+				pud.Skeleton(c, "home:daily:sk:"+idx+":s", coverW*0.45, 11, tok.R4).
+					Margin(space.Px6, space.None, space.None, space.None)
+			})
+		}
+	})
+}
 
-// homeGreeting 是按时段的问候（原型 `greeting()`）。
+// ── 文本与统计辅助 ──────────────────────────────────────────────────────────
+
+// homeGreeting 是按时段的问候。
 func homeGreeting(now time.Time) string {
 	switch h := now.Hour(); {
 	case h < 5:
@@ -283,21 +701,29 @@ func homeGreeting(now time.Time) string {
 	return "晚上好"
 }
 
-// homeDateText 是 Eyebrow 那一行日期（原型 `today()`）：「11 月 4 日 · 星期三」。
+// homeDateText 是日期格式化：「11 月 4 日 · 星期三」。
 func homeDateText(now time.Time) string {
 	wd := "日一二三四五六"
 	r := []rune(wd)[now.Weekday()]
 	return fmt.Sprintf("%d 月 %d 日 · 星期%c", int(now.Month()), now.Day(), r)
 }
 
-// homeClock 把一段时长写成「h:mm」（本周已听，原型 `12:40`）。
+// homeClock 把一段时长写成「h:mm」。
 func homeClock(d time.Duration) string {
 	m := int(d.Round(time.Minute).Minutes())
 	return fmt.Sprintf("%d:%02d", m/60, m%60)
 }
 
-// refreshWeek 刷新「本周已听」：从本周一到今天的听歌时长。统计快照是整份值拷贝，所以最多
-// 每 30 秒取一次。没挂统计就是 0。
+// homeWeekSummary 把本周听歌时长写成快捷区副题。
+func homeWeekSummary(d time.Duration) string {
+	if d <= 0 {
+		return "打开 1 秒即可点歌 · 本周已听 0.0 小时"
+	}
+	return fmt.Sprintf("打开 1 秒即可点歌 · 本周已听 %.1f 小时", d.Hours())
+}
+
+// refreshWeek 刷新「本周已听」：从本周一到今天的听歌时长。统计快照是整份值拷贝，最多
+// 每 30 秒取一次，并同步缓存副题字符串。
 func (h *homePage) refreshWeek(s *Shell, now time.Time) {
 	if !h.weekAt.IsZero() && now.Sub(h.weekAt) < 30*time.Second {
 		return
@@ -306,87 +732,23 @@ func (h *homePage) refreshWeek(s *Shell, now time.Time) {
 	st, ok := s.app.ListeningStats()
 	if !ok {
 		h.week = 0
+		h.weekSub = homeWeekSummary(0)
 		return
 	}
 	back := (int(now.Weekday()) + 6) % 7 // 周一 = 0
 	from := now.AddDate(0, 0, -back).Format("2006-01-02")
 	h.week = time.Duration(st.DayRangeMs(from, now.Format("2006-01-02"))) * time.Millisecond
+	h.weekSub = homeWeekSummary(h.week)
 }
 
-// viewGreet 画问候区：左边日期 + 大标题，右边两行数字和「继续播放」。
-func (h *homePage) viewGreet(c *ui.Context, s *Shell, inner float32, in pageInput, picked int) {
-	p := tok.Of(c.Theme())
-	now := c.Now()
-	greeting := homeGreeting(now)
-	if selfMidOf(h.loads) != 0 && h.feed.name != "" {
-		greeting += "，" + h.feed.name
-	}
-	ui.Row(c).FillWidth().AlignItems(ui.End).Justify(ui.SpaceBetween).Gap(space.Px24).
-		Padding(space.Px24, space.None, space.None, space.None).Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			typo.Eyebrow(c, homeDateText(now))
-			// 原型 `.h-page { line-height: 1.15; margin: 8px 0 0 }`：框架压不下宋体的自然行高，
-			// 用负外边距把多出来的那截补回去（见 `typo.DisplayNatural`）。
-			gs := scale.Font(c, scale.GreetTitleFluid(h.win))
-			trim := typo.DisplayTrim(gs, 1.15)
-			typo.Display(ui.Text(c, greeting), gs).LetterSpacing(gs*0.01).
-				Margin(space.Px8-trim, space.None, -trim, space.None).
-				SingleLine().Ellipsis("…")
-		})
-		ui.Column(c).Shrink(0).AlignItems(ui.End).Children(func() {
-			metaLine := func(pre, num, post string) {
-				// 数字前后的空格是字间距，行首行尾的空白框架会吃掉，所以用 Gap 摆 4。
-				ui.Row(c).AlignItems(ui.Baseline).Gap(space.Px4).Children(func() {
-					ui.Text(c, pre).FontSize(scale.Font(c, scale.Size14)).LineHeight(leading.Body).TextColor(p.Text2).SingleLine()
-					typo.Mono(ui.Text(c, num)).FontSize(scale.Font(c, scale.Size14)).LineHeight(leading.Body).TextColor(p.Text2).SingleLine()
-					if post != "" {
-						ui.Text(c, post).FontSize(scale.Font(c, scale.Size14)).LineHeight(leading.Body).TextColor(p.Text2).SingleLine()
-					}
-				})
-			}
-			if picked > 0 {
-				metaLine("今天为你挑了", fmt.Sprint(picked), "首")
-			}
-			metaLine("本周已听", homeClock(h.week), "")
-			st := in.Playback
-			if in.HasCurrent && !st.Playing && st.Position > 0 && st.Err == "" && st.Title != "" {
-				name := h.cleanTitle(st.Title)
-				ui.Box(c).Margin(space.Px8, space.None, space.None, space.None).Children(func() {
-					label := "继续播放「" + name + "」"
-					// 续播按钮的宽度不能由歌曲名无限撑开：右侧这块最多占内容区
-					// 的一半，并在宽窗口上封顶。完整标题交给悬停提示，按钮内只
-					// 保留单行可读的那一段。
-					resume := pud.ButtonMono(c, "home:resume", pud.Ghost, pud.Sm, label,
-						clockText(st.Position), "play").
-						MaxWidth(min(520, inner*0.46))
-					resume = s.withTip(c, resume, label)
-					if resume.Clicked() {
-						s.runShortcut("togglePlay")
-					}
-				})
-			}
-		})
-	})
-}
-
-// ── 公共小件 ────────────────────────────────────────────────────────────────
-
-// coverOf 是「在方框里画这一张封面」。圆角是组件传进来的那一档（卡片 8、榜单行 4），
-// 必须落在 imgcache 最内层：GPU 后端嵌套裁剪只有最内层切圆角，外框的 `Radius().Clip()`
-// 只按矩形裁（见 `pud.Cover`）。
-func (h *homePage) coverOf(url string) pud.Cover {
-	return func(c *ui.Context, w, hh, radius float32) {
-		imgcache.ViewRadius(c, h.cache, imgcache.FormatURLProtocol(url), w, hh, radius)
-	}
-}
+// ── 公共小件与操作 ──────────────────────────────────────────────────────────
 
 // isCur 报这一首是不是正在放的那一首（按 bvid 比；没有 bvid 的条目不算）。
 func (h *homePage) isCur(m list.Music) bool {
 	return h.hasCur && m.Item.Bvid != "" && m.Item.Bvid == h.cur.Bvid
 }
 
-// playFrom 换成从第 i 首往后的一段并开始播（原型 `data-act="play" data-list data-i`）。
-// 放不了的条目（没有稿件）在 `playAllItems` 里去掉；起播的是第 i 首之后第一首放得了的。
+// playFrom 换成从第 i 首往后的一段并开始播。
 func (h *homePage) playFrom(s *Shell, songs []list.Music, i int) {
 	if i < 0 || i >= len(songs) {
 		return
@@ -401,7 +763,34 @@ func (h *homePage) playFrom(s *Shell, songs []list.Music, i int) {
 	}
 }
 
-// enqueue 把一批歌加到队列末尾（「全部加入队列」）。
+// playNext 将单曲排到下一首播放。
+func (h *homePage) playNext(s *Shell, m list.Music) {
+	if !app.CanPlay(m.Item) {
+		s.addToast("这一首放不了（没有可播的稿件）", notice.Warning)
+		return
+	}
+	if h.acts.PlayNext != nil {
+		h.acts.PlayNext(m.Item)
+	}
+}
+
+// playRoamAll 合并每日推荐、本周最热与新歌速递去重起播（「漫游连播全部」）。
+func (h *homePage) playRoamAll(s *Shell) {
+	daily := h.feed.sec[homeDaily].songs
+	chart := h.feed.sec[homeChart].songs
+	news := h.feed.sec[homeNew].songs
+	combined := make([]list.Music, 0, len(daily)+len(chart)+len(news))
+	combined = append(combined, daily...)
+	combined = append(combined, chart...)
+	combined = append(combined, news...)
+	if len(combined) == 0 {
+		s.addToast("还没有可漫游连播的曲目", notice.Warning)
+		return
+	}
+	h.playFrom(s, combined, 0)
+}
+
+// enqueue 把一批歌加到队列末尾（「全部入队」）。
 func (h *homePage) enqueue(songs []list.Music) {
 	items, _ := playAllItems(songs)
 	if len(items) > 0 && h.acts.Add != nil {
@@ -412,10 +801,10 @@ func (h *homePage) enqueue(songs []list.Music) {
 // cellW 是 n 列、缝为 gap 时一格的宽。
 func cellW(w float32, n int, gap float32) float32 { return pud.CellWidth(w, n, gap) }
 
-// homePlays 是播放量的字（"12.3万"）；零值（这一项没有播放量）是空串。
+// homePlays 是播放量的字（"12.3万"）；零值是空串。
 func homePlays(n int64) string { return list.PlayCountText(n) }
 
-// homeDaysAgo 是新歌速递那一列的字：「3 天前 上传」（原型 `daysAgo(t.pub) + ' 上传'`，中间有空格）。上架日期缺失时说「最近上传」。
+// homeDaysAgo 是新歌速递那一列的字：「3 天前 上传」。上架日期缺失时说「最近上传」。
 func homeDaysAgo(t, now time.Time) string {
 	if t.IsZero() {
 		return "最近上传"
@@ -434,7 +823,7 @@ func homeDaysAgo(t, now time.Time) string {
 	return fmt.Sprintf("%d 天前 上传", d)
 }
 
-// homeCardSub 给卡片副题用：「歌手 · 12.3万 播放」，缺哪样就少说哪样。
+// homeCardSub 给副题用：「歌手 · 12.3万 播放」，缺哪样就少说哪样。
 func homeCardSub(m list.Music) string {
 	plays := homePlays(m.View)
 	switch {
@@ -449,8 +838,7 @@ func homeCardSub(m list.Music) string {
 	}
 }
 
-// cleanTitle 返回当前首页 feed 的显示歌名。feed revision 变化时整份失效，
-// 因为同一个 ID 可能被刷新成新的原标题。
+// cleanTitle 返回当前首页 feed 的显示歌名。feed revision 变化时整份失效。
 func (h *homePage) cleanTitle(raw string) string {
 	if h.cleanTitleRevision != h.feed.revision {
 		h.cleanTitleRevision = h.feed.revision
@@ -467,79 +855,6 @@ func (h *homePage) cleanTitle(raw string) string {
 	return got
 }
 
-// ── 推荐 ───────────────────────────────────────────────────────────────────
-
-// viewRec 画「推荐」这一档：每日推荐、最近播放、你的收藏夹。
-func (h *homePage) viewRec(c *ui.Context, s *Shell, inner float32) {
-	h.viewHotArtists(c, s)
-	lay := homeLayoutFor(h.win)
-	gap := float32(space.GridGap)
-	if h.win <= 760 {
-		gap = space.Px16
-	}
-	cols := lay.cols
-	cw := cellW(inner, cols, gap)
-
-	daily := &h.feed.sec[homeDaily]
-	songs := daily.songs
-	if len(songs) > homeDailyCount {
-		songs = songs[:homeDailyCount]
-	}
-
-	h.section(c, func() {
-		if pud.SecHeadIcon(c, "home:daily:all", "每日推荐", "根据你最近的收听，每天 6 首", "播放全部", "<play") {
-			h.playFrom(s, songs, 0)
-		}
-		switch {
-		case len(songs) > 0:
-			h.cardGrid(c, "daily", songs, cols, cw, gap, s)
-		case daily.err != nil:
-			h.sectionError(c, "home:daily:retry", daily.err, func() { h.retry(homeDaily) })
-		case !h.waiting(homeDaily):
-			pud.Empty(c, pud.ArtPlain, "今天还没有推荐", "B 站暂时没有给出推荐，过一会儿再来看看。", nil)
-		default:
-			h.skeletonGrid(c, "daily", cols, cw, gap)
-		}
-	})
-
-	// 最近播放。
-	recent := &h.feed.sec[homeRecent]
-	loggedIn := selfMidOf(h.loads) != 0
-	h.section(c, func() {
-		more := ""
-		if loggedIn {
-			more = "全部"
-		}
-		if pud.SecHead(c, "home:recent:all", "最近播放", "", more) {
-			s.navigate(historyPath)
-		}
-		rs := recent.songs
-		if len(rs) > homeRecentCount {
-			rs = rs[:homeRecentCount]
-		}
-		switch {
-		case len(rs) > 0:
-			h.rail(c, rs, inner, s)
-		case recent.err != nil && loggedIn:
-			h.sectionError(c, "home:recent:retry", recent.err, func() { h.retry(homeRecent) })
-		case loggedIn && h.waiting(homeRecent):
-			h.skeletonRail(c, inner)
-		default:
-			pud.Empty(c, pud.ArtClock, "还没有最近播放", "放过的歌会出现在这里。", nil)
-		}
-	})
-
-	// 你的收藏夹：登录后才有。
-	if loggedIn {
-		h.viewFolders(c, s, inner, cols, cw, gap)
-	}
-}
-
-// section 是一个分区：上面隔 48（原型 `.sec { margin-top: 48px }`）。
-func (h *homePage) section(c *ui.Context, body func()) {
-	ui.Column(c).FillWidth().Margin(space.SectionGap, space.None, space.None, space.None).Children(body)
-}
-
 // sectionError 是一块拉失败的位置上画的「说清为什么 + 重试」。
 func (h *homePage) sectionError(c *ui.Context, key string, err error, retry func()) {
 	pud.Empty(c, pud.ArtPlain, "这一块没拉出来", err.Error(), func() {
@@ -549,77 +864,7 @@ func (h *homePage) sectionError(c *ui.Context, key string, err error, retry func
 	})
 }
 
-// cardGrid 画一张卡片网格（原型 `.card-grid`）：cols 列、格间距 gap，行与行也隔 gap。
-func (h *homePage) cardGrid(c *ui.Context, kind string, songs []list.Music, cols int, cw, gap float32, s *Shell) {
-	ui.Column(c).FillWidth().Gap(gap).Children(func() {
-		for start := 0; start < len(songs); start += cols {
-			end := min(start+cols, len(songs))
-			ui.Row(c).Key("home:" + kind + ":row:" + songs[start].ID).Gap(gap).Children(func() {
-				for i := start; i < end; i++ {
-					m := songs[i]
-					ev := pud.CoverCard(c, "home:"+kind+":card:"+m.ID, h.cleanTitle(m.Title),
-						homeCardSub(m), cw, h.coverOf(m.Cover), h.isCur(m))
-					if ev.Open || ev.Play {
-						h.playFrom(s, songs, i)
-					}
-				}
-			})
-		}
-	})
-}
-
-// skeletonGrid 是卡片网格的骨架：一行，封面 + 两行字。
-func (h *homePage) skeletonGrid(c *ui.Context, kind string, cols int, cw, gap float32) {
-	ui.Row(c).FillWidth().Gap(gap).Children(func() {
-		for i := 0; i < cols; i++ {
-			ui.Column(c).Key("home:" + kind + ":sk:" + fmt.Sprint(i)).Width(cw).Children(func() {
-				pud.Skeleton(c, fmt.Sprintf("home:%s:sk:%d:cover", kind, i), cw, cw, tok.R8)
-				pud.Skeleton(c, fmt.Sprintf("home:%s:sk:%d:t", kind, i), cw*0.7, 14, tok.R4).
-					Margin(space.Px12, space.None, space.None, space.None)
-				pud.Skeleton(c, fmt.Sprintf("home:%s:sk:%d:s", kind, i), cw*0.45, 13, tok.R4).
-					Margin(space.Px6, space.None, space.None, space.None)
-			})
-		}
-	})
-}
-
-// homeRailCardW 是 rail 里每张卡的宽（原型 `.rail-wrap .card { width: 176px }`）。
-const homeRailCardW = 176
-
-// rail 画最近播放那一排横向滑动的卡片（原型 `.rail-wrap .od-rail`：缝 20）。
-func (h *homePage) rail(c *ui.Context, songs []list.Music, inner float32, s *Shell) {
-	// 原型 `.rail-wrap { margin-inline: -40px }` + `.od-rail { --od-rail-pad: 40px }`：rail 往两边
-	// 各探出一个页边距，卡片一直滑到窗口边缘，起点仍和页内容左对齐（里面再垫回一个页边距）。
-	pad := homeLayoutFor(h.win).pad
-	ui.ScrollHorizontal(c).Key("home:rail").Width(inner+2*pad).Gap(space.Px20).
-		Margin(space.None, -pad, space.None, -pad).Padding(space.None, pad, space.Px8, pad).
-		ScrollbarStyle(horizontalRailScrollbarStyle()).Children(func() {
-		for i, m := range songs {
-			ev := pud.CoverCard(c, "home:recent:card:"+m.ID, h.cleanTitle(m.Title),
-				m.Owner, homeRailCardW, h.coverOf(m.Cover), h.isCur(m))
-			if ev.Open || ev.Play {
-				h.playFrom(s, songs, i)
-			}
-		}
-	})
-}
-
-// skeletonRail 是 rail 的骨架。
-func (h *homePage) skeletonRail(c *ui.Context, inner float32) {
-	n := int(inner/(homeRailCardW+20)) + 1
-	ui.Row(c).FillWidth().Gap(space.Px20).Children(func() {
-		for i := 0; i < n; i++ {
-			ui.Column(c).Key(fmt.Sprintf("home:rail:sk:%d", i)).Width(homeRailCardW).Children(func() {
-				pud.Skeleton(c, fmt.Sprintf("home:rail:sk:%d:cover", i), homeRailCardW, homeRailCardW, tok.R8)
-				pud.Skeleton(c, fmt.Sprintf("home:rail:sk:%d:t", i), homeRailCardW*0.7, 14, tok.R4).
-					Margin(space.Px12, space.None, space.None, space.None)
-			})
-		}
-	})
-}
-
-// homeFolderSub 是收藏夹卡的副题（原型 `colCard`）：「收藏夹 · 9 首」，B 站的合集 / 系列写
-// 「合集 · N 首」「系列 · N 首」。数是 B 站上次统计的，不是实时的。
+// homeFolderSub 是收藏夹卡的副题：「收藏夹 · 9 首」/「合集 · N 首」/「系列 · N 首」。
 func homeFolderSub(f app.Favorite) string {
 	kind := "收藏夹"
 	switch f.Type {
@@ -631,43 +876,8 @@ func homeFolderSub(f app.Favorite) string {
 	return kind + " · " + favCountText(f)
 }
 
-// homeFolder 是「你的收藏夹」里的一张卡：收藏夹本身 + 它在哪一组。
+// homeFolder 是收藏夹快捷卡的数据载体。
 type homeFolder struct {
 	g app.FavoriteGroup
 	f app.Favorite
-}
-
-// viewFolders 画「你的收藏夹」：我创建的在前、我收藏的在后（原型 `mineIds` + `subscribed`）。
-func (h *homePage) viewFolders(c *ui.Context, s *Shell, inner float32, cols int, cw, gap float32) {
-	hidden := hiddenMenuKeys(s.app.HiddenMenuKeySet())
-	var folders []homeFolder
-	for _, g := range [...]app.FavoriteGroup{app.FavoritesCreated, app.FavoritesCollected} {
-		for _, f := range visibleFavorites(s.app.FavoritesOf().Snapshot(g), hidden) {
-			folders = append(folders, homeFolder{g, f})
-		}
-	}
-	// 一个收藏夹都没有就整块不画：原型里这一块永远有卡片，只剩一个标题的空块比没有更怪；
-	// 侧栏已经在说「还没有收藏夹」了，这里不再说第二遍。
-	if len(folders) == 0 {
-		return
-	}
-	h.section(c, func() {
-		pud.SecHead(c, "home:folders:more", "你的收藏夹", "", "")
-		ui.Column(c).FillWidth().Gap(gap).Children(func() {
-			for start := 0; start < len(folders); start += cols {
-				end := min(start+cols, len(folders))
-				ui.Row(c).Key(fmt.Sprintf("home:folders:row:%d", start)).Gap(gap).Children(func() {
-					for _, hf := range folders[start:end] {
-						var cover pud.Cover
-						if hf.f.Cover != "" {
-							cover = h.coverOf(imgcache.CoverURL(hf.f.Cover, imgcache.ParamsCover))
-						}
-						if pud.ColCard(c, "home:"+favRowKey(hf.g, hf.f.ID), hf.f.Title, homeFolderSub(hf.f), cw, cover) {
-							s.navigate(collectionPathOf(hf.f))
-						}
-					}
-				})
-			}
-		})
-	})
 }

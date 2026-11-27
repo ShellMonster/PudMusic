@@ -1,33 +1,25 @@
 package ui
 
-import (
-	"strings"
-	"testing"
+import "testing"
 
-	"github.com/ShellMonster/PudMusic/internal/app"
-	"github.com/ShellMonster/PudMusic/internal/ui/widgets/list"
-)
+// TestNarrowHomeStacksDualPanelsAndShowsQuickGrid 锁定窄窗口下快捷区切为 2 列、双栏榜单纵向堆叠且正常渲染。
+func TestNarrowHomeStacksDualPanelsAndShowsQuickGrid(t *testing.T) {
+	b := newTestShell(t, at(760, 1400))
+	b.s.home.SetSongs(homeSongsOf("推荐", 6), homeSongsOf("榜上", 6), homeSongsOf("新歌", 6), nil)
+	homeFrame(b.tt)
 
-// TestNarrowHomeShowsHeroAndArtistSearch 锁定窄窗口可查看主视觉并通过热门歌手进入搜索。此前重复的主视觉 key 会让首页崩溃。
-func TestNarrowHomeShowsHeroAndArtistSearch(t *testing.T) {
-	b := newTestShell(t, at(760, 800))
-	b.s.home.SetSongs(nil, []list.Music{
-		{ID: "chart1", Title: "榜单歌曲", Owner: "示例歌手", Item: app.Item{Bvid: "BV1"}},
-	}, nil, nil)
-	b.tt.Frame()
-	if !b.tt.HasText("榜单歌曲") {
-		t.Fatalf("窄窗口没有显示主视觉，画面文字：%q", b.tt.Texts())
+	if !b.tt.HasText("快速续播与常听") || !b.tt.HasText("精选音乐推荐") {
+		t.Fatalf("窄窗口缺少探索首页分区标题：%q", b.tt.Texts())
 	}
-	b.tt.Scroll(400, 400, 0, 700)
-	waitFrames(t, b.tt, "热门歌手入口", func() bool {
-		r, ok := b.tt.Find("搜索 示例歌手")
-		return ok && r.H > 0 && r.Y >= 0 && r.Y+r.H < 716
-	})
-	if err := b.tt.Click("搜索 示例歌手"); err != nil {
-		t.Fatal(err)
+	hot, ok := b.tt.Find("本周最热 Top")
+	if !ok {
+		t.Fatalf("窄窗口找不到「本周最热 Top」：%q", b.tt.Texts())
 	}
-	b.tt.Frame()
-	if !strings.HasPrefix(b.s.router.Location(), searchPath+"?") || b.s.router.Query(searchQuery) != "示例歌手" {
-		t.Fatalf("点击后没有进入对应搜索页：%s", b.s.router.Location())
+	news, ok := b.tt.Find("新歌速递")
+	if !ok {
+		t.Fatalf("窄窗口找不到「新歌速递」：%q", b.tt.Texts())
+	}
+	if news.Y <= hot.Y+100 {
+		t.Fatalf("窄窗口下双栏没有纵向堆叠：热榜 y=%.1f，新歌 y=%.1f", hot.Y, news.Y)
 	}
 }

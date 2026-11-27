@@ -9,6 +9,8 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"testing"
@@ -278,6 +280,10 @@ func TestChangingTheSortGoesBackToPageOne(t *testing.T) {
 	st := newSearchStub(24, 72)
 	s, tt := newSearchPage(t, "周杰伦", st)
 	settleText(t, tt, "第 1 页 第 1 首")
+	if err := tt.Click("歌曲"); err != nil {
+		t.Fatalf("点不到「歌曲」Tab：%v", err)
+	}
+	tt.Frame()
 
 	scrollSearchList(tt)
 	waitFrames(t, tt, "第 2 页 加载进来", loadedTo(s, searchTabSong, 2))
@@ -352,6 +358,10 @@ func TestChangingTheKeywordGoesBackToPageOne(t *testing.T) {
 func TestSwitchingTabsKeepsWhereYouWere(t *testing.T) {
 	s, tt := newSearchPage(t, "周杰伦", newSearchStub(24, 72))
 	settleText(t, tt, "第 1 页 第 1 首")
+	if err := tt.Click("歌曲"); err != nil {
+		t.Fatalf("点不到「歌曲」Tab：%v", err)
+	}
+	tt.Frame()
 
 	// 在「歌曲」Tab 上翻到第 2 页并滚下去。
 	scrollSearchList(tt)
@@ -536,6 +546,10 @@ func TestARowThatLandsOnTwoPagesIsStillOneRow(t *testing.T) {
 	st.overlap = true
 	s, tt := newSearchPage(t, "周杰伦", st)
 	settleText(t, tt, "第 1 页 第 1 首")
+	if err := tt.Click("歌曲"); err != nil {
+		t.Fatalf("点不到「歌曲」Tab：%v", err)
+	}
+	tt.Frame()
 
 	// 先选中第 1 页的一行：翻页追加之后它还得是选中那一首。
 	if err := tt.Click("第 1 页 第 3 首"); err != nil {
@@ -614,14 +628,10 @@ func TestTheSearchPageHasOneTitleAndNoSecondSearchBox(t *testing.T) {
 			"（DESIGN.md §十.1），改词回顶栏")
 	}
 
-	// ② 内容区顶上第一行是页头的 Eyebrow「搜索结果」（原型 `.page-head`），紧接着是
-	// 那句「「周杰伦」」标题。
-	if _, ok := tt.Find("「周杰伦」"); !ok {
-		t.Fatalf("没有那句结果标题，文字有 %q", tt.Texts())
-	}
-	title, ok := tt.Find("搜索结果")
+	// ② 内容区顶上第一行是统一搜索标题「「周杰伦」的搜索结果」。
+	title, ok := tt.Find("「周杰伦」的搜索结果")
 	if !ok {
-		t.Fatalf("没有页头的 Eyebrow，文字有 %q", tt.Texts())
+		t.Fatalf("没有那句结果标题，文字有 %q", tt.Texts())
 	}
 	area := contentArea(app.DefaultSideMenuWidth)
 	lo, hi, ok := firstBand(tt.Image(), area)
@@ -812,8 +822,8 @@ func TestSearchUserCardsKeepClearanceBelowTheToolbar(t *testing.T) {
 	}
 }
 
-// TestChangingSearchKeywordReturnsToSongs locks the default result type for a new search.
-func TestChangingSearchKeywordReturnsToSongs(t *testing.T) {
+// TestChangingSearchKeywordReturnsToAll locks the default unified 综合 tab for a new search.
+func TestChangingSearchKeywordReturnsToAll(t *testing.T) {
 	s, tt := newSearchPage(t, "周杰伦", newSearchStub(24, 24))
 	settleText(t, tt, "第 1 页 第 1 首")
 	if err := tt.Click("UP 主"); err != nil {
@@ -823,11 +833,79 @@ func TestChangingSearchKeywordReturnsToSongs(t *testing.T) {
 
 	s.navigate(searchPath + "?" + searchQuery + "=" + url.QueryEscape("林俊杰"))
 	waitFrames(t, tt, "新搜索结果出现", func() bool { return tt.HasText("第 1 页 第 1 首") })
-	if s.search.tab != searchTabSong {
-		t.Fatalf("新搜索默认 Tab = %d，want 歌曲(%d)", s.search.tab, searchTabSong)
+	if s.search.tab != searchTabAll {
+		t.Fatalf("新搜索默认 Tab = %d，want 综合(%d)", s.search.tab, searchTabAll)
 	}
-	if !tt.HasText("歌曲") {
-		t.Fatalf("新搜索没有回到歌曲 Tab，文字有 %q", tt.Texts())
+	if !tt.HasText("综合") || !tt.HasText("最佳匹配") {
+		t.Fatalf("新搜索没有回到综合 Tab，文字有 %q", tt.Texts())
+	}
+}
+
+// TestUnifiedSearchAllTabShowsBestMatchTopFourAndPlays 锁定综合标签展示最佳匹配、相关单曲 Top 4 与立即播放/下一首播放操作。
+func TestUnifiedSearchAllTabShowsBestMatchTopFourAndPlays(t *testing.T) {
+	st := newSearchStub(24, 24)
+	s, tt := newSearchPage(t, "周杰伦", st)
+	mountQueueStreaming(t, s.app)
+	settleText(t, tt, "最佳匹配")
+	waitFrames(t, tt, "结果落地", loadedTo(s, searchTabSong, 1))
+
+	if !tt.HasText("相关单曲 Top 4") || !tt.HasText("立即播放") || !tt.HasText("下一首播放") {
+		t.Fatalf("综合页缺少最佳匹配或 Top 4 摘要：%q", tt.Texts())
+	}
+	if err := tt.Click("立即播放"); err != nil {
+		t.Fatalf("点不到最佳匹配「立即播放」：%v", err)
+	}
+	waitFrames(t, tt, "最佳匹配开始播放", func() bool {
+		return s.app.Queue().Len() == 1 && s.app.Queue().Items()[0].Bvid == stubBvid(1, 0)
+	})
+	if err := tt.Click("下一首播放"); err != nil {
+		t.Fatalf("点不到最佳匹配「下一首播放」：%v", err)
+	}
+	tt.Frame()
+}
+
+// TestUnifiedSearchMatchesLocalAndFavoritesOffline 锁定断网与未登录时综合页与「本地与收藏」标签均可零延迟检索本地曲库与收藏夹。
+func TestUnifiedSearchMatchesLocalAndFavoritesOffline(t *testing.T) {
+	dir := t.TempDir()
+	// 放一份真实 FLAC 测试音频，供本地曲库扫描命中。
+	b, err := os.ReadFile(flac(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	trackPath := filepath.Join(dir, "晴天-无损.flac")
+	if err := os.WriteFile(trackPath, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	st := app.DefaultSettings("")
+	st.LocalMusicDirs = []string{dir}
+	sh := newTestShell(t, withSettings(st), mounted(func(_ *testing.T, a *app.App) {
+		a.MountLocalMusic(app.LocalMusic{Roots: []string{dir}})
+		a.RescanLocalMusic()
+	}))
+	s, tt, a := sh.s, sh.tt, sh.a
+	waitFrames(t, tt, "本地音乐扫完", func() bool { return !a.LocalMusicState().Scanning && len(a.LocalMusicState().Tracks) == 1 })
+	a.SetFavorites(app.FavoritesCreated, []app.Favorite{
+		{ID: 55, Title: "晴天精选歌单", MediaCount: 8},
+	})
+
+	// 未挂 B 站搜索客户端（离线/未登录）：依然在综合页零延迟命中本地曲库。
+	s.navigate(searchPath + "?" + searchQuery + "=" + url.QueryEscape("晴天"))
+	waitFrames(t, tt, "综合页命中本地曲库", func() bool { return tt.HasText("本地曲库命中") && tt.HasText("晴天-无损") })
+
+	// 切换到「本地与收藏」标签：同时展示本地无损曲目与匹配收藏夹，且点击收藏夹可跳转。
+	if err := tt.Click("本地与收藏"); err != nil {
+		t.Fatalf("点不到「本地与收藏」：%v，文字有 %q", err, tt.Texts())
+	}
+	waitFrames(t, tt, "本地与收藏标签展示本地与歌单命中", func() bool {
+		return tt.HasText("本地无损库命中") && tt.HasText("晴天精选歌单")
+	})
+	if err := tt.Click("打开 晴天精选歌单"); err != nil {
+		t.Fatalf("点不到匹配的收藏夹卡：%v", err)
+	}
+	tt.Frame()
+	if got := s.router.Path(); got != collectionPath(55) {
+		t.Fatalf("点击匹配收藏夹后路由 = %q，want %q", got, collectionPath(55))
 	}
 }
 

@@ -8,12 +8,12 @@ import (
 
 	"github.com/ShellMonster/PudMusic/internal/app"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/imgcache"
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/leading"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/list"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/pud"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/scale"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/space"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
-	"github.com/ShellMonster/PudMusic/internal/ui/widgets/typo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -32,11 +32,8 @@ type creatorPreview struct {
 	err     error
 	fetch   func(context.Context, string) ([]app.SearchItem, error)
 
-	// pageMu 护着下面两样：预览拿到的那一整页。
-	//
-	// 界面线程收结果时写，后台拉「用户」标签那一趟读（`takePage`）——预览问的和
-	// 「用户」标签第 1 页是**同一个请求**，点「查看全部」时再发一遍就是白翻一倍。
-	// B 站对搜索有 -412 / -509，翻倍会直接变成「搜索太频繁」。
+	// pageMu 护着预览拿到的那一整页：预览问的和「UP 主」标签第 1 页是同一个请求，
+	// 点「查看全部」时直接复用，不再发第二遍。
 	pageMu      sync.Mutex
 	page        app.SearchPage
 	pageKeyword string
@@ -44,8 +41,8 @@ type creatorPreview struct {
 }
 
 // verificationBadgeRadius keeps the certification badge circular while matching
-// its 21px diameter.
-const verificationBadgeRadius = 10.5
+// its 18px diameter on compact creator cards.
+const verificationBadgeRadius = 9
 
 // storePage 记下预览那一次请求的整页（`uniqueCreators` 截断之前的那一份）。
 func (p *creatorPreview) storePage(keyword string, page app.SearchPage) {
@@ -54,7 +51,7 @@ func (p *creatorPreview) storePage(keyword string, page app.SearchPage) {
 	p.pageMu.Unlock()
 }
 
-// takePage 取走预览那一次请求的整页：只给**同一个词的第 1 页**，取一次就清掉。
+// takePage 取走预览那一次请求的整页：只给同一个词的第 1 页，取一次就清掉。
 func (p *creatorPreview) takePage(keyword string) (app.SearchPage, bool) {
 	p.pageMu.Lock()
 	defer p.pageMu.Unlock()
@@ -143,9 +140,6 @@ func uniqueCreators(items []app.SearchItem) []app.SearchItem {
 }
 
 // creatorRetryAvailable 说「相关 UP 主加载失败」要不要给重试键。
-//
-// 和结果区同一套判据（`viewSearchResultsBody` 里那句 `Retryable`）：风控、太频繁、
-// 没登录这一类再按一次还是同一个结果，给键只会让人以为点坏了。
 func creatorRetryAvailable(err error) bool {
 	if err == nil {
 		return false
@@ -154,102 +148,113 @@ func creatorRetryAvailable(err error) bool {
 	return !ok || searchErr.Retryable
 }
 
-func (s *Shell) searchCreatorLead(keyword string, tab int) *list.Lead {
+// viewSearchCreatorSection 画「综合」标签里的「相关 UP 主」横向卡片条。
+// 包含加载骨架、可重试失败入口与「查看全部 ›」切换 UP 主标签。
+func (s *Shell) viewSearchCreatorSection(c *ui.Context, keyword string) {
 	p := &s.search.creators
-	pg := s.search.lists[tab].list.Paged()
-	if p.keyword != keyword || (len(p.items) == 0 && p.result == nil) {
-		return nil
+	if p.keyword != keyword {
+		return
 	}
-	if pg.Loaded == 0 && !pg.Loading {
-		return nil
+	ty := tok.Of(c.Theme())
+	loading := p.result != nil
+	hasItems := len(p.items) > 0
+	canRetry := !loading && !hasItems && creatorRetryAvailable(p.err)
+	if !loading && !hasItems && !canRetry {
+		return
 	}
-	return &list.Lead{
-		Label: "搜索结果页头",
-		Height: func() float32 {
-			if tab == searchTabUser {
-				return 252
+
+	ui.Column(c).Key("search:creators:sec").FillWidth().
+		Margin(space.Px20, space.None, space.None, space.None).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).
+			Margin(space.None, space.None, space.Px10, space.None).Children(func() {
+			ui.Text(c, "相关 UP 主").FontSize(scale.Font(c, scale.Size16)).FontWeight(700).
+				TextColor(ty.Text).SingleLine()
+			if hasItems || loading {
+				btn := ui.ButtonBase(c).Key("search:creators:more").Label("查看全部 UP 主").
+					Padding(space.Px4, space.Px8).Radius(tok.R6)
+				fg := ty.Text2
+				if btn.Hovered() {
+					btn = btn.Background(ty.Hover)
+					fg = ty.Text
+				}
+				if btn.Children(func() {
+					ui.Text(c, "查看全部 ›").FontSize(scale.Font(c, scale.Size12)).TextColor(fg).SingleLine()
+				}).Clicked() {
+					s.search.tab = searchTabUser
+				}
 			}
-			return 292
-		},
-		Draw: func(c *ui.Context) {
-			s.viewSearchLead(c, keyword, tab)
-		},
-	}
-}
+		})
 
-func (s *Shell) viewSearchLead(c *ui.Context, keyword string, tab int) {
-	ty := tok.Of(c.Theme())
-	p := &s.search.creators
-
-	ui.Row(c).FillWidth().AlignItems(ui.Center).
-		Padding(space.Px24, space.None, space.Px8, space.None).Children(func() {
-		typo.EyebrowText(c, "搜索「"+keyword+"」").SingleLine().Ellipsis("…").Grow(1)
-		if ui.ButtonBase(c).Label("查看全部 UP 主").Padding(space.Px8).Children(func() {
-			ui.Text(c, "查看全部 ›").TextColor(ty.Text2)
-		}).Clicked() {
-			s.search.tab = searchTabUser
+		switch {
+		case hasItems:
+			s.viewCreatorStrip(c, p.items)
+		case loading:
+			s.viewCreatorSkeleton(c)
+		case canRetry:
+			btn := ui.ButtonBase(c).Key("search:creators:retry").Label("重试加载相关 UP 主").
+				Padding(space.Px8, space.Px12).Radius(tok.R8).Background(ty.Surface).Border(1, ty.Line)
+			if btn.Hovered() {
+				btn = btn.Border(1, ty.LineStrong)
+			}
+			if btn.Children(func() {
+				ui.Text(c, "相关 UP 主加载失败，点击重试").FontSize(scale.Font(c, scale.Size13)).
+					TextColor(ty.Text2).SingleLine()
+			}).Clicked() {
+				p.keyword = ""
+				s.wake.invalidate()
+			}
 		}
 	})
-	if len(p.items) == 0 {
-		s.viewCreatorSkeleton(c)
-	} else {
-		s.viewCreatorRail(c, p.items)
-	}
-
-	ui.Column(c).FillWidth().Margin(space.Px12, space.None, space.None, space.None).Children(func() {
-		tabs := make([]pud.Tab, searchTabCount)
-		for i := range tabs {
-			tabs[i] = pud.Tab{Label: searchTabLabels[i], Count: s.searchTabCountText(i)}
-		}
-		pud.Tabs(c, "search:tabs:"+keyword, &s.search.tab, tabs)
-	})
-	s.viewSearchToolbar(c, tab)
-	if tab == searchTabUser {
-		ui.Box(c).Height(space.Px24)
-	}
-
-	t := &s.search.lists[tab]
-	if t.list.Layout() != list.ViewCard && tab != searchTabUser && t.list.Paged().Loaded > 0 {
-		ui.Box(c).Height(space.Px8)
-		t.list.Header(c, "search:header:"+fmt.Sprint(tab))
-	}
 }
 
-func (s *Shell) viewCreatorRail(c *ui.Context, items []app.SearchItem) {
+// viewCreatorStrip 画紧凑横向 UP 主卡片条（对齐原型 `viewSearch` 里的 `.quick-card` UP 条，最多 8 个）。
+func (s *Shell) viewCreatorStrip(c *ui.Context, items []app.SearchItem) {
 	ty := tok.Of(c.Theme())
-	ui.ScrollHorizontal(c).Key("search:creators").FillWidth().Height(112).
-		Gap(space.Px16).Padding(space.None, space.None, space.Px16, space.None).
-		Margin(space.Px16, space.None, space.None, space.None).
+	ui.ScrollHorizontal(c).Key("search:creators").FillWidth().Height(68).
+		Gap(space.Px10).Padding(space.None, space.None, space.Px4, space.None).
 		ScrollbarStyle(horizontalRailScrollbarStyle()).Children(func() {
 		for _, item := range items {
 			item := item
-			button := ui.ButtonBase(c).Key("search:creator:" + item.Item.Bvid).Label("打开 " + item.Title + " 的空间").Width(116).Shrink(0).
-				PaddingY(space.Px6).AlignItems(ui.Center).Radius(tok.R8)
-			if button.Hovered() {
-				button = button.Background(ty.Hover)
+			card := ui.ButtonBase(c).Key("search:creator:"+item.Item.Bvid).
+				Label("打开 "+item.Title+" 的空间").Width(220).Height(62).Shrink(0).
+				Padding(space.Px8, space.Px12).Gap(space.Px10).AlignItems(ui.Center).
+				Radius(tok.R10).Background(ty.Surface)
+			border := ty.Line
+			if card.Hovered() {
+				border = ty.LineStrong
 			}
-			if button.Children(func() {
-				ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(space.Px8).Children(func() {
-					ui.Box(c).Size(72, 72).Children(func() {
-						var cover pud.Cover
-						if item.Cover != "" {
-							cover = func(c *ui.Context, w, h, radius float32) {
-								imgcache.ViewFlat(c, s.pageImages(), item.Cover, w, h, radius)
-							}
+			card = card.Border(1, border)
+			if card.Children(func() {
+				ui.Box(c).Size(42, 42).Shrink(0).Children(func() {
+					var cover pud.Cover
+					if item.Cover != "" {
+						cover = func(c *ui.Context, w, h, radius float32) {
+							imgcache.ViewFlat(c, s.pageImages(), item.Cover, w, h, radius)
 						}
-						// 中性底色：传空色时 `pud.Avatar` 会兜底成主题强调色，头像边缘
-						// 会透出一圈主的红 / 橙。
-						pud.Avatar(c, item.Title, 72, ui.RGB(75, 79, 84), cover)
-						if item.Verification == app.SearchVerificationPersonal || item.Verification == app.SearchVerificationOrganization {
-							color := ui.RGB(229, 163, 39)
-							label := "个人认证"
-							if item.Verification == app.SearchVerificationOrganization {
-								color, label = ui.RGB(48, 142, 204), "机构认证"
-							}
-							ui.Box(c).Absolute().Right(0).Bottom(0).Size(21, 21).Radius(verificationBadgeRadius).Background(color).Border(2, ty.Bg).Center().Label(label).Children(func() { ui.Text(c, "V").FontSize(11).TextColor(ui.RGB(255, 255, 255)) })
+					}
+					pud.Avatar(c, item.Title, 42, ui.RGB(75, 79, 84), cover)
+					if item.Verification == app.SearchVerificationPersonal || item.Verification == app.SearchVerificationOrganization {
+						color := ui.RGB(229, 163, 39)
+						label := "个人认证"
+						if item.Verification == app.SearchVerificationOrganization {
+							color, label = ui.RGB(48, 142, 204), "机构认证"
 						}
-					})
-					ui.Text(c, item.Title).FontSize(scale.Font(c, scale.Size13)).TextColor(ty.Text).SingleLine().Ellipsis("…")
+						ui.Box(c).Absolute().Right(-2).Bottom(-2).Size(18, 18).
+							Radius(verificationBadgeRadius).Background(color).Border(2, ty.Surface).
+							Center().Label(label).Children(func() {
+							ui.Text(c, "V").FontSize(10).FontWeight(700).TextColor(ui.RGB(255, 255, 255))
+						})
+					}
+				})
+				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+					ui.Text(c, item.Title).FontSize(scale.Font(c, scale.Size13)).FontWeight(600).
+						LineHeight(leading.Compact).TextColor(ty.Text).SingleLine().Ellipsis("…")
+					sub := creatorSubText(item)
+					if sub != "" {
+						ui.Text(c, sub).FontSize(scale.Font(c, scale.Size11)).LineHeight(leading.Compact).
+							TextColor(ty.Text3).SingleLine().Ellipsis("…").
+							Margin(space.Px2, space.None, space.None, space.None)
+					}
 				})
 			}).Clicked() {
 				s.openSearchUser([]app.Item{item.Item})
@@ -258,18 +263,41 @@ func (s *Shell) viewCreatorRail(c *ui.Context, items []app.SearchItem) {
 	})
 }
 
-// viewCreatorSkeleton 是相关 UP 主那一排在预览路上的样子：几何和真的一模一样
-// （头像 72、项宽 116、缝 16、上边距 16），所以结果回来时下面的 Tab 不动。
+func creatorSubText(item app.SearchItem) string {
+	var parts []string
+	if item.Fans > 0 {
+		parts = append(parts, list.PlayCountText(item.Fans)+" 粉丝")
+	}
+	switch item.Verification {
+	case app.SearchVerificationPersonal:
+		parts = append(parts, "个人认证")
+	case app.SearchVerificationOrganization:
+		parts = append(parts, "机构认证")
+	}
+	if len(parts) > 0 {
+		return strings.Join(parts, " · ")
+	}
+	if s := strings.TrimSpace(item.Owner); s != "" {
+		return s
+	}
+	return "点击进入空间"
+}
+
+// viewCreatorSkeleton 是相关 UP 主横向卡片条加载中的骨架（几何与真实卡片一致，避免落地跳动）。
 func (s *Shell) viewCreatorSkeleton(c *ui.Context) {
-	ui.ScrollHorizontal(c).Key("search:creators:sk").FillWidth().Height(112).
-		Gap(space.Px16).Padding(space.None, space.None, space.Px16, space.None).
-		Margin(space.Px16, space.None, space.None, space.None).
+	ty := tok.Of(c.Theme())
+	ui.ScrollHorizontal(c).Key("search:creators:sk").FillWidth().Height(68).
+		Gap(space.Px10).Padding(space.None, space.None, space.Px4, space.None).
 		ScrollbarStyle(horizontalRailScrollbarStyle()).Children(func() {
-		for i := 0; i < 8; i++ {
-			ui.Column(c).Key(fmt.Sprintf("search:creator:sk:%d", i)).Width(116).Shrink(0).
-				AlignItems(ui.Center).Gap(space.Px8).Children(func() {
-				pud.Skeleton(c, fmt.Sprintf("search:creator:sk:%d:face", i), 72, 72, 36)
-				pud.Skeleton(c, fmt.Sprintf("search:creator:sk:%d:name", i), 64, 13, tok.R4)
+		for i := 0; i < 4; i++ {
+			ui.Row(c).Key(fmt.Sprintf("search:creator:sk:%d", i)).Width(220).Height(62).Shrink(0).
+				Padding(space.Px8, space.Px12).Gap(space.Px10).AlignItems(ui.Center).
+				Radius(tok.R10).Background(ty.Surface).Border(1, ty.Line).Children(func() {
+				pud.Skeleton(c, fmt.Sprintf("search:creator:sk:%d:face", i), 42, 42, 21)
+				ui.Column(c).Grow(1).MinWidth(0).Gap(space.Px6).Children(func() {
+					pud.Skeleton(c, fmt.Sprintf("search:creator:sk:%d:name", i), 88, 13, tok.R4)
+					pud.Skeleton(c, fmt.Sprintf("search:creator:sk:%d:sub", i), 116, 11, tok.R4)
+				})
 			})
 		}
 	})

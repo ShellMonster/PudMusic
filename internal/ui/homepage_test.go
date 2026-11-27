@@ -1,14 +1,6 @@
 package ui
 
-// 首页（问候区 + 今日一张 + 推荐 / 榜单 / 新歌三档）的测试。
-//
-// 取数本身（参数、签名、字段怎么落）由服务层和 app 层那两组钉
-// （`internal/service/bili/recommend_test.go`、`internal/app/recommend_test.go`）。这一组
-// 盯的是首页自己的：什么时候去要、三种状态各是什么样子、点了会做什么。断言面是画面上
-// 有什么字。
-//
-// ⚠️ 假 B 站复用空间 / 动态那一组的那台（`newUIExplore`）：它已经带 WBI 密钥那一段
-// （分区推荐要签名，签名之前先打 nav 拿 key）。
+// 探索首页 Discover（快速续播与常听 + 精选音乐推荐 + 榜单与新歌速递）的行为测试。
 
 import (
 	"fmt"
@@ -20,11 +12,10 @@ import (
 	"github.com/ShellMonster/PudMusic/internal/app"
 	"github.com/ShellMonster/PudMusic/internal/service/bili"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/list"
-	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
 	mygoui "github.com/egoist/mygo/ui"
 )
 
-// 首页那几个接口的路径（写字符串是为了测试自己看得见自己断言的是什么）。
+// 首页那几个接口的路径。
 const (
 	uiHomeRegionFeed   = "/x/web-interface/region/feed/rcmd"
 	uiHomeToplistList  = "/x/copyright-music-publicity/toplist/all_period"
@@ -33,8 +24,7 @@ const (
 	uiHomeNewBanner    = "/x/centralization/interface/new/music/banner"
 )
 
-// newHomeShell 装一个指着假 B 站的首页：`MountLogin` 建那一个客户端，再递给
-// `MountRecommend`（建第二个客户端的话登录态、WBI 密钥、请求头都不是同一份）。
+// newHomeShell 装一个指着假 B 站的首页。
 func newHomeShell(t *testing.T, b *uiExplore, opts ...shellOpt) (*Shell, *mygoui.Tester, *app.App) {
 	t.Helper()
 	sh := newTestShell(t, append([]shellOpt{at(homeW, homeH), mounted(func(_ *testing.T, a *app.App) {
@@ -48,10 +38,8 @@ func newHomeShell(t *testing.T, b *uiExplore, opts ...shellOpt) (*Shell, *mygoui
 	return sh.s, sh.tt, sh.a
 }
 
-// homePageSize 是分区推荐一页的条数（上游 `REGION_PAGE_SIZE = 15`）。
 const homePageSize = 15
 
-// homeArchiveData 造一份分区推荐的 data 段。歌名是「音乐 推的第 N 首」。
 func homeArchiveData() map[string]any {
 	archives := make([]map[string]any, 0, homePageSize)
 	for i := range homePageSize {
@@ -67,7 +55,6 @@ func homeArchiveData() map[string]any {
 	return map[string]any{"archives": archives}
 }
 
-// homeChartData 造热榜那一期的 music_list：n 首，歌名「榜上第 N 名」。
 func homeChartData(n int) map[string]any {
 	list := make([]map[string]any, 0, n)
 	for i := range n {
@@ -82,7 +69,6 @@ func homeChartData(n int) map[string]any {
 	return map[string]any{"list": list}
 }
 
-// homeArchives 给一台假 B 站装上首页那几个接口。
 func homeArchives(b *uiExplore) {
 	b.on(uiHomeRegionFeed, func(w http.ResponseWriter, _ *http.Request) {
 		uiExploreJSON(w, 0, homeArchiveData())
@@ -106,25 +92,22 @@ func homeArchives(b *uiExplore) {
 	})
 }
 
-// clickHomeTab 点「推荐 / 榜单 / 新歌」里的一个，再画几帧。
-func clickHomeTab(t *testing.T, tt *mygoui.Tester, tab int) {
+// clickHomeTab 保留给跨文件测试编译兼容：新版首页已将推荐、热榜与新歌合并为三段同屏展示。
+func clickHomeTab(t *testing.T, tt *mygoui.Tester, _ int) {
 	t.Helper()
-	if err := tt.Click(homeTabLabels[tab]); err != nil {
-		t.Fatalf("点不到 %q 那一档：%v，文字有 %q", homeTabLabels[tab], err, tt.Texts())
-	}
 	homeFrame(tt)
 	settleHome(tt)
 }
 
-// TestTheHomePagePullsWhatItNeedsOnOpen 盯「什么时候发请求」：
-// 一进首页就拉每日推荐（音乐分区）和本周最热（热榜），新歌速递等点到「新歌」才拉。
+// TestTheHomePagePullsWhatItNeedsOnOpen 锁定进探索首页即并发拉取每日推荐、本周最热与新歌速递三摊数据。
 func TestTheHomePagePullsWhatItNeedsOnOpen(t *testing.T) {
 	b := newUIExplore(t)
 	homeArchives(b)
-	s, tt, _ := newHomeShell(t, b)
+	s, tt, _ := newHomeShell(t, b, at(homeW, 1400))
 
 	waitFrames(t, tt, "每日推荐拉回来了", func() bool { return showsText(tt, "每日推荐 1") })
-	waitFrames(t, tt, "热榜拉回来了", func() bool { return b.hit(uiHomeToplistMusic) })
+	waitFrames(t, tt, "热榜拉回来了", func() bool { return showsText(tt, "榜上第 1 名") })
+	waitFrames(t, tt, "新歌速递拉回来了", func() bool { return showsText(tt, "新歌速递里那首") })
 
 	if n := b.countHit(uiHomeRegionFeed); n != 1 {
 		t.Errorf("分区推荐发了 %d 次，want 1", n)
@@ -132,13 +115,16 @@ func TestTheHomePagePullsWhatItNeedsOnOpen(t *testing.T) {
 	if got := b.lastQueryOf(uiHomeRegionFeed).Get("from_region"); got != "1003" {
 		t.Errorf("每日推荐的 from_region = %q，want 1003（音乐分区）", got)
 	}
-	if b.hit(uiHomeNewMusic) || b.hit(uiHomeNewBanner) {
-		t.Error("还停着「推荐」就把新歌速递拉了——它等点到「新歌」才拉")
+	if !b.hit(uiHomeToplistMusic) || !b.hit(uiHomeNewMusic) {
+		t.Errorf("热榜或新歌速递未在首屏拉取")
 	}
-
-	// 每日推荐只摆 6 张，哪怕 B 站给了 15 条；行身份是 bvid（铁律四）。
+	// 每日推荐只摆 6 张。
 	if showsText(tt, "每日推荐 7") {
 		t.Error("每日推荐摆了第 7 张，原型只有 6 张")
+	}
+	// 热榜双栏面板展示前 6 名。
+	if showsText(tt, "榜上第 7 名") {
+		t.Error("热榜面板摆了第 7 名，双栏摘要只展示前 6 名")
 	}
 	songs := s.home.feed.sec[homeDaily].songs
 	if len(songs) == 0 || songs[0].ID != "BV1home1" {
@@ -146,72 +132,138 @@ func TestTheHomePagePullsWhatItNeedsOnOpen(t *testing.T) {
 	}
 }
 
-// TestTheNewTabPullsNewMusicOnceAndShowsTheUploadAge 盯「新歌」档：点到才拉、只拉一次、
-// 那一列写「x 天前上传」。
+// TestTheNewTabPullsNewMusicOnceAndShowsTheUploadAge 锁定新歌速递只拉取一次并显示上架时间（「上传」）。
 func TestTheNewTabPullsNewMusicOnceAndShowsTheUploadAge(t *testing.T) {
 	b := newUIExplore(t)
 	homeArchives(b)
-	_, tt, _ := newHomeShell(t, b)
-	waitFrames(t, tt, "首页起来了", func() bool { return showsText(tt, "每日推荐 1") })
+	_, tt, _ := newHomeShell(t, b, at(homeW, 1400))
 
-	clickHomeTab(t, tt, homeTabNew)
 	waitFrames(t, tt, "新歌速递拉回来了", func() bool { return showsText(tt, "新歌速递里那首") })
 	if !b.hit(uiHomeNewMusic) || !b.hit(uiHomeNewBanner) {
-		t.Error("点到「新歌」之后没拉新歌速递的列表 / 头图位")
+		t.Error("未拉取新歌速递的列表 / 头图位")
 	}
 	if !tt.HasText("上传") {
-		t.Errorf("「专辑」那一列没写「x 天前上传」，文字有 %q", tt.Texts())
+		t.Errorf("新歌速递行未显示「x 天前 上传」，文字有 %q", tt.Texts())
 	}
-
-	// 切走再切回来不重拉。
 	before := b.countHit(uiHomeNewMusic)
-	clickHomeTab(t, tt, homeTabRec)
-	clickHomeTab(t, tt, homeTabNew)
+	for range 10 {
+		tt.Frame()
+	}
 	if after := b.countHit(uiHomeNewMusic); after != before {
-		t.Errorf("切走再切回来重拉了新歌速递（%d → %d）", before, after)
+		t.Errorf("重绘后重复拉取了新歌速递（%d → %d）", before, after)
 	}
 }
 
-// TestTheChartTabListsTheTopTwentyWithATrendColumn 盯「榜单」档：只画前 20 名，每一行有升降
-// 那一格（没有上一期记录时是「—」）。
-func TestTheChartTabListsTheTopTwentyWithATrendColumn(t *testing.T) {
+// TestTheDualColumnPanelsSupportPlayAllEnqueueAndPlayNext 锁定漫游连播全部、热榜播放全部、新歌全部入队与行尾下一首播放。
+func TestTheDualColumnPanelsSupportPlayAllEnqueueAndPlayNext(t *testing.T) {
 	b := newUIExplore(t)
 	homeArchives(b)
-	_, tt, _ := newHomeShell(t, b)
-	waitFrames(t, tt, "热榜拉回来了", func() bool { return b.hit(uiHomeToplistMusic) })
+	s, tt, _ := newHomeShell(t, b, at(1320, 1400))
 
-	clickHomeTab(t, tt, homeTabChart)
-	waitFrames(t, tt, "榜上第一名画出来了", func() bool { return showsText(tt, "榜上第 1 名") })
-	if !tt.HasText("本周最热") || !tt.HasText("播放前 20") {
-		t.Errorf("没有「本周最热」和「播放前 20」，文字有 %q", tt.Texts())
+	waitFrames(t, tt, "三摊数据落地", func() bool {
+		return showsText(tt, "每日推荐 1") && showsText(tt, "榜上第 1 名") && showsText(tt, "新歌速递里那首")
+	})
+
+	var played, added [][]app.Item
+	var nexted []app.Item
+	s.home.acts.Play = func(items []app.Item) { played = append(played, items) }
+	s.home.acts.Add = func(items []app.Item) { added = append(added, items) }
+	s.home.acts.PlayNext = func(item app.Item) { nexted = append(nexted, item) }
+
+	if err := tt.Click("漫游连播全部"); err != nil {
+		t.Fatalf("点不到「漫游连播全部」：%v", err)
 	}
-	if showsText(tt, "榜上第 21 名") {
-		t.Error("榜单画了第 21 名，原型只有前 20")
+	if len(played) != 1 || len(played[0]) < 15 {
+		t.Fatalf("「漫游连播全部」起播结果异常：%d 次 / %d 首", len(played), len(played[0]))
 	}
-	if !showsText(tt, "—") {
-		t.Errorf("没有上一期记录时升降应该是「—」，文字有 %q", tt.Texts())
+
+	if err := tt.Click("播放全部"); err != nil {
+		t.Fatalf("点不到热榜「播放全部」：%v", err)
+	}
+	if len(played) != 2 || played[1][0].Bvid != "BV1chart1" {
+		t.Fatalf("热榜「播放全部」首曲 = %+v，want BV1chart1", played)
+	}
+
+	if err := tt.Click("全部入队"); err != nil {
+		t.Fatalf("点不到新歌「全部入队」：%v", err)
+	}
+	if len(added) != 1 || added[0][0].Bvid != "BV1new" {
+		t.Fatalf("新歌「全部入队」= %+v，want BV1new", added)
+	}
+
+	// 行尾「+」只排下一首，不触发整行起播。
+	beforePlays := len(played)
+	if err := tt.Click("下一首播放 新歌速递里那首"); err != nil {
+		t.Fatalf("点不到新歌行尾下一首播放按钮：%v，文字有 %q", err, tt.Texts())
+	}
+	if len(nexted) != 1 || nexted[0].Bvid != "BV1new" {
+		t.Fatalf("下一首播放 = %+v，want BV1new", nexted)
+	}
+	if len(played) != beforePlays {
+		t.Fatalf("点击行尾「+」误触发了整行起播")
 	}
 }
 
-// TestAFailedSectionSaysSoAndOnlyRetriesWhenAsked 盯失败那一支：说清为什么、带重试、
-// 失败之后每帧不许重发（那是自己打自己）、点了「重试」才再来一次。
+// TestTheQuickGridCardsRouteAndPlay 锁定快速续播与常听区各快捷卡的导航与起播行为。
+func TestTheQuickGridCardsRouteAndPlay(t *testing.T) {
+	b := newTestShell(t, at(1280, 900), withSettings(app.DefaultSettings("")))
+	s, tt, a := b.s, b.tt, b.a
+	a.TestOnlyAdoptLogin("7")
+	a.BindLikedFolder(app.LikedFolder{ID: 88, Title: "红心歌单"})
+	a.SetFavorites(app.FavoritesCreated, []app.Favorite{
+		{ID: 88, Title: "红心歌单", MediaCount: 12},
+		{ID: 99, Title: "深夜循环", MediaCount: 6},
+	})
+	daily := homeSongsOf("推荐", 6)
+	for i := range daily {
+		daily[i].Item.Bvid = fmt.Sprintf("BV1rec%d", i+1)
+	}
+	s.home.SetSongs(daily, homeSongsOf("榜上", 6), homeSongsOf("新歌", 6), nil)
+	homeFrame(tt)
+
+	if !tt.HasText("快速续播与常听") || !tt.HasText("我喜欢的音乐") || !tt.HasText("本地无损库") || !tt.HasText("深夜循环") {
+		t.Fatalf("快捷续播卡片不完整：%q", tt.Texts())
+	}
+
+	// 点本地无损库 → 跳到 /local-music。
+	if err := tt.Click("本地无损库"); err != nil {
+		t.Fatalf("点不到「本地无损库」：%v", err)
+	}
+	homeFrame(tt)
+	if got := s.router.Path(); got != localMusicPath {
+		t.Fatalf("点本地无损库后路由 = %q，want %q", got, localMusicPath)
+	}
+
+	// 回首页，点我喜欢的音乐 → 跳到绑定的收藏夹。
+	s.navigate(homePath)
+	homeFrame(tt)
+	if err := tt.Click("我喜欢的音乐"); err != nil {
+		t.Fatalf("点不到「我喜欢的音乐」：%v", err)
+	}
+	homeFrame(tt)
+	if got := s.router.Path(); got != collectionPath(88) {
+		t.Fatalf("点我喜欢的音乐后路由 = %q，want %q", got, collectionPath(88))
+	}
+}
+
+// TestAFailedSectionSaysSoAndOnlyRetriesWhenAsked 锁定单块拉取失败时独立显示错误与重试，不阻塞其余板块且不每帧重发。
 func TestAFailedSectionSaysSoAndOnlyRetriesWhenAsked(t *testing.T) {
 	b := newUIExplore(t)
 	homeArchives(b)
 	b.on(uiHomeRegionFeed, func(w http.ResponseWriter, _ *http.Request) { uiExploreJSON(w, -403, nil) })
-	// 窗口拉高：「重试」在「今日一张」下面，默认 800 高的窗口里它在折线以下。
-	_, tt, _ := newHomeShell(t, b, at(homeW, 1600))
+	_, tt, _ := newHomeShell(t, b, at(homeW, 1400))
 
-	waitFrames(t, tt, "每日推荐拉失败", func() bool { return showsText(tt, "这一块没拉出来") })
+	waitFrames(t, tt, "每日推荐拉失败且热榜正常显示", func() bool {
+		return showsText(tt, "这一块没拉出来") && showsText(tt, "榜上第 1 名")
+	})
 	hits := b.countHit(uiHomeRegionFeed)
-	for range 30 {
+	for range 20 {
 		tt.Frame()
 	}
 	if after := b.countHit(uiHomeRegionFeed); after != hits {
 		t.Fatalf("失败之后每帧在重发：%d → %d 次", hits, after)
 	}
 
-	// 修好，点「重试」。
 	b.on(uiHomeRegionFeed, func(w http.ResponseWriter, _ *http.Request) { uiExploreJSON(w, 0, homeArchiveData()) })
 	if err := tt.Click("重试"); err != nil {
 		t.Fatalf("点不到「重试」：%v，文字有 %q", err, tt.Texts())
@@ -222,46 +274,14 @@ func TestAFailedSectionSaysSoAndOnlyRetriesWhenAsked(t *testing.T) {
 	}
 }
 
-// TestTheHeroPlayButtonQueuesTheTwoTracks 盯「今日一张」：「播放」把那两首换进队列从第一首
-// 起播，「全部加入队列」把它们追加到队尾。
-func TestTheHeroPlayButtonQueuesTheTwoTracks(t *testing.T) {
-	b := newUIExplore(t)
-	homeArchives(b)
-	s, tt, _ := newHomeShell(t, b)
-	waitFrames(t, tt, "热榜拉回来了", func() bool { return len(s.home.feed.sec[homeChart].songs) > 0 })
-	homeFrame(tt)
-
-	var played, added [][]app.Item
-	s.home.acts.Play = func(items []app.Item) { played = append(played, items) }
-	s.home.acts.Add = func(items []app.Item) { added = append(added, items) }
-
-	if err := tt.Click("播放"); err != nil {
-		t.Fatalf("点不到「播放」：%v，文字有 %q", err, tt.Texts())
-	}
-	if len(played) != 1 || len(played[0]) != heroTrackCount {
-		t.Fatalf("「播放」换进队列的是 %v，want 一次、%d 首", played, heroTrackCount)
-	}
-	if err := tt.Click("全部加入队列"); err != nil {
-		t.Fatalf("点不到「全部加入队列」：%v", err)
-	}
-	if len(added) != 1 || len(added[0]) != heroTrackCount {
-		t.Fatalf("「全部加入队列」追加的是 %v，want 一次、%d 首", added, heroTrackCount)
-	}
-	want := heroPick(s.home.feed.sec[homeChart].songs, s.home.day)
-	if played[0][0].Bvid != want[0].Item.Bvid {
-		t.Errorf("起播的第一首 = %q，want 今日一张 %q", played[0][0].Bvid, want[0].Item.Bvid)
-	}
-}
-
-// TestHeroPickIsStableWithinADay 盯「今日一张」的取法：同一天不变，第二天换一首，
-// 不会选到没封面或放不了的条目。
+// TestHeroPickIsStableWithinADay 锁定当日领衔在同一天内稳定、次日轮换且跳过不可播条目。
 func TestHeroPickIsStableWithinADay(t *testing.T) {
 	songs := make([]list.Music, 0, 12)
 	for i := range 12 {
 		m := list.Music{ID: "id" + strconv.Itoa(i), Title: "歌" + strconv.Itoa(i), Cover: "https://f/c.jpg",
 			Item: app.Item{Bvid: "BV" + strconv.Itoa(i)}}
 		if i%3 == 0 {
-			m.Cover = "" // 没封面
+			m.Cover = ""
 		}
 		songs = append(songs, m)
 	}
@@ -285,8 +305,7 @@ func TestHeroPickIsStableWithinADay(t *testing.T) {
 	}
 }
 
-// TestTheHeroRefreshesWhenFeedContentChanges 钉住首页派生缓存的失效边界：
-// 同一个 ID 的榜单条目刷新了标题后，今日一张也必须显示新内容。
+// TestTheHeroRefreshesWhenFeedContentChanges 锁定 feed 变更时派生缓存同步失效。
 func TestTheHeroRefreshesWhenFeedContentChanges(t *testing.T) {
 	h := &homePage{day: time.Date(2026, 11, 4, 21, 0, 0, 0, time.Local)}
 	h.SetSongs(nil, []list.Music{{
@@ -295,7 +314,7 @@ func TestTheHeroRefreshesWhenFeedContentChanges(t *testing.T) {
 	}}, nil, nil)
 	first := h.heroSongs()
 	if len(first) != 1 || first[0].Title != "旧标题" {
-		t.Fatalf("第一次 Hero = %+v", first)
+		t.Fatalf("第一次领衔 = %+v", first)
 	}
 
 	h.SetSongs(nil, []list.Music{{
@@ -304,11 +323,11 @@ func TestTheHeroRefreshesWhenFeedContentChanges(t *testing.T) {
 	}}, nil, nil)
 	second := h.heroSongs()
 	if len(second) != 1 || second[0].Title != "新标题" {
-		t.Fatalf("feed 内容变化后 Hero 仍是旧值：%+v", second)
+		t.Fatalf("feed 内容变化后领衔仍是旧值：%+v", second)
 	}
 }
 
-// TestTheSmallTextHelpers 钉问候语、日期、时长、上传时间、升降那几个纯函数的口径。
+// TestTheSmallTextHelpers 锁定问候语、日期、周听歌汇总、上传时间与升降纯函数口径。
 func TestTheSmallTextHelpers(t *testing.T) {
 	at := func(h int) time.Time { return time.Date(2026, 11, 4, h, 30, 0, 0, time.Local) }
 	for h, want := range map[int]string{0: "夜深了", 4: "夜深了", 5: "早上好", 10: "早上好", 11: "中午好",
@@ -323,8 +342,8 @@ func TestTheSmallTextHelpers(t *testing.T) {
 	if got := homeClock(12*time.Hour + 40*time.Minute); got != "12:40" {
 		t.Errorf("本周已听 = %q", got)
 	}
-	if got := homeClock(0); got != "0:00" {
-		t.Errorf("零时长 = %q", got)
+	if got := homeWeekSummary(14*time.Hour + 36*time.Minute); got != "打开 1 秒即可点歌 · 本周已听 14.6 小时" {
+		t.Errorf("周汇总 = %q", got)
 	}
 	now := at(12)
 	for _, c := range []struct {
@@ -352,27 +371,20 @@ func TestTheSmallTextHelpers(t *testing.T) {
 	}
 }
 
-// TestACardThatCannotBePlayedSaysSoInsteadOfDoingNothing 盯「放不了的歌点了要说一声」：榜上有些
-// 条目没有稿件（`Type` 是 mv 而 `Bvid` 是空串），按下去不能没反应，也不能把它塞进队列。
+// TestACardThatCannotBePlayedSaysSoInsteadOfDoingNothing 锁定放不了的推荐卡不会把不可播条目塞进队列。
 func TestACardThatCannotBePlayedSaysSoInsteadOfDoingNothing(t *testing.T) {
-	b := newTestShell(t, at(homeW, 1600))
+	b := newTestShell(t, at(homeW, 1400))
 	s, tt := b.s, b.tt
 	daily := homeSongsOf("推荐", 3)
 	daily[0].Item = app.Item{Source: app.SourceOnline, Type: "mv", Title: daily[0].Title}
-	// 本地文件总是放得了的（走开文件那一路），拿它当「放得了」的那一首。
 	daily[1].Item = app.LocalItem(flacPath(t))
-	chart := homeSongsOf("榜上", 3)
-	for i := range chart {
-		chart[i].Cover, chart[i].Item.Bvid = "x", "BV1chart"+strconv.Itoa(i) // 让「今日一张」从榜里选，不和卡片抢字
-	}
-	s.home.SetSongs(daily, chart, nil, nil)
+	s.home.SetSongs(daily, homeSongsOf("榜上", 3), nil, nil)
 	var played [][]app.Item
 	s.home.acts.Play = func(items []app.Item) { played = append(played, items) }
 	homeFrame(tt)
 
-	// 点封面：封面那枚按钮的无障碍名字就是歌名（卡片标题那行字不是按钮）。
 	if err := tt.Click("推荐 1"); err != nil {
-		t.Fatalf("点不到第一张卡：%v，文字有 %q", err, tt.Texts())
+		t.Fatalf("点不到第一张推荐卡：%v，文字有 %q", err, tt.Texts())
 	}
 	homeFrame(tt)
 	if len(played) != 1 || len(played[0]) != 1 || !played[0][0].IsLocal() {
@@ -380,45 +392,7 @@ func TestACardThatCannotBePlayedSaysSoInsteadOfDoingNothing(t *testing.T) {
 	}
 }
 
-// TestTheHomePageUsesThePrototypePageMargins 钉首页的页边距（原型 `.page { padding: 8px 40px 64px }`
-// 和两条媒体查询）：窗口 > 1024 是 40，> 760 是 32，再窄 16；顶上是页顶 8 + 问候区 24。
-//
-// 数是**窗口宽**判的（媒体查询看视口），不是内容区——见 `homeLayoutFor`。
-func TestTheHomePageUsesThePrototypePageMargins(t *testing.T) {
-	for win, want := range map[float32]float32{1600: 40, 1200: 40, 1025: 40, 1024: 32, 800: 32, 761: 32, 760: 16, 600: 16} {
-		if got := homeLayoutFor(win).pad; got != want {
-			t.Errorf("窗口 %v 的页边距 = %v，want %v", win, got, want)
-		}
-	}
-
-	// 画面上：1200 的窗口里，最靠左的墨（Eyebrow / 标题的左缘）在侧栏右边 40。
-	b := newTestShell(t, at(1200, 800))
-	b.s.home.SetSongs(homeSongsOf("推荐", 6), homeSongsOf("榜上", 20), nil, nil)
-	for range 3 {
-		b.tt.Frame()
-	}
-	// 侧栏实际绘制宽是 tok.SideW（232，原型 `--side-w`），不是设置里的默认值 220。
-	sideW := float64(tok.SideW)
-	area := contentArea(sideW)
-	if got, want := leftmostInk(b.tt.Image(), area), int(sideW)+40; got < want-2 || got > want+2 {
-		t.Errorf("首页的内容从 x=%d 开始，want %d（侧栏 %d + 页边距 40）", got, want, int(sideW))
-	}
-	// 顶上：页顶 8 + 问候区 24 = 32，再加 Eyebrow 字形自己的上沿留白（几像素）。
-	// 量第一行有墨的位置（Eyebrow 的字形）；`firstBand` 会跳过不足 20 行的 Eyebrow 带，量到的是标题。
-	rows := inkRows(b.tt.Image(), area)
-	if len(rows) == 0 {
-		t.Fatalf("首页顶上一点墨都没有，文字有 %q", b.tt.Texts())
-	}
-	if top := rows[0] - int(navMinHeight); top < 28 || top > 42 {
-		t.Errorf("首页的第一段墨从顶栏下缘往下 %d 像素开始，want 32 附近（页顶 8 + 问候区 24）", top)
-	}
-}
-
-// TestHiddenFavoritesStayOffTheHomeFolders 钉住「设置里藏起来的收藏夹」在首页
-// 「你的收藏夹」那一档同样不摆——和侧栏同一份 `hiddenMenuKeys`。
-//
-// 之前这一块把 `FavoritesOf().Snapshot` 原样摊开：侧栏滤掉了，首页还摆着，
-// 用户刚在设置里勾掉、回到首页它还在。
+// TestHiddenFavoritesStayOffTheHomeFolders 锁定设置里藏起来的收藏夹不会出现在首页快捷卡中。
 func TestHiddenFavoritesStayOffTheHomeFolders(t *testing.T) {
 	b := newUIExplore(t)
 	homeArchives(b)
@@ -433,7 +407,6 @@ func TestHiddenFavoritesStayOffTheHomeFolders(t *testing.T) {
 
 	waitFrames(t, tt, "看得见的收藏夹摆出来了", func() bool { return showsText(tt, "看得见的") })
 
-	// 藏起来的那个一次都不摆——侧栏和首页都不摆。
 	if got := countText(tt, "藏起来的"); got != 0 {
 		t.Errorf("藏起来的收藏夹还在画面上出现了 %d 次，文字有 %q", got, tt.Texts())
 	}

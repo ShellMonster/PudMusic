@@ -1,93 +1,43 @@
-// 首页「今日一张」主视觉（原型 `.hero`，CSS 366–376 行，`app.js` 567–579 行）。
+// 探索首页 Section 1：「快速续播与常听」（PC 声学工作台原型 `viewDiscover` 的 `.quick-grid`）。
 //
-// # 真实数据怎么取（原型里是写死的《叶惠美》）
-//
-// B 站给不出「专辑」，所以「今日一张」取的是**本周最热那张榜里的一首歌**：
-//
-//   - **哪一首**：把榜里「有封面、放得了」的条目排成一列，按**日期**确定性地选一个——
-//     同一天不管开几次、换不换账号都是同一首，第二天换下一首（`heroPick`）。
-//     没有热榜时退回每日推荐。
-//   - **标题**：清洗过的歌名（`widgets/title`），艺人名是它的 UP / 歌手名。
-//   - **两首曲目**：被选中的那一首 + 同一张榜里排在它后面的那一首。原型这里是专辑的前
-//     两个曲目，我们没有分 P 的数据（榜单接口不给分 P，逐个去问会多发请求），所以取同
-//     一来源里相邻的两首。
-//   - **「播放」**从第一首起把这两首换进队列；**「全部加入队列」**把这两首追加到队尾。
-//   - **背景**：封面取色（`covertint`）按 22%（`tok.TintHero`）混进底色；还没取到色时
-//     用原型的默认 #333。
+// 用高信息密度的 2×3（窄屏 2 列）横向快捷卡取代旧版占满首屏的 48pt 问候语与 64pt 大主视觉：
+//   - 卡 1：继续播放当前/上次曲目（带底部微进度条），空闲时回落到当日精选领衔曲目；
+//   - 卡 2：每日推荐（点击即播每日推荐）；
+//   - 卡 3：我喜欢的音乐（红心徽章，跳转绑定收藏夹或打开绑定流）；
+//   - 卡 4：本地无损库（显示本地曲目数，跳转 `/local-music`）；
+//   - 卡 5–6：用户侧栏收藏夹前 2 个（尊重隐藏菜单设置），未登录或不足时补位推荐曲目。
 package ui
 
 import (
-	"fmt"
-	"strings"
+	"strconv"
 	"time"
 
+	"github.com/ShellMonster/PudMusic/internal/app"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/imgcache"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/leading"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/list"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/pud"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/scale"
-	"github.com/ShellMonster/PudMusic/internal/ui/widgets/shadow"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/space"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
-	"github.com/ShellMonster/PudMusic/internal/ui/widgets/typo"
 	"github.com/egoist/mygo/ui"
 )
 
-// heroTrackCount 是主视觉上摆几首曲目（原型 `heroIds = ['t1', 't2']`）。
+// heroTrackCount 是当日领衔挑几首（供空闲态回落和旧测试口径复用）。
 const heroTrackCount = 2
 
-// heroTitleShrinkFloor 是主视觉标题为了留在一行最多能让掉的比例：标题最多缩 15%；
-// 再小下去它就不再读作这一页的展示句，不如老老实实排成均衡的两行。
-const heroTitleShrinkFloor = 0.85
-
-// heroTitleSize 给「今日一张」的歌名挑字号：在标题列可用的宽 avail 里放得下就用 base，
-// 放不下就按量到的宽度等比收，但不低于 base 的 heroTitleShrinkFloor。
-//
-// 两个不显然的地方：
-//
-//   - 这里用 `MeasureText` 量，而不是自己按字数估：它和真正画 `Text` 走的是同一套排版，
-//     所以量到的宽就是画出来的宽。
-//   - 缩到地板以下就宁可要 base：下限存在的意义是让长标题退回两行，而不是把它缩成
-//     一行读不清的小字。
-func heroTitleSize(c *ui.Context, name string, base, avail float32) float32 {
-	if name == "" || avail <= 0 || base <= 0 {
-		return base
+// quickGridCols 报当前中心舞台宽度下快捷续播网格排几列（原型 `@container stage (max-width: 820px)` 切 2 列）。
+func quickGridCols(stageW float32) int {
+	if stageW < 820 {
+		return 2
 	}
-	// 量之前先把随包宋体注册好：这一趟排版和 `Display` 画的是同一套字体，没注册
-	// 就会量到回退字体。
-	_ = typo.Register()
-	span := ui.Span{Text: name, Font: typo.DisplayFamily, Size: base, Weight: 700, LetterSpacing: base * 0.02}
-	w, _ := c.MeasureText(0, span)
-	if w <= avail {
-		return base
-	}
-	floor := base * heroTitleShrinkFloor
-	fit := base * avail / w
-	// 字宽随字号近似线性，但字体在整数像素上的取整会让第一次算出的字号还差一点；
-	// 按量到的宽度再收两轮。收不进就退回两行，别让最后一行掉成一个字。
-	for range 3 {
-		if fit < floor {
-			return base
-		}
-		span.Size, span.LetterSpacing = fit, fit*0.02
-		w, _ = c.MeasureText(0, span)
-		if w <= avail {
-			return fit
-		}
-		fit *= avail / w
-	}
-	return base
+	return 3
 }
 
-// heroPlayable 报一条能当「今日一张」的候选：有封面、放得了。
+// heroPlayable 报一条能当当日领衔的候选：有封面、放得了。
 func heroPlayable(m list.Music) bool { return m.Cover != "" && m.Item.Bvid != "" }
 
-// heroPick 从 songs 里按日期选出「今日一张」和后面那一首（最多 heroTrackCount 首）。
-//
-// 候选是有封面、放得了的条目；一个都没有就退回全部。同一天选到的永远是同一首。
-//
-// ⚠️ 不拷候选：`list.Music` 是个大结构，拷一遍二十行就是几十 KB，而首页每帧都问它——
-// 数一遍候选、再走到第 idx 个就够了（调用方还会把结果记一份，见 `heroSongs`）。
+// heroPick 从 songs 里按日期确定性选出领衔曲目（最多 heroTrackCount 首）。
 func heroPick(songs []list.Music, day time.Time) []list.Music {
 	n := 0
 	for _, m := range songs {
@@ -122,8 +72,7 @@ func heroPick(songs []list.Music, day time.Time) []list.Music {
 	return out
 }
 
-// heroKey 是「今日一张」那一选的依据：哪一天、从哪一摊选、那一摊的头一首和条数。三样都没变，
-// 选出来的就是同一首，不用每帧再选。
+// heroKey 是当日领衔选取的缓存键。
 type heroKey struct {
 	day   int
 	chart bool
@@ -132,12 +81,11 @@ type heroKey struct {
 	rev   uint64
 }
 
-// heroSongs 是此刻主视觉上的曲目：热榜优先，没有就用每日推荐。选出来的记一份，依据没变
-// 就直接给。
+// heroSongs 返回当日领衔曲目（每日推荐优先，没有则回落热榜），按日期与 feed revision 缓存。
 func (h *homePage) heroSongs() []list.Music {
-	src, chart := h.feed.sec[homeChart].songs, true
+	src, chart := h.feed.sec[homeDaily].songs, false
 	if len(src) == 0 {
-		src, chart = h.feed.sec[homeDaily].songs, false
+		src, chart = h.feed.sec[homeChart].songs, true
 	}
 	y, mo, d := h.day.Date()
 	k := heroKey{day: y*10000 + int(mo)*100 + d, chart: chart, n: len(src), rev: h.feed.revision}
@@ -151,128 +99,441 @@ func (h *homePage) heroSongs() []list.Music {
 	return h.hero
 }
 
-// heroMetrics 是这一窗口宽度下的主视觉尺寸（原型 `.hero` 的三档，媒体查询看窗口宽）：
-//
-//	> 1024  封面 320、缝 48、内边距 32
-//	> 760   封面 200、缝 32、内边距 24
-//	更窄    上下叠放，封面最宽 220，内边距 24
-func heroMetrics(win float32) (coverW, gap, pad float32, stacked bool) {
-	switch {
-	case win > 1024:
-		return 320, 48, 32, false
-	case win > 760:
-		return 200, 32, 24, false
-	}
-	return 220, 24, 24, true
+// 静态快捷卡 key（预装箱为 any，避免每帧 string -> any 堆分配）。
+var (
+	keyQuickSec    any = "home:quick:sec"
+	keyQuickGrid   any = "home:quick:grid"
+	keyQuickRow0   any = "home:quick:r0"
+	keyQuickRow1   any = "home:quick:r1"
+	keyQuickRow2   any = "home:quick:r2"
+	keyQuickResume any = "home:quick:resume"
+	keyQuickDaily  any = "home:quick:daily"
+	keyQuickLiked  any = "home:quick:liked"
+	keyQuickLocal  any = "home:quick:local"
+	keyQuickSlot4  any = "home:quick:slot4"
+	keyQuickSlot5  any = "home:quick:slot5"
+	quickRowKeys       = [3]any{keyQuickRow0, keyQuickRow1, keyQuickRow2}
+	quickSlotKeys      = [2]any{keyQuickSlot4, keyQuickSlot5}
+)
+
+type quickThumbKind uint8
+
+const (
+	quickThumbCover quickThumbKind = iota
+	quickThumbHeart
+	quickThumbLocal
+	quickThumbFolder
+	quickThumbDisc
+)
+
+// quickCardSpec 描述一张快捷续播卡的只读展示数据（零分配值传递）。
+type quickCardSpec struct {
+	key        any
+	label      string
+	title      string
+	sub        string
+	coverURL   string
+	thumbKind  quickThumbKind
+	progress   float32 // 0..1；> 0 时画底部微进度条
+	showProg   bool
+	onClick    func()
+	accessible string
 }
 
-// viewHero 画「今日一张」。
-func (h *homePage) viewHero(c *ui.Context, s *Shell, inner float32, hero []list.Music) {
-	p := tok.Of(c.Theme())
-	cw := h.contentW
-	if cw <= 0 {
-		cw = inner
-	}
-	coverW, gap, pad, stacked := heroMetrics(h.win)
-	// 标题列拿到的宽：内边距之内，横排时再让出封面和那道缝。
-	avail := inner - 2*pad
-	if !stacked {
-		avail -= coverW + gap
-	}
-
-	if len(hero) == 0 {
-		// 还在拉：摆一块和成品一样高的骨架，免得拉到之后整页往下跳。
-		if h.waiting(homeChart) || h.waiting(homeDaily) {
-			pud.Skeleton(c, "home:hero:sk", inner, coverW+2*pad, tok.R12).
-				Margin(space.Px32, space.None, space.None, space.None)
-		}
+// refreshCurrentQuickCache 仅在当前播放曲目或播放秒数变化时更新卡 1 文案，避免每帧拼字符串。
+func (h *homePage) refreshCurrentQuickCache(in pageInput) {
+	st := in.Playback
+	sec := int(st.Position / time.Second)
+	if h.curQuickReady && h.curQuickBvid == in.Current.Bvid &&
+		h.curQuickRawTitle == st.Title && h.curQuickSec == sec &&
+		h.curQuickDur == st.Duration {
 		return
 	}
-	top := hero[0]
-
-	// 背景：封面取色按 22% 混进底色；取不到色时用 #333（和收藏夹头部同一个混色入口）。
-	bg := s.tintBackgroundOr(c, imgcache.FormatURLProtocol(top.Cover), tok.TintHero, ui.RGB(0x33, 0x33, 0x33))
-
-	var box ui.Element
-	if stacked {
-		box = ui.Column(c).AlignItems(ui.Start)
-	} else {
-		box = ui.Row(c).AlignItems(ui.Center)
+	h.curQuickReady = true
+	h.curQuickBvid = in.Current.Bvid
+	h.curQuickRawTitle = st.Title
+	h.curQuickSec = sec
+	h.curQuickDur = st.Duration
+	if !in.HasCurrent || st.Title == "" {
+		h.curQuickTitle = ""
+		h.curQuickSub = ""
+		h.curQuickCover = ""
+		h.curQuickPct = 0
+		return
 	}
-	box = box.Key("home:hero").FillWidth().Radius(tok.R12).Background(bg).Clip().
-		Padding(pad).Gap(gap).Margin(space.Px32, space.None, space.None, space.None)
-	box.Children(func() {
-		cover := ui.Box(c).Key("home:hero:cover").Size(coverW, coverW).Radius(tok.R8).Background(p.Surface2).Shrink(0)
-		cover = shadow.LargeCover(cover, c.Theme())
-		cover.Clip().Children(func() {
-			// 原型 `.hero .cover` r-8（index.html 367）：圆角落在最内层的图上，外框的 Clip 在 GPU 上只裁矩形。
-			imgcache.ViewRadius(c, h.cache, imgcache.FormatURLProtocol(top.Cover), coverW, coverW, tok.R8)
+	clean := h.cleanTitle(st.Title)
+	h.curQuickTitle = "继续 · " + clean
+	artist := st.Artist
+	if artist == "" {
+		artist = in.Current.Artist
+	}
+	posText := clockText(st.Position)
+	switch {
+	case artist != "" && posText != "":
+		h.curQuickSub = artist + " · " + posText
+	case artist != "":
+		h.curQuickSub = artist
+	case posText != "":
+		h.curQuickSub = posText
+	default:
+		h.curQuickSub = "点击继续播放"
+	}
+	cover := st.CoverURL
+	if cover == "" {
+		cover = in.Current.Cover
+	}
+	h.curQuickCover = imgcache.FormatURLProtocol(cover)
+	if st.Duration > 0 && st.Position > 0 {
+		pct := float32(st.Position) / float32(st.Duration)
+		if pct > 1 {
+			pct = 1
+		}
+		h.curQuickPct = pct
+	} else {
+		h.curQuickPct = 0
+	}
+}
+
+// refreshLocalAndLikedMeta 缓存本地曲目数与红心歌单文案，仅在数值变动时重拼字符串。
+func (h *homePage) refreshLocalAndLikedMeta(s *Shell) (localCount int, likedCount int, hasLiked bool, likedID int64) {
+	if s.app.LocalMusicMounted() {
+		localCount = len(s.app.LocalMusicState().Tracks)
+	}
+	if !h.localSubReady || h.localSubCount != localCount {
+		h.localSubReady = true
+		h.localSubCount = localCount
+		if localCount > 0 {
+			h.localSubText = strconv.Itoa(localCount) + " 首本地 · FLAC / WAV"
+		} else {
+			h.localSubText = "原生无损解码 · 点击管理"
+		}
+	}
+
+	bound, ok := s.app.LikedFolder()
+	hasLiked = ok && bound.ID > 0
+	if hasLiked {
+		likedID = bound.ID
+		likedCount = s.likedFolderCount()
+	}
+	if !h.likedSubReady || h.likedSubBound != hasLiked || h.likedSubCount != likedCount {
+		h.likedSubReady = true
+		h.likedSubBound = hasLiked
+		h.likedSubCount = likedCount
+		switch {
+		case hasLiked && likedCount > 0:
+			h.likedSubText = strconv.Itoa(likedCount) + " 首红心 · 同步收藏夹"
+		case hasLiked:
+			h.likedSubText = "同步收藏夹"
+		default:
+			h.likedSubText = "绑定收藏夹 · 同步红心"
+		}
+	}
+	return localCount, likedCount, hasLiked, likedID
+}
+
+// collectQuickFolders 取出前 2 个可见收藏夹（自建在前、收藏在后，遵守隐藏菜单设置）。
+// 当完全没有收藏夹时不读取设置、零堆分配。
+func (h *homePage) collectQuickFolders(s *Shell) (out [2]homeFolder, n int) {
+	created := s.app.SideFavorites(app.FavoritesCreated)
+	collected := s.app.SideFavorites(app.FavoritesCollected)
+	if len(created) == 0 && len(collected) == 0 {
+		return out, 0
+	}
+	hidden := hiddenMenuKeys(s.app.HiddenMenuKeySet())
+	for _, f := range visibleFavorites(created, hidden) {
+		out[n] = homeFolder{g: app.FavoritesCreated, f: f}
+		n++
+		if n == 2 {
+			return out, n
+		}
+	}
+	for _, f := range visibleFavorites(collected, hidden) {
+		out[n] = homeFolder{g: app.FavoritesCollected, f: f}
+		n++
+		if n == 2 {
+			return out, n
+		}
+	}
+	return out, n
+}
+
+// viewQuickSection 画探索首页第 1 块：快速续播与常听（2×3 响应式网格）。
+func (h *homePage) viewQuickSection(c *ui.Context, s *Shell, stageW, inner float32, in pageInput) {
+	p := tok.Of(c.Theme())
+	h.refreshCurrentQuickCache(in)
+	_, _, hasLiked, likedID := h.refreshLocalAndLikedMeta(s)
+
+	ui.Column(c).Key(keyQuickSec).FillWidth().Children(func() {
+		// Section Head: 左标题 + 周听歌副题，右「漫游连播全部」按钮。
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(space.Px12).
+			Margin(space.None, space.None, space.Px12, space.None).Children(func() {
+			ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Baseline).Gap(space.Px10).Children(func() {
+				ui.Text(c, "快速续播与常听").FontSize(scale.Font(c, scale.Size16)).FontWeight(700).
+					TextColor(p.Text).SingleLine().Shrink(0)
+				if stageW >= 540 {
+					ui.Text(c, h.weekSub).FontSize(scale.Font(c, scale.Size12)).
+						TextColor(p.Text3).SingleLine().Ellipsis("…").Shrink(1)
+				}
+			})
+			if pud.Button(c, "home:roam-all", pud.Ghost, pud.Sm, "漫游连播全部", "play").Clicked() {
+				h.playRoamAll(s)
+			}
 		})
 
-		ui.Column(c).Grow(1).Shrink(1).Children(func() {
-			typo.Eyebrow(c, "今日一张 · Album of the day")
-			name := h.cleanTitle(top.Title)
-			// 原型 `.hero-title { line-height: 1.05; margin: 12px 0 8px }`（补回行高见 `typo.DisplayNatural`）。
-			hs := scale.Font(c, scale.HeroTitleFluid(h.win))
-			hs = heroTitleSize(c, name, hs, avail)
-			trim := typo.DisplayTrim(hs, 1.05)
-			// Balance 让缩不下、只能两行的长标题排成 4+3，而不是 6+1 的孤字行。
-			typo.Display(ui.Text(c, name), hs).LetterSpacing(hs*0.02).Balance().MaxLines(2).
-				Margin(space.Px12-trim, space.None, space.Px8-trim, space.None)
-			if top.Owner != "" {
-				ui.Text(c, top.Owner).FontSize(scale.Font(c, scale.Size16)).LineHeight(leading.Body).TextColor(p.Text2).SingleLine().Ellipsis("…")
+		// 组装 6 张快捷卡（固定数组，零切片分配）。
+		var cards [6]quickCardSpec
+
+		// Card 1: 继续播放当前曲目，空闲时回落到当日精选领衔曲目。
+		if in.HasCurrent && h.curQuickTitle != "" {
+			cards[0] = quickCardSpec{
+				key:       keyQuickResume,
+				label:     h.curQuickTitle,
+				title:     h.curQuickTitle,
+				sub:       h.curQuickSub,
+				coverURL:  h.curQuickCover,
+				thumbKind: quickThumbCover,
+				progress:  h.curQuickPct,
+				showProg:  in.Playback.Position > 0 && in.Playback.Duration > 0,
+				onClick: func() {
+					if !in.Playback.Playing {
+						s.runShortcut("togglePlay")
+					}
+				},
 			}
-			// 曲目。
-			ui.Column(c).FillWidth().MaxWidth(520).Gap(space.Px2).
-				Margin(space.Px24, space.None, space.Px28, space.None).Children(func() {
-				for i, m := range hero {
-					h.viewHeroTrack(c, s, hero, i, m)
+		} else if h.rc.leadReady {
+			lead := h.rc.lead
+			cards[0] = quickCardSpec{
+				key:       keyQuickResume,
+				label:     lead.quickTitle,
+				title:     lead.quickTitle,
+				sub:       lead.owner,
+				coverURL:  lead.coverURL,
+				thumbKind: quickThumbCover,
+				onClick: func() {
+					h.playFrom(s, h.feed.sec[lead.kind].songs, lead.songIdx)
+				},
+			}
+		} else {
+			cards[0] = quickCardSpec{
+				key:       keyQuickResume,
+				label:     "继续播放",
+				title:     "快速续播",
+				sub:       "播放记录将显示在这里",
+				thumbKind: quickThumbDisc,
+				onClick: func() {
+					h.playRoamAll(s)
+				},
+			}
+		}
+
+		// Card 2: 每日推荐。
+		dailyCover := ""
+		if len(h.rc.daily) > 0 {
+			dailyCover = h.rc.daily[0].coverURL
+		}
+		cards[1] = quickCardSpec{
+			key:       keyQuickDaily,
+			label:     "每日推荐",
+			title:     "每日推荐",
+			sub:       h.rc.dailySub,
+			coverURL:  dailyCover,
+			thumbKind: quickThumbCover,
+			onClick: func() {
+				if len(h.feed.sec[homeDaily].songs) > 0 {
+					h.playFrom(s, h.feed.sec[homeDaily].songs, 0)
+				} else {
+					h.playRoamAll(s)
 				}
-			})
-			ui.Row(c).Gap(space.Px12).Children(func() {
-				if pud.Button(c, "home:hero:play", pud.Primary, pud.Std, "播放", "play").Clicked() {
-					h.playFrom(s, hero, 0)
+			},
+		}
+		if dailyCover == "" {
+			cards[1].thumbKind = quickThumbDisc
+		}
+
+		// Card 3: 我喜欢的音乐。
+		cards[2] = quickCardSpec{
+			key:       keyQuickLiked,
+			label:     "我喜欢的音乐",
+			title:     "我喜欢的音乐",
+			sub:       h.likedSubText,
+			thumbKind: quickThumbHeart,
+			onClick: func() {
+				if hasLiked {
+					s.navigate(collectionPath(likedID))
+					return
 				}
-				if pud.Button(c, "home:hero:enqueue", pud.Ghost, pud.Std, "全部加入队列", "plus").Clicked() {
-					h.enqueue(hero)
+				s.openLikeBind(nil)
+			},
+		}
+
+		// Card 4: 本地无损库。
+		cards[3] = quickCardSpec{
+			key:       keyQuickLocal,
+			label:     "本地无损库",
+			title:     "本地无损库",
+			sub:       h.localSubText,
+			thumbKind: quickThumbLocal,
+			onClick: func() {
+				s.navigate(localMusicPath)
+			},
+		}
+
+		// Cards 5–6: 侧栏收藏夹前 2 个，不足时补位推荐单曲或常用入口。
+		folders, fn := h.collectQuickFolders(s)
+		for slot := 0; slot < 2; slot++ {
+			idx := 4 + slot
+			if slot < fn {
+				hf := folders[slot]
+				cover := ""
+				thumb := quickThumbFolder
+				if hf.f.Cover != "" {
+					cover = imgcache.FormatURLProtocol(imgcache.CoverURL(hf.f.Cover, imgcache.ParamsCover))
+					thumb = quickThumbCover
 				}
-			})
+				cards[idx] = quickCardSpec{
+					key:       quickSlotKeys[slot],
+					label:     hf.f.Title,
+					title:     hf.f.Title,
+					sub:       homeFolderSub(hf.f),
+					coverURL:  cover,
+					thumbKind: thumb,
+					onClick: func() {
+						s.navigate(collectionPathOf(hf.f))
+					},
+				}
+				continue
+			}
+			// 未登录或收藏夹不足 2 个：用缓存的补位推荐曲目填充。
+			fbIdx := slot - fn
+			if fbIdx < h.rc.quickFallbacksN {
+				fb := h.rc.quickFallbacks[fbIdx]
+				cards[idx] = quickCardSpec{
+					key:       quickSlotKeys[slot],
+					label:     fb.title,
+					title:     fb.title,
+					sub:       fb.sub,
+					coverURL:  fb.coverURL,
+					thumbKind: quickThumbCover,
+					onClick: func() {
+						h.playFrom(s, h.feed.sec[fb.kind].songs, fb.songIdx)
+					},
+				}
+			} else if slot == 0 {
+				cards[idx] = quickCardSpec{
+					key:       quickSlotKeys[slot],
+					label:     "最近播放",
+					title:     "最近播放",
+					sub:       "回听最近听过的音乐",
+					thumbKind: quickThumbDisc,
+					onClick:   func() { s.navigate(historyPath) },
+				}
+			} else {
+				cards[idx] = quickCardSpec{
+					key:       quickSlotKeys[slot],
+					label:     "稍后再看",
+					title:     "稍后再看",
+					sub:       "随时继续未听完的内容",
+					thumbKind: quickThumbFolder,
+					onClick:   func() { s.navigate(laterPath) },
+				}
+			}
+		}
+
+		cols := quickGridCols(stageW)
+		gap := float32(space.Px10)
+		cardW := cellW(inner, cols, gap)
+		rows := (len(cards) + cols - 1) / cols
+		ui.Column(c).Key(keyQuickGrid).FillWidth().Gap(gap).Children(func() {
+			for r := 0; r < rows; r++ {
+				start := r * cols
+				end := min(start+cols, len(cards))
+				ui.Row(c).Key(quickRowKeys[r]).FillWidth().Gap(gap).Children(func() {
+					for i := start; i < end; i++ {
+						h.viewQuickCard(c, cards[i], cardW)
+					}
+				})
+			}
 		})
 	})
 }
 
-// viewHeroTrack 画主视觉上的一行曲目（原型 `.hero-track`：序号 28 | 歌名 | 播放量 · 时长，
-// 缝 12、内边距 8、圆角 8，悬停 hover 底，正在放的歌名换 accent-text）。
-func (h *homePage) viewHeroTrack(c *ui.Context, s *Shell, hero []list.Music, i int, m list.Music) {
+// viewQuickCard 画一张横向快捷卡（48×48 封面 + 标题/副题 + 悬停圆形播放键 + 可选底部微进度条）。
+func (h *homePage) viewQuickCard(c *ui.Context, card quickCardSpec, w float32) {
 	p := tok.Of(c.Theme())
-	name := h.cleanTitle(m.Title)
-	b := ui.ButtonBase(c).Key("home:hero:track:" + m.ID).Label("播放 " + name).
-		FillWidth().Padding(space.Px8).Radius(tok.R8).Gap(space.Px12).AlignItems(ui.Center)
-	if b.Hovered() {
-		b = b.Background(p.Hover)
+	b := ui.ButtonBase(c).Key(card.key).Label(card.label).Width(w).Height(64).
+		Radius(tok.R10).Background(p.Surface).Clip().
+		Padding(space.Px8, space.Px10, space.Px8, space.Px8).
+		Gap(space.Px10).AlignItems(ui.Center)
+	hot := b.Hovered()
+	border := p.Line
+	if hot {
+		border = p.LineStrong
 	}
+	b = b.Border(1, border)
 	b.Children(func() {
-		typo.Mono(ui.Text(c, fmt.Sprintf("%02d", i+1))).FontSize(scale.Font(c, scale.Size12)).LineHeight(leading.Body).
-			TextColor(p.Text3).Width(28).SingleLine()
-		fg := p.Text
-		if h.isCur(m) {
-			fg = p.AccentText
+		h.viewQuickThumb(c, card, p)
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+			ui.Text(c, card.title).FontSize(scale.Font(c, scale.Size13)).FontWeight(600).
+				LineHeight(leading.Compact).TextColor(p.Text).SingleLine().Ellipsis("…")
+			if card.sub != "" {
+				ui.Text(c, card.sub).FontSize(scale.Font(c, scale.Size11)).
+					LineHeight(leading.Compact).TextColor(p.Text3).SingleLine().Ellipsis("…").
+					Margin(space.Px2, space.None, space.None, space.None)
+			}
+		})
+		if hot {
+			ui.Box(c).Size(32, 32).Radius(16).Background(p.PrimaryBg).
+				AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
+				ui.Icon(c, pud.Icon("play")).FontSize(13).TextColor(p.PrimaryFg)
+			})
 		}
-		ui.Text(c, name).FontSize(scale.Font(c, scale.Size14)).LineHeight(leading.Body).TextColor(fg).
-			SingleLine().Ellipsis("…").Grow(1).Shrink(1)
-		var meta []string
-		if t := homePlays(m.View); t != "" {
-			meta = append(meta, t)
-		}
-		if t := clockText(m.Duration); t != "" {
-			meta = append(meta, t)
-		}
-		if len(meta) > 0 {
-			typo.Mono(ui.Text(c, strings.Join(meta, " · "))).FontSize(scale.Font(c, scale.Size12)).LineHeight(leading.Body).
-				TextColor(p.Text3).SingleLine().Shrink(0)
+		if card.showProg && card.progress > 0 {
+			ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(2.5).Background(p.LineSoft).Children(func() {
+				fillW := w * card.progress
+				if fillW < 2 {
+					fillW = 2
+				}
+				ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).Width(fillW).Background(p.Accent)
+			})
 		}
 	})
-	if b.Clicked() {
-		h.playFrom(s, hero, i)
+	if b.Clicked() && card.onClick != nil {
+		card.onClick()
+	}
+}
+
+// viewQuickThumb 画快捷卡左侧的 48×48 封面或图标徽章。
+func (h *homePage) viewQuickThumb(c *ui.Context, card quickCardSpec, p tok.Palette) {
+	switch card.thumbKind {
+	case quickThumbHeart:
+		ui.Box(c).Size(48, 48).Radius(tok.R6).Background(p.Heart).Shrink(0).
+			AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			ui.Icon(c, pud.Icon("heart-on")).FontSize(22).TextColor(ui.RGB(255, 255, 255))
+		})
+	case quickThumbLocal:
+		ui.Box(c).Size(48, 48).Radius(tok.R6).Background(p.AccentSoft).Border(1, p.AccentBorder).Shrink(0).
+			AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			ui.Icon(c, pud.Icon("folder")).FontSize(20).TextColor(p.AccentText)
+		})
+	case quickThumbFolder:
+		ui.Box(c).Size(48, 48).Radius(tok.R6).Background(p.Surface2).Shrink(0).
+			AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			ui.Icon(c, pud.Icon("folder")).FontSize(20).TextColor(p.Text2)
+		})
+	case quickThumbDisc:
+		ui.Box(c).Size(48, 48).Radius(tok.R6).Background(p.Surface2).Shrink(0).
+			AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			ui.Icon(c, pud.Icon("disc")).FontSize(20).TextColor(p.Text2)
+		})
+	default:
+		ui.Box(c).Size(48, 48).Radius(tok.R6).Background(p.Surface2).Clip().Shrink(0).Children(func() {
+			if card.coverURL != "" {
+				imgcache.ViewRadius(c, h.cache, card.coverURL, 48, 48, tok.R6)
+			} else {
+				ui.Box(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+					ui.Icon(c, pud.Icon("disc")).FontSize(20).TextColor(p.Text3)
+				})
+			}
+		})
 	}
 }

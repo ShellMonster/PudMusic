@@ -8,13 +8,12 @@
 //
 // # 四摊各取第一页，不翻页
 //
-// 首页是一屏「精选」（原型：每日推荐 6 张、榜单前 20、新歌速递、最近播放 10 张），不是
-// 无限列表，所以每摊只拉第一页；要看更多去各自的页面。
+// 探索首页一屏同时展示「精选音乐推荐」（每日推荐 6 张）与「榜单与新歌速递」（本周最热 Top 6 +
+// 新歌速递 6 首），因此进首页时三摊一并拉第一页；最近播放登录后拉。
 //
 //	每日推荐  音乐分区推荐的第一页（`app.HomeTabMusic`），取前 6 首
-//	本周最热  B 站音乐站热榜最新一期（`app.HomeTabHot`），取前 20 首；
-//	          「今日一张」也从这一摊里按日期选
-//	新歌速递  banner + 列表合成的一摊（`Recommend.NewMusic`）
+//	本周最热  B 站音乐站热榜最新一期（`app.HomeTabHot`），取前 6 首展示、播放全部可播整榜
+//	新歌速递  banner + 列表合成的一摊（`Recommend.NewMusic`），取前 6 首展示
 //	最近播放  登录账号的观看历史（`app.HomeTabRecent`）；没登录不发请求
 //
 // 每摊的 `started` 管「拉过没有」（失败也算拉过）：失败之后只有人点「重试」才会再拉，
@@ -96,7 +95,7 @@ type homeLoads struct {
 type homeFeed struct {
 	sec [homeKindCount]homeSection
 	// revision 只在界面线程接收新内容或切换账号时递增。首页派生缓存
-	// 以它为失效边界，不把每帧的标题清洗和 Hero 选取绑在具体请求上。
+	// 以它为失效边界，避免每帧重复清洗标题、格式化时长与拼接 key。
 	revision uint64
 
 	forWho  int64 // 手上这一份是为哪个账号拉的（0 = 没登录）
@@ -181,7 +180,6 @@ func (h *homePage) adopt() {
 		st.songs = r.songs
 		changed = true
 		if r.dropped > 0 {
-			// 不画在界面上（用户看见的是一屏正常的歌），但留一条日志。
 			log.Printf("pudmusic: 首页第 %d 摊有 %d 条画不出来（没有身份，或者和前面那条重了）", r.kind, r.dropped)
 		}
 	}
@@ -205,8 +203,8 @@ func (h *homePage) waiting(k homeKind) bool {
 
 // pull 把此刻该拉的几摊拉起来。每帧都跑一遍：已经拉过 / 正在拉的直接返回。
 //
-// 每日推荐和本周最热一进首页就拉（问候区的数字、「今日一张」都要它们）；新歌速递等用户
-// 点到那个 Tab 才拉；最近播放登录了才拉。
+// 探索首页首屏同时展示「精选音乐推荐」（每日推荐）与「榜单与新歌速递」（本周最热 + 新歌速递），
+// 因此三摊一进首页即并发拉取第一页；最近播放与昵称在登录后拉取。
 func (h *homePage) pull() {
 	if h.loads.mounted == nil || !h.loads.mounted() {
 		return
@@ -214,9 +212,7 @@ func (h *homePage) pull() {
 	h.resetForAccount()
 	h.pullKind(homeDaily)
 	h.pullKind(homeChart)
-	if h.tab == homeTabNew {
-		h.pullKind(homeNew)
-	}
+	h.pullKind(homeNew)
 	if selfMidOf(h.loads) != 0 {
 		h.pullKind(homeRecent)
 		h.pullName()
