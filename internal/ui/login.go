@@ -302,7 +302,11 @@ func (s *Shell) viewLoginText(c *ui.Context, st app.LoginState, narrow, tight bo
 			}
 		})
 
-		ui.Row(c).Key("qr-actions").Wrap().Gap(space.Px12).AlignItems(ui.Center).Children(func() { s.qrActions(c, st) })
+		actions := ui.Row(c).Key("qr-actions").Gap(space.Px12).AlignItems(ui.Center)
+		if tight {
+			actions = actions.Wrap()
+		}
+		actions.Children(func() { s.qrActions(c, st) })
 		statusCol := p.Text3
 		switch st.Phase {
 		case app.LoginScanned:
@@ -531,8 +535,12 @@ func (s *Shell) viewAccountFooter(c *ui.Context, st app.LoginState, tight bool) 
 	if tight {
 		top = space.Px8
 	}
-	ui.Row(c).Key("account-footer").Wrap().Gap(space.Px8).AlignItems(ui.Center).
-		Margin(top, space.None, space.None, space.None).Children(func() {
+	footer := ui.Row(c).Key("account-footer").Gap(space.Px12).AlignItems(ui.Center).
+		Margin(top, space.None, space.None, space.None)
+	if tight {
+		footer = footer.Wrap().Gap(space.Px8)
+	}
+	footer.Children(func() {
 		who := "已登录"
 		if uid := sess.DedeUserID; uid != "" {
 			who = "已登录（UID " + uid + "）"

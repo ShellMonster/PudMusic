@@ -1036,11 +1036,12 @@ func budgetScreens() []budgetScreen {
 			// 是 117 次，而上限是 29 ⇒ 红 ✓），所以**下限降了不影响这一档的
 			// 判据能力**：那类回归撞的是**上限**，不是下限。
 			name: "评论页",
-			// 上限 29 → 38、字节 1400 → 1900（Acoustic Studio `tok.Palette` 令牌扩展后单帧仍为 32 次分配、
-			// 1522 字节；上限按新基线留两成余量，分配次数上限不变）。
+			// 上限 29 → 38、字节 900 → 1400（「深夜唱片行」§0′.T4）：抽屉头（宋体标题 + 条数 + 两枚图标键）、
+			// 头下面的 `DrawerSub` + 两枚 chip、「只看提到歌名」开关行、底下的评论输入条都是**新摆的元素**；
+			// 分隔线绘制闭包与作用域标题按评论页状态缓存后，保持在严格 1400 字节上限内。
 			budget: frameBudget{
 				allocs: 38,
-				bytes:  1900,
+				bytes:  1400,
 				floor:  11,
 			},
 			setup: func(t *testing.T, s *Shell, _ *mygoui.Tester) {
@@ -1120,10 +1121,10 @@ func budgetScreens() []budgetScreen {
 			// ⚠️ **它不替代上面那一档**：两档盯的**不是同一件事**（关着的那一档
 			// 盯「别把每帧重排正文加回来」）。
 			name: "评论页·筛选开着",
-			// 上限同「评论页」那一档（单帧实测 32 次 / 1505 字节）。
+			// 上限同「评论页」那一档（保持严格 1400 字节上限）。
 			budget: frameBudget{
 				allocs: 38,
-				bytes:  1900,
+				bytes:  1400,
 				floor:  11,
 			},
 			setup: func(t *testing.T, s *Shell, _ *mygoui.Tester) {

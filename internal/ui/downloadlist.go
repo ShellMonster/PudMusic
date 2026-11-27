@@ -50,6 +50,9 @@ type downloadsPage struct {
 	cache        []dlRowCache
 	filterCounts [dlFilterCount]string
 
+	rowLineCol  ui.Color
+	rowLineDraw func(pp *ui.Painter, rc ui.Rect)
+
 	rowsFn              func() []download.Snapshot
 	snapshotListFn      func() download.SnapshotList
 	snapshotRevision    uint64
@@ -157,6 +160,17 @@ func buildDLRowCache(r download.Snapshot) dlRowCache {
 }
 
 func boxDLRowKey(id string) any { return id }
+
+// rowDividerDraw 复用同一份行底分隔线画法，只在主题线色变化时重建闭包，避免虚拟列表每行每帧分配。
+func (d *downloadsPage) rowDividerDraw(line ui.Color) func(pp *ui.Painter, rc ui.Rect) {
+	if d.rowLineDraw == nil || d.rowLineCol != line {
+		d.rowLineCol = line
+		d.rowLineDraw = func(pp *ui.Painter, rc ui.Rect) {
+			pp.Fill(ui.Rect{X: rc.X, Y: rc.Y + rc.H - 1, W: rc.W, H: 1}, line, 0)
+		}
+	}
+	return d.rowLineDraw
+}
 
 func filterDownloads(all []download.Snapshot, f downloadFilter) []download.Snapshot {
 	if f == dlFilterAll || f < 0 || int(f) >= dlFilterCount {

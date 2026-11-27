@@ -39,71 +39,69 @@ func (d *downloadsPage) viewRow(c *ui.Context, s *Shell, r download.Snapshot, rv
 	showTime := w >= 740
 	_ = winW
 
-	ui.Column(c).Key(rv.rowKey).FillWidth().Children(func() {
-		row := ui.Row(c).FillWidth().Padding(space.Px10, space.Px8).Gap(space.Px12).
-			AlignItems(ui.Center)
-		hot := row.Hovered()
-		if hot {
-			row = row.Background(p.Hover).Radius(tok.R6)
-		}
-		row.Children(func() {
-			// 1. 封面 + 标题 + 音频/视频类型角标 + 音质/规格副行。
-			ui.Row(c).Grow(1).Shrink(1).MinWidth(140).Gap(space.Px10).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(dlCover, dlCover).Radius(tok.R6).Background(p.Surface2).Clip().Shrink(0).
-					Children(func() {
-						imgcache.ViewTitledRadius(c, s.images, r.Cover, r.Title, dlCover, dlCover, tok.R6)
+	row := ui.Row(c).Key(rv.rowKey).FillWidth().Padding(space.Px10, space.Px8).Gap(space.Px12).
+		AlignItems(ui.Center).
+		Draw(d.rowDividerDraw(p.Line))
+	hot := row.Hovered()
+	if hot {
+		row = row.Background(p.Hover).Radius(tok.R6)
+	}
+	row.Children(func() {
+		// 1. 封面 + 标题 + 音频/视频类型角标 + 音质/规格副行。
+		ui.Row(c).Grow(1).Shrink(1).MinWidth(140).Gap(space.Px10).AlignItems(ui.Center).Children(func() {
+			ui.Box(c).Size(dlCover, dlCover).Radius(tok.R6).Background(p.Surface2).Clip().Shrink(0).
+				Children(func() {
+					imgcache.ViewTitledRadius(c, s.images, r.Cover, r.Title, dlCover, dlCover, tok.R6)
+				})
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(space.Px2).Children(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(space.Px6).MinWidth(0).Children(func() {
+					titleBtn := ui.ButtonBase(c).Key(rv.titleKey).Label(r.Title).
+						AlignItems(ui.Center).Shrink(1).MinWidth(0)
+					titleBtn.Children(func() {
+						ui.Text(c, r.Title).FontSize(scale.Font(c, scale.Size13)).FontWeight(600).
+							TextColor(p.Text).SingleLine().Ellipsis("…")
 					})
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(space.Px2).Children(func() {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(space.Px6).MinWidth(0).Children(func() {
-						titleBtn := ui.ButtonBase(c).Key(rv.titleKey).Label(r.Title).
-							AlignItems(ui.Center).Shrink(1).MinWidth(0)
-						titleBtn.Children(func() {
-							ui.Text(c, r.Title).FontSize(scale.Font(c, scale.Size13)).FontWeight(600).
-								TextColor(p.Text).SingleLine().Ellipsis("…")
-						})
-						if titleBtn.Clicked() {
+					if titleBtn.Clicked() {
+						d.openBiliPage(r, s)
+					}
+					kindLabel := "音频"
+					if r.Video {
+						kindLabel = "视频"
+					}
+					studioBadge(c, kindLabel, studioBadgeMV)
+					if hot {
+						if d.tipWith(c, pud.IconBtn(c, rv.biliKey, "open", dlOpenBiliLabel, pud.IconOpts{Row: true, Size: 13}), dlOpenBiliLabel).Clicked() {
 							d.openBiliPage(r, s)
 						}
-						kindLabel := "音频"
-						if r.Video {
-							kindLabel = "视频"
-						}
-						studioBadge(c, kindLabel, studioBadgeMV)
-						if hot {
-							if d.tipWith(c, pud.IconBtn(c, rv.biliKey, "open", dlOpenBiliLabel, pud.IconOpts{Row: true, Size: 13}), dlOpenBiliLabel).Clicked() {
-								d.openBiliPage(r, s)
-							}
-						}
-					})
-					if r.Label != "" {
-						ui.Text(c, r.Label).FontSize(scale.Font(c, scale.Size12)).TextColor(p.Text3).
-							SingleLine().Ellipsis("…")
 					}
 				})
+				if r.Label != "" {
+					ui.Text(c, r.Label).FontSize(scale.Font(c, scale.Size12)).TextColor(p.Text3).
+						SingleLine().Ellipsis("…")
+				}
 			})
-
-			// 2. 进度条 + 状态 / 百分比等宽读数。
-			if showProg {
-				d.viewProgressStatus(c, r, rv)
-			}
-
-			// 3. 文件大小（右对齐等宽）。
-			if showSize {
-				typo.Mono(ui.Text(c, rv.sizeText)).FontSize(scale.Font(c, scale.Size12)).
-					TextColor(p.Text2).Width(dlSizeW).TextAlign(ui.End).SingleLine().Shrink(0)
-			}
-
-			// 4. 下载日期（右对齐等宽）。
-			if showTime {
-				typo.Mono(ui.Text(c, rv.timeText)).FontSize(scale.Font(c, scale.Size12)).
-					TextColor(p.Text3).Width(dlTimeW).TextAlign(ui.End).SingleLine().Shrink(0)
-			}
-
-			// 5. 操作列（播放 / 重试 / 暂停 / 继续 / 访达显示 / 移除记录）。
-			ui.Row(c).Width(dlOpsW).Shrink(0).Justify(ui.End).Gap(space.Px4).AlignItems(ui.Center).
-				Children(func() { d.viewOpsPud(c, s, r, rv) })
 		})
-		ui.Box(c).FillWidth().Height(1).Background(p.Line)
+
+		// 2. 进度条 + 状态 / 百分比等宽读数。
+		if showProg {
+			d.viewProgressStatus(c, r, rv)
+		}
+
+		// 3. 文件大小（右对齐等宽）。
+		if showSize {
+			typo.Mono(ui.Text(c, rv.sizeText)).FontSize(scale.Font(c, scale.Size12)).
+				TextColor(p.Text2).Width(dlSizeW).TextAlign(ui.End).SingleLine().Shrink(0)
+		}
+
+		// 4. 下载日期（右对齐等宽）。
+		if showTime {
+			typo.Mono(ui.Text(c, rv.timeText)).FontSize(scale.Font(c, scale.Size12)).
+				TextColor(p.Text3).Width(dlTimeW).TextAlign(ui.End).SingleLine().Shrink(0)
+		}
+
+		// 5. 操作列（播放 / 重试 / 暂停 / 继续 / 访达显示 / 移除记录）。
+		ui.Row(c).Width(dlOpsW).Shrink(0).Justify(ui.End).Gap(space.Px4).AlignItems(ui.Center).
+			Children(func() { d.viewOpsPud(c, s, r, rv) })
 	})
 }
 

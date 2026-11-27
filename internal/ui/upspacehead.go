@@ -94,7 +94,11 @@ func (s *Shell) viewSpaceHeader(c *ui.Context, sp *upSpace, h app.SpaceHeader) {
 			})
 
 			// ② 头部信息区：76px 圆形头像带 4px Surface 环向上压住头图带 36px。
-			ui.Row(c).Key("space-head-info").FillWidth().AlignItems(ui.End).Gap(space.Px12).Wrap().
+			infoGap := float32(space.Px16)
+			if windowW(c) <= 920 {
+				infoGap = space.Px12
+			}
+			ui.Row(c).Key("space-head-info").FillWidth().AlignItems(ui.End).Gap(infoGap).Wrap().
 				Padding(space.None, space.Px20, space.Px16, space.Px20).
 				Margin(-upAvatarOverlap, space.None, space.None, space.None).
 				Children(func() {
