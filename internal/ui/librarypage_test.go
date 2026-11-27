@@ -304,10 +304,10 @@ func TestBothLibraryPagesDrawTheirOwnContent(t *testing.T) {
 		// want 是这一页表头上特有的那几列。
 		want []string
 	}{
-		// 原型：两页都用曲目行；稍后再看有曲目表头和「播放全部」，历史记录有搜索框和日期
-		// 范围、按日分组（没有表头）。
-		{laterPath, "稍后再看", []string{"播放全部", "播放 / 弹幕", "时长"}},
-		{historyPath, "历史记录", []string{"搜索标题/UP主名称", "全部时间", "今天"}},
+		// 原型（Wave 3B）：稍后再看有双日期表头与「全部播放 / 清除已看完」；
+		// 最近播放有「记录播放历史」「全部续播」、搜索框、日期范围与按日分组。
+		{laterPath, "稍后再看", []string{"全部播放", "清除已看完", "投稿日期", "加入时间", "时长"}},
+		{historyPath, "最近播放", []string{"搜索标题/UP主名称", "全部时间", "记录播放历史", "全部续播", "今天"}},
 	} {
 		t.Run(c.title, func(t *testing.T) {
 			f := newLibFake(t).

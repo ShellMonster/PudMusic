@@ -1,36 +1,15 @@
-// 本地音乐页（Biu 的 `/local-music`，`src/pages/local-music/index.tsx`）。
+// 本地音乐库与下载页（`/local-music`，对齐原型 `viewLocal`）。
 //
-// ## 这一版摆什么
+// 五大分段视图：
+//   - 全部歌曲：虚线拖放横幅（监控目录状态 + 管理目录 / 导入文件）+ 声学工作台响应式曲目表
+//   - 专辑墙：按本地曲目元数据（含目录回退）聚合的专辑卡片网格
+//   - 艺人：按艺人聚合的卡片网格
+//   - 文件夹：按监控目录路径分组，带逐目录「播放此目录」与「移除此目录」
+//   - 下载管理：原地嵌入升级后的下载管理视图，与 `/download-list` 共享同一套组件与状态
 //
-// Biu 那一页上摆的东西这里都有：目录筛选、搜索、播放全部、每行的操作
-// （打开文件夹 / 删除文件）、刷新，加上一个 Biu 没有的**展示样式切换**
-// （PLAN 阶段 8.4 点的 G-19）。
-//
-// ## 三种样式为什么是这三种
-//
-// 	表格  Biu 那一页的本体。七个列：序号、标题、大小、格式、时长、创建时间、操作。
-// 	      本地音乐有五列元信息，卡片放不下，表格是唯一能把它们并排摆开的地方。
-// 	列表  复用 `widgets/list` 的音乐卡片（封面 + 标题 + 副标题）。
-// 	      本地文件没有封面，所以那一格是占位——这和 Biu 一样（见 `app.State.CoverURL`）。
-// 	网格  同一个卡片，一行几首。列数按 Biu 那四个断点分档换（`widgets/list` 的 grid.go）。
-//
-// 三样都是**同一份数据的三种画法**，切换不重新扫也不重新读盘：筛选后的那一批
-// 每一帧重算，三个视图各读自己那一份。
-//
-// 🔴 铁律二：本文件里的 view **不许**调 `SetTheme`（主题由 `viewMain` 在每一帧
-// 开头装好，放到切换按钮的回调里只调一次会被框架静默丢掉）。
-//
-// 🔴 铁律四：表格的 `ListState.Key` 每一帧按 `Track.ID` 装。不装的话前面插一
-// 行（加一个目录就会在前面多出一整段）会让后面所有行的状态整体错配，界面上
-// 表现为「选中项变成旁边另一首」。
-//
-// 🔴 铁律三：后台扫描的结果到了要叫醒**所有画过这一页的窗口**（见 `invalidate`）。
-// 只唤醒主窗口的话另一个窗口停在旧帧。
-//
-// 页面级的 recover 在 `router.go` 的 `Shell.page` 上，和其余 14 条路由共用
-// 那一道 Guard，这里不用再包一层；这一页自己的 view 仍然包一层
-// （`guard.Wrap`，建的时候包一次）——分页列表也是这么做的。
-
+// 🔴 铁律二：本文件里的 view 不许调 `SetTheme`。
+// 🔴 铁律三：后台扫描的结果到了要叫醒所有画过这一页的窗口。
+// 🔴 铁律四：列表的 `ListState.Key` 每一帧按 `Track.ID` 装。
 package ui
 
 import (
@@ -42,354 +21,128 @@ import (
 
 	"github.com/ShellMonster/PudMusic/internal/app"
 	"github.com/ShellMonster/PudMusic/internal/notice"
+	"github.com/ShellMonster/PudMusic/internal/platform"
 	"github.com/ShellMonster/PudMusic/internal/service/localmusic"
 	"github.com/ShellMonster/PudMusic/internal/ui/guard"
 	"github.com/ShellMonster/PudMusic/internal/ui/rowkey"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/imgcache"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/leading"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/list"
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/motion"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/pud"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/scale"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/space"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/typo"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
-// localMusicPath 是本地音乐那条路由，和 routes 表里登记的是同一个字符串。
-//
-// 拿来和 `Route.Match` 比，而不是拿 `routes[4]`：那条表一改顺序，这里跟着
-// 错，而且错得很安静——这一页退回占位页，没人看得出来（和 settings_page.go
-// 的 `settingsPath` 同一个理由）。
 const localMusicPath = "/local-music"
-
-// allDirs 是目录筛选里「全部目录」那一档的**显示名**。
-//
-// 它是一个目录名撞不上的字符串：Biu 用的是 `"all"`
-// （`local-music.ts:28`，`useState<string>("all")`），这里照它。
 const allDirs = "全部目录"
 
-// # 这一页自己的档和设置里的「数据显示样式」怎么共存
-//
-// 这一页原来自己有三档（表格 / 列表 / 网格）。设置里那个「数据显示样式」管的也是
-// 「一行一首还是一行几首」——**两个控件抢同一件事，就是「别打架」要防的那种**：
-// 用户在设置里选了「网格」、这一页还停在「列表」，他不知道自己该看谁，于是两个都
-// 像是坏了的。
-//
-// 分工改成一条线：
-//
-//	这一页的开关管「表格还是歌曲」——表格那一档画的是**文件**（大小 / 格式 / 创建
-//	时间），它和「一行一首还是一行几首」根本不是一件事，全局设置对它没有话说；
-//	设置里的「数据显示样式」管「歌曲摆成什么样」——列表 / 紧凑 / 网格。
-//
-// 所以这一页的开关从三档改成两档，而**选了「歌曲」之后摆成什么样完全由全局设置
-// 说了算**（`p.viewStyle()`，它转手问 `Shell.displayView`）。这不是把一档功能删掉：
-// 列表 / 网格 / 紧凑三样一个不少，只是「在哪选」从这一页挪到了设置里——而那一处
-// 本来就是它们的家。
-//
-// ⚠️ **表格那一档仍然不听紧凑**：它一行里是文件大小、格式、创建时间，没有封面也
-// 没有 UP 名，「紧凑」对它没有可说的事。
+// 五个分段视图下标。
+const (
+	localTabSongs = iota
+	localTabAlbums
+	localTabArtists
+	localTabFolders
+	localTabDownloads
+)
 
-// localStyleCount 是展示样式有几档。
-//
-// ⚠️ 用它定数组长度、给 `ui.Segmented` 的标签表也是同一份长度，不是两处各
-// 写一个数：少写一档而 switch 还按三档走，缺的那一屏画的是零值。
+var localTabLabels = []string{"全部歌曲", "专辑墙", "艺人", "文件夹", "下载管理"}
+
+// 保留兼容性常量（供现有测试引用）。
 const localStyleCount = 2
 
-// localStyles 是那两档的名字，从左到右。
 var localStyles = [localStyleCount]string{"表格", "歌曲"}
 
-// 两档的下标。**表格是默认那一档**，因为它是 Biu 那一页的本体。
-//
-// ⚠️ 第二档叫「歌曲」而不是「列表」：它画的是全局设置选中的那一种，摆成网格也
-// 叫「歌曲」。叫「列表」的话用户切到网格那一档之后，界面上写着「列表」而画面是
-// 网格——两个控件说两件事，正是这一段开头要防的那种打架。
 const (
 	localStyleTable = iota
 	localStyleSong
 )
 
-// searchLocalLabel 是这一页搜索框的名字，兼做它空着时画的那几个字。
-//
-// 和顶栏那个搜索框（`navbar_search.go` 的 `searchLabel = "搜索"`）**不是**
-// 同一个：这一页搜的是已经扫到本地的歌，那一句顶栏搜的是 B 站。
-const searchLocalLabel = "搜索标题"
+const searchLocalLabel = "筛选本地曲库…"
 
-// localColumns 是表格那一档的列。宽度照 Biu 的
-// `grid-cols-[40px_minmax(0,1fr)_100px_100px_100px_100px_40px]`
-// （`src/pages/local-music/index.tsx:206`）：序号那一格 40、其余各 100、
-// 标题吃掉剩下的。
-//
-// ⚠️ 最后一格是「操作」。Biu 那一格是 40（一个「⋯」按钮），我们摆两个按钮
-// 所以给宽一点——摆不下的话它们会被挤到下一列去，用户点到的就不是他以为的
-// 那个按钮。
-var localColumns = []ui.TableColumn{
-	{Title: "#", ID: "n", Width: 44, Align: ui.Center},
-	{Title: "标题", ID: "title", MinWidth: 160},
-	{Title: "大小", ID: "size", Width: 96, Align: ui.End},
-	{Title: "格式", ID: "format", Width: 88, Align: ui.End},
-	{Title: "时长", ID: "duration", Width: 88, Align: ui.End},
-	{Title: "创建时间", ID: "created", Width: 140, Align: ui.End},
-	{Title: "", ID: "ops", Width: 176, Align: ui.End},
-}
-
-// deleteDialogTitle / deleteDialogBody 是删文件那道确认上的两句话。
-//
-// ⚠️ **文案照抄 Biu 上游**（`local-music.ts:175-176`）：title 是 `删除文件`，
-// description 是 `该操作会删除本地文件且不可恢复，请谨慎操作`，确认按钮 `删除`。
-//
-// ⚠️ **第二句在票 #558 之后改了**（2026-10-26）：上游那句「且不可恢复」
-// **已经不成立**了——文件现在进的是系统废纸篓，用户能从系统里找回来。
-// 留着那句就是**对用户说假话**（而这句话恰恰是用户按下按钮和文件动起来
-// 之间**唯一**的那道告知）。
-//
-// 改后的这一句说的是**两件真事**：动的是本地文件、它会进系统废纸篓
-// （找得回来）。**不再说「不可恢复」**。
-//
-// ⚠️ **别改成一句更客气的说法**（比如「确定要移除吗」）：那会把这件事说得
-// 比实际轻，而这一句是照着 Biu 校对过的措辞。
 const (
-	deleteDialogTitle = "删除文件"
-	deleteDialogBody  = "该操作会把本地文件移到系统废纸篓，可以从废纸篓里恢复，请谨慎操作"
-	// deleteConfirmLabel 是**弹窗里**那个确认按钮（Biu 是 `confirmText: "删除"`）。
-	//
-	// ⚠️ **它排在最后只是抄上游的写法**（上游的 `confirmText` 是最后一个）；
-	// 那个框现在是**应用自绘**的（`confirmModal`，票 #176），而自绘的那一份
-	// **不自动聚焦**（系统原生那个 `ui.AlertDialog` 会把最后一个按钮当主按钮
-	// 并自动聚焦，`mygo/ui/feedback.go:198`）——聚焦那颗**动文件的**键上，
-	// 回车就等于直接把它移进废纸篓，而这里是自绘的，不聚焦反而更稳。
-	//
-	// ⚠️ **别再写「不可逆」**（票 #558 之后那一层是**可恢复**的：文件进的是
-	// 系统废纸篓，用户找得回来）——写「不可逆」就是**注释说谎**。
+	deleteDialogTitle  = "删除文件"
+	deleteDialogBody   = "该操作会把本地文件移到系统废纸篓，可以从废纸篓里恢复，请谨慎操作"
 	deleteConfirmLabel = "删除"
-	// deleteRowLabel 是**行里**那个按钮的名字。
-	//
-	// ⚠️ 它**不能**也写成「删除」：那一行和弹窗上会同时有两个同名按钮，
-	// 读屏软件念出来分不清是哪一个，测试里 `Click("删除")` 命中的也是前一个
-	//（行里的那个）。Biu 那边行里的菜单项本来就叫「删除文件」
-	//（`pages/local-music/item.tsx:36`），我们照它。
-	//
-	// ⚠️ **它也不改成「移到废纸篓」**（票 #558）：这一枚是行里的**图标键**
-	//（旁边挂一个「删除文件」的悬停提示），名字长一点就摆不下了；而它
-	// 指向的**是同一个动作**——弹窗上那一句正文已经说清它进的是废纸篓。
-	deleteRowLabel = "删除文件"
-	// deleteCancelLabel 是取消那一个。
-	deleteCancelLabel = "取消"
-	// removeDirTitle / removeDirBody 是「移除目录」那道确认。
-	//
-	// ⚠️ body 照 Biu（`local-music.ts:160`）：
-	// `仅移除列表中的目录，不会删除本地文件`。这一句是**必须**的——
-	// 「移除目录」和「删除文件」在同一个页面上，用户分不清的时候看到这一句
-	// 才不会以为自己的歌没了。
-	removeDirTitle = "移除目录"
-	removeDirBody  = "仅移除列表中的目录，不会删除本地文件"
+	deleteRowLabel     = "删除文件"
+	deleteCancelLabel  = "取消"
+	removeDirTitle     = "移除目录"
+	removeDirBody      = "仅移除列表中的目录，不会删除本地文件"
 )
 
-// 弹窗里各行之间的距离。
-//
-// ⚠️ **它现在只服务更新弹窗那一处**（`update_dialog.go`）：确认框的间距在
-// `confirmmodal.go` 的 `confirmGap` 那一处。
 const dialogGap = space.Px12
 
-// localPage 是本地音乐这一页自己的状态。建一次，每一帧调 View。
 type localPage struct {
-	// draw 是外面包了一层 recover 的 view（见 View）。
-	draw func(*ui.Context)
-	// paint 是真的画法，draw 调它。
-	//
-	// ⚠️ 它是一个**字段**而不是构造时就把方法值包进去：这样测试能把它换成
-	// 一个会崩的画法，验「这一页自己包的那一道 recover」接不接得住
-	// （`localmusic_test.go` 的 `TestAPanicInThisPageDoesNotKillTheProcess`）。
-	// 生产上它永远是 `(*localPage).view`。
+	draw  func(*ui.Context)
 	paint func(*ui.Context)
 
-	app    *app.App
-	cache  *imgcache.Cache
-	acts   list.Actions
-	notify func(string, notice.Tone)
-	// onDrop 消费拖放区接住的路径。Shell 接上 handleFileDrop；单独造
-	// localPage 的测试可以留空，避免把窗口级副作用带进纯绘制测试。
-	onDrop func([]string)
-	// pickDir 弹系统框选一个文件夹。它必须从**后台 goroutine** 调，所以
-	// 调用方（`addDirectory`）自己起 goroutine，这里只管调。
-	pickDir func() (string, error)
+	app       *app.App
+	cache     *imgcache.Cache
+	acts      list.Actions
+	notify    func(string, notice.Tone)
+	onDrop    func([]string)
+	pickDir   func() (string, error)
+	pickFiles func() ([]string, error)
 
-	// ── 下面这一摊只由界面线程读写（铁律一）──────────────────────────────
+	// 由 syncLocalMusic 接上，便于原地嵌入「下载管理」页签，无需修改 shell.go。
+	shell     *Shell
+	downloads *downloadsPage
 
-	// table 是表格那一档的 `ui.ListState`。**滚动位置和选中行就跟着它走**，
-	// 所以它建一次、存在这里，不每一帧新建。
-	table ui.ListState
-	// rowKeys 记着每一行的身份（**预先装箱好的那一份**）。
-	//
-	// ⚠️ 装箱那一步是要分配的（`runtime.convTstring`），现算的话每帧每行一次
-	// （票 #313）。**它自己知道「数据换了」**（见 `rowkey.Memo` 的文件头）：
-	// 重扫、换目录、换筛选——身份对不上就重算，不用记得重建。
-	rowKeys rowkey.Memo[string, any]
-	// sel 是表格里选中的那一行，-1 是没选。框架把点中的下标写进来。
-	sel int
-	// selID 是选中的**那一首**的身份（铁律四：行身份是 ID 不是下标）。
-	//
-	// ⚠️ **那一首暂时不在列表里时也留着**：重扫期间列表是空的（`st.Tracks` 空的），
-	// 那一帧按身份找不到它，但等它回来还得选中它——所以身份和下标分开记。
-	selID string
-	// lastSel 是上一帧框架的游标下标，用来判「**它挪了没有**」（点了哪一行 /
-	// 方向键走到哪一行）。理由见 `view` 里那三句。
-	lastSel int
-	// keys 记「现在是键盘在管还是指针在管」（焦点环靠它，理由见
-	// `widgets/list/selection.go` 的 KeyboardMode）。
-	keys list.KeyboardMode
-	// tableEl 是表格那个元素（画焦点环要拿它的盒子）。
-	//
-	// ⚠️ **它是一个 `ui.Handle`，不是一个 `ui.Element`**：元素只活在建它的那一遍
-	// （上游的 `ui/element.go`：「An element only lives during the build pass that
-	// created it. Do not keep it in app state」），而**同一遍也不安全**——存储会
-	// 被复用给别的元素。真出问题时**不报错，只是悄悄算错**（焦点环画在别人的
-	// 盒子上）。所以这里记的是**身份**，用的时候再 `c.Resolve` 换回**这一遍**的
-	// 那个元素（`resolve` 拿不到就是「这一帧没有它」）。
-	tableEl ui.Handle
-	// cursorCell 是**游标那一行**序号那一格的盒子：它撑满那一格（见
-	// `viewRowNumber`），所以它的盒子就是那一行的位置——焦点环按它算。
-	//
-	// ⚠️ **理由同 `tableEl`**：它也是每帧重新绑的一个身份。
-	cursorCell ui.Handle
-	// showCursorRing 报「要不要给游标那一行画焦点环」。
-	showCursorRing bool
-	// tableSel 是表格那一档的「选择集」，**它永远是空的**——而它正是那一块实心
-	// 主色底消失的原因（票 #197）。
-	//
-	// ## 为什么要有它
-	//
-	// 框架给**选中的行**铺一整块实心主色底，判据是 `f.chosen(i, key)`，而它问的
-	// 是「这一行在**选择集**里吗」（`mygo/ui/list.go`）：
-	//
-	//	if sel := f.s.Selection; sel != nil { return sel.has(k) }
-	//	return *f.s.Selected == i
-	//
-	// 也就是说：**装了选择集，就不问单选的那一份**。所以给表格装一份**永远是空的**
-	// 选择集，框架就不画那一块主色底——而点击、方向键、双击全都照旧（它们走的是
-	// `Selected` 和游标，不是选择集）。
-	//
-	// ## 为什么盖不掉
-	//
-	// 列表那一行能盖（那一行是我们自己的元素，铺满整行，见
-	// `widgets/list/selection.go`），表格这一行**盖不掉**：框架把主色刷在**行元素**
-	// 上，而格子四周那一圈内边距（`mygo/ui/table.go` 的 `Padding(Space(1.5),
-	// Space(2.5))`）是行元素的地盘——我们画的每一格都在那圈缝里面。
-	//
-	// ⚠️ **每一帧都要清空它**：框架点一行时会往选择集里放那一份（`f.choose`），
-	// 放着不管，下一帧就又画上实心主色底了。
-	tableSel ui.Selection[string]
+	// ── 界面线程状态（铁律一）──────────────────────────────────────────────
+	tab        int
+	table      ui.ListState
+	scroll     ui.ScrollState
+	gridScroll ui.ScrollState
+	rowKeys    rowkey.Memo[string, any]
+	sel        int
+	selID      string
+	lastSel    int
+	keys       list.KeyboardMode
+	tableSel   ui.Selection[string]
+	focusSink  func(focusTarget)
+	focusSide  func()
 
-	// focusSink 是「登记这一页的方向键目标」的地方（界面层装进来）。
-	//
-	// ⚠️ **这一页自己画列表**（`ui.Table`，不走 `widgets/list` 那个包），所以
-	// 登记得自己写一遍——漏了的话「侧栏按 ↓ 进不去这一页」（票 #245 的评审抓到
-	// 过一回：本地音乐页的表格是**默认那一档**，而它当时没登记）。
-	focusSink func(focusTarget)
-
-	// focusSide 是「把焦点交回侧栏」的动作（界面层装进来）。
-	//
-	// ⚠️ **↑ 在顶上一行时**用（票 #245 的 E4）：内容区里的列表走到顶，用户还
-	// 想往上走 → 焦点交回侧栏。
-	focusSide func()
-
-	// cards 是「歌曲」那一档的控件（`widgets/list` 的 `SwitchView`：列表 / 紧凑 /
-	// 网格三个摆法在它里面分发，见文件头那一段）。它自己记着滚动位置，所以建一次
-	// 存着。
-	cards *list.SwitchView
-
-	// displayView 报「这一帧歌曲该摆成什么样」。**由 Shell 传进来**而不是这一页
-	// 自己去问设置：这一页只有 `*app.App`（它看得到设置），而 `displayView` 是
-	// 界面层那个「唯一一处把设置翻译成画法」的地方（`displaymode.go`）——从这一页
-	// 再写一份就是第二处。
+	cards       *list.SwitchView
 	displayView func() list.View
-
-	// justShownFn 报「这一帧是刚进这一页的第一帧」（`Shell.pageJustShown`）。
-	// 由 Shell 在建完这一页时接上；为零时（单独造这一页的测试）当作「不是」。
 	justShownFn func() bool
+	tip         tipFunc
+	contentW    func(c *ui.Context) float32
 
-	// tip 是带延迟的悬停提示（tooltip.go）。由 Shell 在建完这一页时接上；
-	// 为零时（单独造这一页的测试）退回框架那枚。
-	tip tipFunc
-
-	// contentW 报内容区有多宽（由 Shell 接上；页头据此决定标题字号和页边距）。
-	contentW func(c *ui.Context) float32
-
-	// dirOpen 是目录筛选下拉此刻是不是展开的。
-	dirOpen bool
-
-	// texts 是每一行「专辑」那一列的字（格式 · 大小），按 `Music.ID` 记；每帧重建。
-	texts map[string]string
-
-	// style 是当前展示样式，下标对着 localStyles。
-	style int
-	// dirLabel 是目录筛选里选中那一档的**显示名**（不是路径，见 dirLabels）。
-	dirLabel string
-	// rescanAsked 是「用户按了重新扫描，还没说结果」。
-	//
-	// ⚠️ **不要求先见到 `Scanning=true`**：扫描很快的时候（目录里只有几首），
-	// 它可能在下一帧之前就跑完了，那个中间态一帧都没有。
+	dirOpen     bool
+	manageOpen  bool
+	texts       map[string]string
+	style       int
+	dirLabel    string
 	rescanAsked bool
-	// search 是搜索框里正在敲的字，searchBox 是那一枚会展开的搜索收着还是开着。
-	search    string
-	searchBox searchButtonState
+	search      string
+	searchBox   searchButtonState
 
-	// tableBox 是**这一帧**包着表格的那一层，只用来判「指针在不在表格上」。
-	//
-	// 表格每一行的序号要换成播放图标（上游 `item.tsx:57-64` 的 `group-hover`），
-	// 而 `ui.Table` 不把「哪一行被 hover」露出来（`cell` 回调只给行列号）。
-	// 所以这一格拿**上一帧的布局**自己判：表格那一层的 `PointerPosition()` 说
-	// 指针在不在表里，序号那一格的 `PointerPosition()` 给出指针在行里的纵向
-	// 位置。见 `viewRowNumber` / `tableRowHovered`。
-	//
-	// ⚠️ **它是一个 `ui.Handle`**（理由同 `tableEl`）：指针位置只有元素问得到，
-	// 而元素不能存进应用状态——所以存身份，用的时候 `c.Resolve` 换回来。
-	tableBox ui.Handle
-
-	// askOpen 是删文件那道确认开着没有，askTrack 是它要删的那一项。
 	askOpen  bool
 	askTrack localmusic.Track
-	// rmOpen 是移除目录那道确认开着没有，rmPath 是它要移的那个路径。
-	rmOpen bool
-	rmPath string
+	rmOpen   bool
+	rmPath   string
 
-	// rows 是**筛选之后**那一批，表格、卡片、播放全部都读它。
-	// 每一帧重算（筛选条件是即时状态，重算最简单也最不容易错）。
-	rows []localmusic.Track
-	// songs 是 rows 转成卡片控件要用的形状。
-	songs []list.Music
-
-	// started 是「第一遍扫描发起过了没有」。
+	rows    []localmusic.Track
+	songs   []list.Music
 	started bool
 
-	// ── 跨 goroutine 的只有下面这两小摊 ──────────────────────────────────
-
-	// wakes 是**每个画过这一页的窗口**一条（见 invalidate）。
 	wakeMu sync.Mutex
 	wakes  []localWake
 	frame  uint64
 }
 
-// localWake 是一个窗口的唤醒句柄。
 type localWake struct {
-	// svc 是这个窗口的身份（认它用），wake 是叫醒它的动作。
 	svc  ui.Services
 	wake func()
-	// seen 是这个窗口上一次登记时的帧号，用来认出「最久没画的那一个」。
 	seen uint64
 }
 
-// maxLocalWakes 是记着的唤醒句柄上限：一个窗口一条，多出来的挤掉最久没画的
-// 那个（它已经不画了，句柄留着是空转）。和 `widgets/list` 的那一份同值。
 const maxLocalWakes = 4
 
-// newLocalPage 建这一页的状态。
-//
-// a 是应用状态（这一页读它的库）、cache 是封面缓存（整个窗口共用一个）、
-// acts 是操作、notify 是说一句话的地方、pickDir 是选文件夹。
-//
-// ⚠️ 五样都要传：卡片那两档要走封面缓存和操作，「删掉了/放不了」这些话只有
-// 一个出口（Toast），而「添加目录」没有它就进不去任何一个目录。
 func newLocalPage(a *app.App, cache *imgcache.Cache, acts list.Actions,
 	notify func(string, notice.Tone), pickDir func() (string, error), displayView func() list.View) *localPage {
 	p := &localPage{
@@ -397,26 +150,18 @@ func newLocalPage(a *app.App, cache *imgcache.Cache, acts list.Actions,
 		displayView: displayView,
 		sel:         -1, dirLabel: allDirs,
 	}
-	// 这一份建一次、记着自己的滚动位置（见 struct 上那段）。它内部是一对控件
-	//（列表 / 紧凑 / 网格），摆法由设置决定，见文件头那一段。
-	// 原型的本地行菜单：标准项之后是「在访达里显示」和「删除文件（移到废纸篓）」。
 	acts.MenuExtra = p.rowMenuExtra
 	p.acts = acts
 	p.cards = list.NewSwitchView(cache, acts)
-	p.cards.SetEmpty("") // 空状态由这一页自己说，见 viewEmpty
-	// 曲目行用原型样式；「专辑」那一列写「格式 · 大小」，没有播放量（文件没有播放量）。
+	p.cards.SetEmpty("")
 	p.cards.SetColumns(list.Columns{Text: func(m list.Music) string { return p.texts[m.ID] }})
-	// 外面包一层 recover：view 里 panic 会一路穿出 Cocoa 事件循环把整个
-	// 进程带走。建的时候包一次就够（每帧包一次是白花开闭包）。
 	p.paint = p.view
 	p.draw = guard.Wrap(func(c *ui.Context) { p.paint(c) }, p.onPanic)
 	return p
 }
 
-// View 画这一页。每一帧调一次。
 func (p *localPage) View(c *ui.Context) { p.draw(c) }
 
-// justShown 是「刚进这一页的第一帧」那一问。壳没接上的时候一律当「不是」。
 func (p *localPage) justShown() bool {
 	if p.justShownFn == nil {
 		return false
@@ -424,80 +169,60 @@ func (p *localPage) justShown() bool {
 	return p.justShownFn()
 }
 
-// tipWith 是这一页的悬停提示入口：状态挂在 Shell 上（tooltip.go），这里只是
-// 把这一页拿到的那份递过去；单独造这一页的测试没有那份，退回框架那枚。
 func (p *localPage) tipWith(c *ui.Context, e ui.Element, text string) ui.Element {
 	return tipFrom(p.tip, c, e, text, tipDefault)
 }
 
-// onPanic 记一笔并要一帧。
-//
-// 要下一帧是必须的：recover 接住的是 build pass 中间，那一帧剩下的部分没建，
-// 画出来是半张（`Shell.onPanic` 补 Invalidate 是同一个道理）。
-//
-// ⚠️ 这里**不换错误页**：坏的是这一个控件，窗口上别的东西照常用。
 func (p *localPage) onPanic(rec any) {
 	log.Printf("pudmusic: 本地音乐页画崩了：%v\n%s", rec, debug.Stack())
 	p.invalidate()
 }
 
-// begin 是每一帧开头做的事：登记唤醒、对一遍设置里的目录、发起第一遍扫描。
-// begin 是这一页每帧要做的那些事：登记唤醒句柄、把根目录对齐到设置里那一份、
-// 第一遍扫描。
-//
-// ⚠️ **它跑两遍是安全的，而且就是要跑两遍**：一层是 `syncLocalMusic`（每帧
-// 无条件，票 #161），一层是这一页自己的 view。后者有**不经过 `Shell.View` 的
-// 调用方**（测试直接画 `localPage.View`，而那一层不走 `syncUnderlay`）。
-// 三样各自都幂等：`setWake` 更新的是同一条、`SetLocalRoots` 对得上就立刻返回、
-// `RescanLocalMusic` 由 `started` 挡着。
 func (p *localPage) begin(c *ui.Context) {
-	// 🔴 铁律三：把这一帧的窗口登记进去。后台扫完了要靠它叫醒界面。
 	p.setWake(c.Services())
-
-	// 根目录以**设置里那一份**为准。对不上 `SetLocalRoots` 内部会换根并重扫，
-	// 对得上它立刻返回（它幂等，所以每一帧调是安全的）。
 	p.app.SetLocalRoots(p.app.SettingsSnapshot().LocalMusicDirs)
-
-	// 第一遍扫描。⚠️ **不是**每帧一次：那是几千个文件。
-	//
-	// 之后的更新有两个来源：文件监听（`app.StartLocalMusicWatch`，由 `ui.Run`
-	// 在 `WhenReady` 里调——`mygo.WatchFiles` 在应用没 ready 之前调会 panic），
-	// 和用户按「重新扫描」。
 	if !p.started {
 		p.started = true
 		p.app.RescanLocalMusic()
 	}
 }
 
-// view 是真的画法，View 是它外面那道 recover。
-func (p *localPage) view(c *ui.Context) {
-	// 🔴 铁律二：主题这一页**不装**——`viewMain` 在每一帧最开头装好了。
-	t := c.Theme()
+// syncLocalMusic 是本地音乐这一页每帧的副作用，同时挂载 Shell 与下载页引用。
+func (s *Shell) syncLocalMusic(c *ui.Context) {
+	s.local.shell = s
+	s.local.downloads = s.downloads
+	if s.local.pickFiles == nil {
+		s.local.pickFiles = func() ([]string, error) { return platform.PickAudioFile(s.win) }
+	}
+	s.local.begin(c)
+	if s.local.tab == localTabDownloads {
+		s.syncDownloads(c)
+	}
+}
 
-	// ⚠️ **`begin` 跑两遍**（一层是这里，一层是 `syncLocalMusic`）：三样各自都
-	// 幂等，而这一页的 view 有**不经过 `Shell.View` 的调用方**（测试直接画它，
-	// 而那一层不走 `syncUnderlay`）。理由见 `begin` 那段注释。
+func (p *localPage) stageWidth(c *ui.Context) float32 {
+	if p.shell != nil {
+		if w := p.shell.stageContentWidth(c); w > 0 {
+			return w
+		}
+	}
+	winW, _ := c.Size()
+	if p.contentW != nil {
+		if w := p.contentW(c); w > 0 {
+			return w
+		}
+	}
+	return max(winW-tok.SideW, 360)
+}
+
+func (p *localPage) view(c *ui.Context) {
+	t := c.Theme()
 	p.begin(c)
 
 	st := p.app.LocalMusicState()
 	p.settleRescan(st)
-	// 🔴 **选中的那一首跟着**那一首**走**（铁律四）：行换了之后按 ID 重新对位。
-	//
-	// ⚠️ **为什么自己扛这一件**：框架本来会做（「游标跟着它的项走」，靠
-	// `ListState.Key` + `Selected`），但它**在装了选择集的时候就不做了**
-	// （`mygo/ui/list.go` 的 sync：那个条件里有 `s.Selection.has(s.selKey)`）——
-	// 而我们**要**装一份选择集，正是它让框架不再给选中的行铺实心主色底
-	// （票 #197，见 `tableSel`）。两件事只能自己扛一件，所以这里扛「跟着 ID 走」
-	// 这一件。
-	//
-	// 框架的游标挪了没有（点了哪一行 / 方向键走到哪一行）：焦点环靠它（理由见
-	// `widgets/list/selection.go` 的 KeyboardMode）。
-	//
-	// ⚠️ **要在这一页自己改 `p.sel` 之前问**：框架把点中的下标写进来是在**上一帧
-	// 画完的时候**，而下面那几行是这一帧开头改的。
+
 	p.keys.Moved(p.sel)
-	// 框架的游标挪了（点了哪一行 / 方向键走到哪一行）时，先记住**那一首的身份**——
-	// 它按位置记，我们按身份记（铁律四）。
 	if p.sel != p.lastSel {
 		p.lastSel = p.sel
 		if id := p.trackIDAt(p.sel); id != "" {
@@ -508,151 +233,187 @@ func (p *localPage) view(c *ui.Context) {
 	p.sel = indexOfTrackID(p.rows, p.selID)
 	p.lastSel = p.sel
 
-	// 页面外壳：原型 `.page`（居中、最宽 1280、边距 40 / 32 / 16，断点按窗口宽）。
 	winW, _ := c.Size()
-	cw := winW - tok.SideW
-	if p.contentW != nil {
-		if w := p.contentW(c); w > 0 {
-			cw = w
-		}
-	}
-	pad := space.PageHorizontalForWindow(winW)
-	p.cards.SetAlbumMode(pud.AlbumModeFor(winW))
-	inner := min(cw, float32(pudPageMaxW))
-	ui.Column(c).Key("page:" + localMusicPath).Grow(1).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).Width(inner).Padding(space.PageTop, pad, space.None, pad).
+	stageW := p.stageWidth(c)
+	pad := studioStagePadX(stageW)
+	inner := min(stageW, studioPageMaxW)
+	listW := max(inner-2*pad, 260)
+
+	ui.Column(c).Key("page:" + localMusicPath).Grow(1).FillWidth().AlignItems(ui.Center).Children(func() {
+		ui.Column(c).Grow(1).Width(inner).Padding(space.Px12, pad, space.None, pad).
 			AlignItems(ui.Stretch).Children(func() {
-			// 页头、拖入区、工具条、表头都画在列表的滚动区里（`list.Lead`）：原型整页一起
-			// 滚，不然 800 高的窗口里只剩三行歌。一首都没有时没有列表，直接画。
-			top := func(c *ui.Context) {
-				p.viewHead(c, winW, st)
-				p.viewDropZone(c, st)
-				p.viewToolbar(c, st)
-				p.viewWarnings(c, t, st)
+			p.viewHead(c, st)
+
+			switch p.tab {
+			case localTabDownloads:
+				if p.downloads != nil && p.shell != nil {
+					p.shell.syncDownloads(c)
+					p.downloads.viewDownloadsBody(c, p.shell, winW, listW, true)
+				} else {
+					drawEmpty(c, "local:dl-empty", noDownloads, emptyPagePad)
+				}
+			case localTabAlbums:
+				p.viewLocalAlbums(c, st, listW)
+			case localTabArtists:
+				p.viewLocalArtists(c, st, listW)
+			case localTabFolders:
+				p.viewLocalFolders(c, st, listW)
+			default: // localTabSongs
+				p.viewSongsTab(c, t, st, winW, listW)
 			}
-			if len(p.rows) == 0 {
-				p.cards.SetLead(nil)
-				top(c)
-			} else {
-				p.cards.SetLead(&list.Lead{
-					Label:  "本地音乐",
-					Height: func() float32 { return 400 },
-					Draw: func(c *ui.Context) {
-						top(c)
-						ui.Box(c).Height(space.Px8)
-						p.cards.Header(c, "localmusic:header")
-					},
-				})
-			}
-			p.viewBody(c, t, st)
 		})
 	})
 
-	// 两道确认画在内容**之后**：它们是 overlay，位置不影响浮在最上面，
-	// 但放最后能保证这一帧的内容已经建完了。
 	p.viewDeleteDialog(c)
 	p.viewRemoveDirDialog(c)
+	if p.tab == localTabDownloads && p.downloads != nil && p.shell != nil {
+		p.downloads.viewConfirm(c, p.shell)
+	}
 
-	// 「回到顶部」那一枚。滚过 400 像素才出现（上游的数，见 `widgets/list` 的
-	// `BackToTop`）。
-	//
-	// ⚠️ **这一页有两档**：卡片那一档（列表 / 紧凑 / 网格）走的是
-	// `ScrollOffset`（行高定死，算得准）；表格那一档自己滚，而它内部那个滚动
-	// 容器的像素偏移拿不到，所以那一档按行换算（见 `localTableOffset`）。
-	list.BackToTop(c, p.cards.ScrollOffset(), p.cardsTop)
+	if p.tab == localTabSongs {
+		list.BackToTop(c, p.scroll.Y, p.cardsTop)
+	} else if p.tab == localTabDownloads && p.downloads != nil {
+		list.BackToTop(c, p.downloads.scroll.Y, p.downloads.scrollTop)
+	} else {
+		list.BackToTop(c, p.gridScroll.Y, func() { p.gridScroll.Y = 0 })
+	}
 }
 
-// syncLocalMusic 是本地音乐这一页每帧的副作用：登记唤醒句柄、把根目录对齐到
-// 设置里那一份、第一遍扫描。
-//
-// ⚠️ **它原来在 `localPage.view` 的最开头**，而这一页在满屏开着的时候不画
-// （票 #161）——不挪的话，用户在满屏里看频谱的那几分钟里，后台扫回来的文件
-// 一直没人收，关掉满屏之后那一页还是旧的。
-//
-// ⚠️ **筛出「这一帧要画的那些行」不在这儿**：那是画的时候要用的数据（画的那
-// 一半自己算），而后台扫描的结果落在应用层（`app.LocalMusicState`），关掉
-// 满屏之后第一帧重算就是最新的。
-func (s *Shell) syncLocalMusic(c *ui.Context) {
-	s.local.begin(c)
+func (p *localPage) cardsTop() {
+	p.scroll.Y = 0
+	p.table.ScrollTo(0, ui.Start)
+	p.cards.ScrollTo(0, ui.Start)
 }
 
-// localTableRowPad 是 `ui.Table` 给每一行的上下内边距（6+6，行高 44 里占 12）。
-const localTableRowPad = space.Px6
-
-// cardsTop 把列表滚回顶上（回顶按钮用）。
-func (p *localPage) cardsTop() { p.cards.ScrollTo(0, ui.Start) }
-
-// viewHead 是页头（原型 `PAGES.local`）：Eyebrow「Local files」+ 48 宋体标题 + 导语（文件数和
-// 支持的格式）+ 右边「播放全部」「添加目录」。展示样式的切换、表格那一档在 DESIGN.md §0′.T7
-// 里随旧设计删了（设置里的「数据显示样式」照旧管列表 / 紧凑 / 网格）。
-func (p *localPage) viewHead(c *ui.Context, winW float32, st app.LocalMusicState) {
-	lede := strconv.Itoa(len(p.rows)) + " 个文件 · 支持 " + localFormatsText()
-	pud.PageHead(c, "Local files", "本地音乐", lede, winW, func() {
-		if pud.Button(c, "local:play-all", pud.Primary, pud.Std, "播放全部", "play").
-			Disabled(len(p.rows) == 0).Clicked() {
-			p.playAll()
-		}
-		if pud.Button(c, "local:add-dir", pud.Ghost, pud.Std, "添加目录", "open").Clicked() {
-			p.addDirectory()
+// viewHead 画页头（标题「本地音乐库与下载」+ 副标题 + 五大分段胶囊页签 + 行内筛选框）。
+func (p *localPage) viewHead(c *ui.Context, _ app.LocalMusicState) {
+	studioPageHeader(c, "local:head", "本地音乐库与下载", "原生无损解码 · 下载成品自动汇入本地生态", func() {
+		studioPillTabs(c, "local:tabs", &p.tab, localTabLabels)
+		if p.tab != localTabDownloads {
+			studioInlineSearch(c, "local:filter", &p.search, searchLocalLabel, 176)
 		}
 	})
 }
 
-// localFormatsText 是导语里的「支持 FLAC、MP3……」：扫描白名单里能放的那些（去掉 .wma、
-// 把 .aif / .aifc 并进 AIFF）。
 func localFormatsText() string {
-	return "FLAC、MP3、WAV、AIFF、AAC、M4A、OGG"
+	return "FLAC / WAV / AIFF / MP3 / AAC / M4A / OGG"
 }
 
-// viewDropZone 是拖入区（原型 `.drop`）：1 像素虚线框、圆角 12、内边距 24、离上 24；左边
-// 48 的圆形图标位，中间两行字（16 号 / 13 号次要色），右边「选择文件夹」。
-func (p *localPage) viewDropZone(c *ui.Context, _ app.LocalMusicState) {
-	t := tok.Of(c.Theme())
-	drop := ui.Row(c).Key("local:drop").FillWidth().AlignItems(ui.Center).Gap(space.Px20).Padding(space.Px24).
-		Margin(space.Px24, space.None, space.None, space.None).
-		Radius(tok.R12)
+// viewDropZone 画原型 `.drop-banner` 虚线横幅（支持文件拖放导入 + 管理目录 + 导入文件 + 播放全部）。
+func (p *localPage) viewDropZone(c *ui.Context, st app.LocalMusicState) {
+	pl := tok.Of(c.Theme())
+	drop := ui.Row(c).Key("local:drop").FillWidth().Wrap().AlignItems(ui.Center).
+		Justify(ui.SpaceBetween).Gap(space.Px10).Padding(space.Px12, space.Px16).
+		Margin(space.None, space.None, space.Px12, space.None).Radius(tok.R10)
+
 	paths := drop.DroppedFiles()
 	if len(paths) > 0 && p.onDrop != nil {
 		p.onDrop(paths)
 	}
 	over := drop.FileDragOver()
-	border := t.LineStrong
-	borderWidth := float32(1)
-	background := t.Bg
-	iconColor := t.Text2
-	title := "把音频文件拖到这里"
-	if over {
-		border = t.Accent
-		borderWidth = 2
-		background = t.AccentSoft
-		iconColor = t.Accent
-		title = "松开鼠标以导入音频"
+	border := pl.LineStrong
+	borderW := float32(1.5)
+	bg := pl.Surface
+	if over || drop.Hovered() {
+		border = pl.Accent
+		bg = pl.AccentSoft
 	}
-	drop.Background(background).Draw(func(pp *ui.Painter, r ui.Rect) {
-		pp.StrokeDashed(r, border, tok.R12, borderWidth)
+	if over {
+		borderW = 2
+	}
+
+	drop.Background(bg).Draw(func(pp *ui.Painter, r ui.Rect) {
+		pp.StrokeDashed(r, border, tok.R10, borderW)
 	}).Children(func() {
-		ui.Box(c).Size(48, 48).Radius(tok.Pill).Background(t.Surface2).Shrink(0).
-			AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			ui.Icon(c, pud.Icon("import")).FontSize(22).TextColor(iconColor)
+		ui.Row(c).Grow(1).Shrink(1).MinWidth(200).Wrap().AlignItems(ui.Center).Gap(space.Px8).Children(func() {
+			if len(st.Roots) > 0 {
+				studioBadge(c, "监控目录已启用", studioBadgeLocal)
+			} else {
+				studioBadge(c, "未添加监控目录", studioBadgeMV)
+			}
+			if over {
+				ui.Text(c, "松开鼠标以导入音频").FontSize(scale.Font(c, scale.Size12)).FontWeight(600).TextColor(pl.AccentText)
+			} else {
+				ui.Text(c, "把音频文件拖到这里").FontSize(scale.Font(c, scale.Size12)).FontWeight(600).TextColor(pl.Text)
+				ui.Text(c, "· 支持 "+localFormatsText()).FontSize(scale.Font(c, scale.Size12)).TextColor(pl.Text3).Shrink(1)
+			}
 		})
-		ui.Column(c).Grow(1).Shrink(1).Gap(space.Px2).Children(func() {
-			ui.Text(c, title).FontSize(scale.Font(c, scale.Size16)).FontWeight(700).TextColor(t.Text)
-			ui.Text(c, "也可以直接拖到程序坞图标上，或者在访达里双击音频文件打开。").
-				FontSize(scale.Font(c, scale.Size13)).TextColor(t.Text2)
+
+		ui.Row(c).Wrap().AlignItems(ui.Center).Gap(space.Px8).Shrink(0).Children(func() {
+			if len(p.rows) > 0 {
+				if pud.Button(c, "local:play-all", pud.Primary, pud.Sm, "播放全部", "play").Clicked() {
+					p.playAll()
+				}
+			}
+			if pud.Button(c, "local:import", pud.Ghost, pud.Sm, "导入文件", "import").Clicked() {
+				p.importFiles()
+			}
+			dirLabel := "管理目录"
+			if len(st.Roots) > 0 {
+				dirLabel += " (" + strconv.Itoa(len(st.Roots)) + ")"
+			}
+			dirBtn := pud.Button(c, "local:manage-dirs", pud.Ghost, pud.Sm, dirLabel, "folder")
+			if dirBtn.Clicked() {
+				p.manageOpen = !p.manageOpen
+			}
+			ui.Popover(c, dirBtn, &p.manageOpen, func() {
+				p.viewManageDirsPopover(c, st)
+			})
+			addKind := pud.Ghost
+			if len(st.Roots) == 0 {
+				addKind = pud.Primary
+			}
+			if pud.Button(c, "local:add-dir", addKind, pud.Sm, "添加目录", "open").Clicked() {
+				p.addDirectory()
+			}
 		})
-		if pud.Button(c, "local:pick", pud.Ghost, pud.Std, "选择文件夹", "folder").Clicked() {
+	})
+}
+
+func (p *localPage) viewManageDirsPopover(c *ui.Context, st app.LocalMusicState) {
+	pl := tok.Of(c.Theme())
+	pud.PopPanel(c, "local:dirs:pop").MinWidth(280).Children(func() {
+		pud.PopHeading(c, "已监控的音乐目录")
+		if len(st.Roots) == 0 {
+			pud.PopText(c, "还没有添加音乐目录。")
+		} else {
+			for i, root := range st.Roots {
+				r := root
+				ui.Row(c).Key("local:dir-item:"+strconv.Itoa(i)).FillWidth().AlignItems(ui.Center).
+					Gap(space.Px8).Padding(space.Px6, space.Px10).Children(func() {
+					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+						ui.Text(c, dirName(r)).FontSize(scale.Font(c, scale.Size13)).FontWeight(600).
+							TextColor(pl.Text).SingleLine().Ellipsis("…")
+						typo.Mono(ui.Text(c, r)).FontSize(11).TextColor(pl.Text3).SingleLine().Ellipsis("…")
+					})
+					if pud.IconBtn(c, "local:dir-rm:"+strconv.Itoa(i), "x", "移除目录 "+dirName(r), pud.IconOpts{Row: true}).Clicked() {
+						p.manageOpen = false
+						p.askRemoveRoot(r)
+					}
+				})
+			}
+		}
+		pud.PopSep(c)
+		if pud.PopItem(c, "local:pop:add", "添加目录", false).Clicked() {
+			p.manageOpen = false
 			p.addDirectory()
+		}
+		if len(st.Roots) > 0 {
+			if pud.PopItem(c, "local:pop:rescan", "重新扫描", false).Clicked() {
+				p.manageOpen = false
+				p.askRescan()
+			}
 		}
 	})
 }
 
-// viewToolbar 是拖入区下面那一行：目录筛选、移除目录、重新扫描。原型没有这一行，但目录
-// 管理（只有这里能移除一个目录）不能随它消失，所以只留这三样、摆成原型的 `.toolbar`。
+// viewToolbar 在有监控目录时提供目录快速筛选下拉、移除目录与重新扫描按钮。
 func (p *localPage) viewToolbar(c *ui.Context, st app.LocalMusicState) {
 	if len(st.Roots) == 0 {
 		return
 	}
-	pudToolbar(c, "local:toolbar", func() {
+	ui.Row(c).Key("local:toolbar").FillWidth().AlignItems(ui.Center).Gap(space.Px8).
+		Margin(space.None, space.None, space.Px8, space.None).Children(func() {
 		labels := dirLabels(st.Roots)
 		cur := 0
 		for i, l := range labels {
@@ -663,34 +424,28 @@ func (p *localPage) viewToolbar(c *ui.Context, st app.LocalMusicState) {
 		if pudSelectBox(c, "local:dir", &p.dirOpen, labels, &cur) {
 			p.dirLabel = labels[cur]
 		}
-		ui.Spacer(c)
 		if p.currentRoot(st.Roots) != "" {
-			if p.tipWith(c, pud.IconBtn(c, "local:rm-dir", "x", "移除此目录", pud.IconOpts{}), "移除此目录").Clicked() {
+			if p.tipWith(c, pud.IconBtn(c, "local:rm-dir", "x", "移除此目录", pud.IconOpts{Row: true}), "移除此目录").Clicked() {
 				p.askRemoveDir()
 			}
 		}
-		if p.tipWith(c, pud.IconBtn(c, "local:rescan", "refresh", "重新扫描", pud.IconOpts{}), "重新扫描").Clicked() {
+		if p.tipWith(c, pud.IconBtn(c, "local:rescan", "refresh", "重新扫描", pud.IconOpts{Row: true}), "重新扫描").Clicked() {
 			p.askRescan()
 		}
+		ui.Spacer(c)
+		typo.Mono(ui.Text(c, strconv.Itoa(len(p.rows))+" 首曲目")).
+			FontSize(scale.Font(c, scale.Size12)).TextColor(tok.Of(c.Theme()).Text3)
 	})
 }
 
-// askRescan 处理「重新扫描」那一下：先说要开始了，再等扫描收尾说结果。
-//
-// ⚠️ **列表非空时这一页没有任何「正在扫」的标志**（那一句只在空列表上画），
-// 所以按下之后不说一句，用户会以为按钮是死的。
 func (p *localPage) askRescan() {
 	p.rescanAsked = true
 	p.say("正在重新扫描…", notice.Plain)
 	p.app.RescanLocalMusic()
 }
 
-// settleRescan 在扫描收尾时补一句结果。
 func (p *localPage) settleRescan(st app.LocalMusicState) {
-	if !p.rescanAsked {
-		return
-	}
-	if st.Scanning {
+	if !p.rescanAsked || st.Scanning {
 		return
 	}
 	p.rescanAsked = false
@@ -701,61 +456,354 @@ func (p *localPage) settleRescan(st app.LocalMusicState) {
 	p.say("扫描完成，共 "+strconv.Itoa(len(st.Tracks))+" 首", notice.Success)
 }
 
-// viewWarnings 把「有目录读不到」和「有格式我们放不了」摆出来。
-//
-// ⚠️ 第二条是 PLAN §5.4 点名的：**本地音乐格式覆盖不完整**是一个真实的
-// 功能缺口，不能含糊过去（上游原话）。把一个 `.wma` 列出来却不说「我们放不了」，
-// 用户会以为文件坏了。
 func (p *localPage) viewWarnings(c *ui.Context, t *ui.Theme, st app.LocalMusicState) {
 	if st.Err != "" {
 		ui.Text(c, "有目录读不到："+st.Err).
 			FontSize(scale.Font(c, scale.Size12)).LineHeight(leading.Copy).
-			TextColor(dangerText(t)).AlignSelf(ui.Stretch)
+			TextColor(dangerText(t)).AlignSelf(ui.Stretch).
+			Margin(space.None, space.None, space.Px6, space.None)
 	}
 	if names := unplayableFormats(st.Tracks); len(names) > 0 {
-		// ⚠️ **浅色下这个警告橙当字色是 2.04:1**（旧的那一档是 3.19:1）——
-		// 上游那个色相自带的代价，理由和数都在 `theme.go` 的语义色那一段。
 		ui.Text(c, "这个目录里有我们还放不出的格式（"+strings.Join(names, " ")+
 			"），它们会列出来但放不了。").
 			FontSize(scale.Font(c, scale.Size12)).LineHeight(leading.Copy).
-			TextColor(warningText(t)).AlignSelf(ui.Stretch)
+			TextColor(warningText(t)).AlignSelf(ui.Stretch).
+			Margin(space.None, space.None, space.Px6, space.None)
 	}
 }
 
-// viewBody 是内容那一块。
-func (p *localPage) viewBody(c *ui.Context, t *ui.Theme, st app.LocalMusicState) {
+// viewSongsTab 画「全部歌曲」页签：虚线拖放横幅 + 目录工具条 + 声学工作台曲目表格。
+func (p *localPage) viewSongsTab(c *ui.Context, t *ui.Theme, st app.LocalMusicState, winW, listW float32) {
+	p.viewDropZone(c, st)
+	p.viewToolbar(c, st)
+	p.viewWarnings(c, t, st)
+
 	switch {
 	case len(p.rows) == 0 && st.Scanning:
-		// ⚠️ 第一遍扫完之前**不能**说「这里没有歌」：那一屏上什么都还没有，
-		// 而扫描还在跑（几百上千个文件的 stat）。说「这里没有歌」是在报一件
-		// 还没发生的事。
-		//
-		// ⚠️ **走 `drawEmpty` 那一个出口**（和这一页的「没有结果」同一套画法），
-		// 而这一页的「没有结果」也走它——原来这一页一个手写一个 13pt 淡灰的
-		// 「正在扫描…」，一个是左对齐的两行字，用户等的那几秒里那两样对不上
-		// （票 #138）。
 		drawEmpty(c, "local:loading", loadingState("正在扫描…"), emptyPagePad)
 	case len(p.rows) == 0:
 		p.viewEmpty(c, st)
-	default:
-		// 🔴 设置里的「数据显示样式」在这一帧生效（`displaymode.go` 里
-		// `displayView` 的注释写了为什么每帧都要调）。这一页的卡片控件是**一对**，
-		// 网格 / 紧凑 / 列表在它里面分发（`widgets/list/switch.go`）。
-		p.cards.SetView(p.viewStyle())
+	case p.viewStyle() == list.ViewCard:
+		p.cards.SetAlbumMode(pud.AlbumModeFor(winW))
+		p.cards.SetView(list.ViewCard)
 		p.cards.SetSongs(p.cardsOf())
-		// ⚠️ **表头在列表外面**（`rowheader.go` 文件头）：它是 `View` 的兄弟，所以列表
-		// 往下滚它不动。网格那一档不摆（判断在 `list.SwitchView.Header` 里）。
-		//
-		// 表格那一档走的是上面那个 `case`（`ui.Table` 自带表头，`localColumns`），所以
-		// 走不到这里来。
+		p.cards.SetLead(nil)
 		p.cards.View(c)
+	default:
+		p.viewLocalSongsTable(c, listW)
 	}
 }
 
-// viewStyle 是这一帧「歌曲」那一档该摆成什么样。
-//
-// ⚠️ 没装接线时退回列表（`list.ViewOf` 那一支的零值）：这一页有一处测试是直接
-// `newLocalPage` 造出来的，没给接线——那时候摆成网格会让那一批断言读到另一个布局。
+// viewLocalSongsTable 画声学工作台本地歌曲表格（稳定 key = Track.ID，含格式/大小/目录/时长与显示/删除按钮）。
+func (p *localPage) viewLocalSongsTable(c *ui.Context, listW float32) {
+	cols := calcStudioTableCols(listW, 152, 108, 120)
+	studioTableHeader(c, "localmusic:header", cols, studioHeadOpts{
+		col3Label: "专辑 · 规格",
+		col4Label: "目录",
+	})
+
+	// 保持 p.cards 滚动偏移同步（navbar_scrolled 读取）。
+	p.cards.SetScroll(&p.scroll)
+
+	// 铁律四：行身份按 Track.ID 预先装箱。
+	p.table.Key = func(i int) any {
+		if i < 0 || i >= len(p.rows) {
+			return i
+		}
+		return p.rowKeys.At(i, p.rows[i].ID, func(id string) any { return id })
+	}
+	p.table.Selected = &p.sel
+	p.tableSel.Clear()
+	p.table.Selection = &p.tableSel
+
+	if p.focusSink != nil {
+		p.focusSink(localTableFocus{h: &p.table.Handle, sel: &p.sel})
+	}
+
+	ui.List(c, &p.table, len(p.rows)).
+		Grow(1).FillWidth().
+		FocusRing(p.sel < 0).
+		HandleInput(func(ev ui.InputEvent) bool { p.keys.Input(ev); return false }).
+		Rows(func(r ui.ListRow) {
+			i := r.Index
+			tr := p.rows[i]
+			artist, album, title := parseLocalTrackMeta(tr)
+			playable := tr.Playable()
+			playing := p.isPlaying(tr)
+			paused := playing && !p.app.IsPlaying(app.LocalItem(tr.Path))
+
+			idxStr := strconv.Itoa(i + 1)
+			if i+1 < 10 {
+				idxStr = "0" + idxStr
+			}
+			sub := artist
+			if !playable {
+				sub = "这个格式我们放不了"
+			}
+			fmtTag := localFormatTag(tr.Format)
+			col3 := album + " · " + fileSize(tr.Size)
+
+			rd := studioRowData{
+				Index:      idxStr,
+				Title:      title,
+				Artist:     sub,
+				Duration:   durText(tr.Duration),
+				LocalFmt:   fmtTag,
+				Col3Text:   col3,
+				Col4Text:   dirName(tr.Root),
+				Playing:    playing,
+				Paused:     paused,
+				Chosen:     r.Selected(),
+				Compact:    p.viewStyle() == list.ViewCompact,
+				Dim:        !playable,
+				ShowNext:   playable,
+				ShowReveal: true,
+				ShowDelete: !playing,
+				Menu:       func(mn *ui.Menu) { p.buildLocalRowMenu(mn, i) },
+			}
+			rd.RowWire = func(row ui.Element) ui.Element {
+				row = row.ContextMenu(func(mn *ui.Menu) { p.buildLocalRowMenu(mn, i) }).
+					HandleInput(func(ev ui.InputEvent) bool {
+						if ev.Kind == ui.InputPointerDown && ev.Button == 0 && ev.Clicks >= 2 && playable {
+							p.playRow(i)
+							return true
+						}
+						return false
+					})
+				return list.SelectedRow(row, c.Theme(), r.Selected(), row.Hovered(), p.keys.On() && list.Focused(c, &p.table))
+			}
+
+			var ev studioRowEvents
+			ui.Row(c).Key("local-wrap:" + tr.ID).FillWidth().Children(func() {
+				ev = studioTrackRow(c, "local-row:"+tr.ID, rd, cols)
+			})
+			switch {
+			case ev.Play && playable:
+				p.playRow(i)
+			case ev.Next && playable && p.acts.PlayNext != nil:
+				p.acts.PlayNext(app.LocalItem(tr.Path))
+			case ev.Reveal:
+				mygo.Shell.ShowItemInFolder(tr.Path)
+			case ev.Delete && !playing:
+				p.askTrack, p.askOpen = tr, true
+			}
+		}).
+		TrackScroll(&p.scroll)
+}
+
+func (p *localPage) buildLocalRowMenu(m *ui.Menu, i int) {
+	if i < 0 || i >= len(p.rows) {
+		return
+	}
+	tr := p.rows[i]
+	item := app.LocalItem(tr.Path)
+	playable := tr.Playable()
+	switch {
+	case m.Item("立即播放").Disabled(!playable).Chosen():
+		if p.acts.PlayNow != nil {
+			p.acts.PlayNow(item)
+		}
+	case m.Item("从这一首往后听").Disabled(!playable).Chosen():
+		p.playRow(i)
+	case m.Item("下一首播放").Disabled(!playable).Chosen():
+		if p.acts.PlayNext != nil {
+			p.acts.PlayNext(item)
+		}
+	case m.Item("添加到队列").Disabled(!playable).Chosen():
+		if p.acts.Add != nil {
+			p.acts.Add([]app.Item{item})
+		}
+	case m.Item("在访达里显示").Chosen():
+		mygo.Shell.ShowItemInFolder(tr.Path)
+	}
+	if !p.isPlaying(tr) {
+		m.Separator()
+		if m.Item(deleteRowLabel).Chosen() {
+			p.askTrack, p.askOpen = tr, true
+		}
+	}
+}
+
+// ── 专辑墙 / 艺人 / 文件夹 分段视图 ─────────────────────────────────────────
+
+func (p *localPage) viewLocalAlbums(c *ui.Context, st app.LocalMusicState, listW float32) {
+	if len(p.rows) == 0 {
+		p.viewEmpty(c, st)
+		return
+	}
+	pl := tok.Of(c.Theme())
+	albums := groupLocalAlbums(p.rows)
+	cols := max(1, int((listW+space.Px14)/186))
+	cardW := (listW - float32(cols-1)*space.Px14) / float32(cols)
+
+	ui.Scroll(c).Key("local:albums:scroll").Grow(1).FillWidth().TrackScroll(&p.gridScroll).Children(func() {
+		ui.Column(c).FillWidth().Gap(space.Px14).Padding(space.None, space.None, space.PageBottom, space.None).Children(func() {
+			for rowStart := 0; rowStart < len(albums); rowStart += cols {
+				end := min(rowStart+cols, len(albums))
+				ui.Row(c).FillWidth().Gap(space.Px14).Children(func() {
+					for _, alb := range albums[rowStart:end] {
+						g := alb
+						card := ui.ButtonBase(c).Key("local:alb:"+g.Name).Label("播放专辑 "+g.Name).
+							Width(cardW).Padding(space.Px10).Radius(tok.R10).
+							Background(pl.Surface).Border(1, pl.Line).Transition(motion.Fade)
+						hot := card.Hovered()
+						if hot {
+							card = card.Border(1, pl.LineStrong)
+						}
+						card.Children(func() {
+							ui.Column(c).FillWidth().Gap(space.Px8).Children(func() {
+								covSide := cardW - 2*space.Px10
+								ui.Box(c).Size(covSide, covSide).Radius(tok.R8).Background(pl.Surface2).
+									AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+									ui.Icon(c, pud.Icon("disc")).FontSize(40).TextColor(pl.Text3)
+									if hot {
+										ui.Box(c).Absolute().Right(8).Bottom(8).Size(32, 32).Radius(tok.Pill).
+											Background(pl.PrimaryBg).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+											ui.Icon(c, pud.Icon("play")).FontSize(14).TextColor(pl.PrimaryFg)
+										})
+									}
+								})
+								ui.Text(c, g.Name).FontSize(scale.Font(c, scale.Size13)).FontWeight(600).
+									TextColor(pl.Text).SingleLine().Ellipsis("…")
+								ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(space.Px4).Children(func() {
+									ui.Text(c, g.Artist+" · "+strconv.Itoa(len(g.Tracks))+" 首").
+										FontSize(11.5).TextColor(pl.Text3).SingleLine().Ellipsis("…").Shrink(1)
+									studioBadge(c, g.Format, studioBadgeLocal)
+								})
+							})
+						})
+						if card.Clicked() {
+							p.playTracks(g.Tracks)
+						}
+					}
+				})
+			}
+		})
+	})
+}
+
+func (p *localPage) viewLocalArtists(c *ui.Context, st app.LocalMusicState, listW float32) {
+	if len(p.rows) == 0 {
+		p.viewEmpty(c, st)
+		return
+	}
+	pl := tok.Of(c.Theme())
+	artists := groupLocalArtists(p.rows)
+	cols := max(1, int((listW+space.Px14)/210))
+	cardW := (listW - float32(cols-1)*space.Px14) / float32(cols)
+
+	ui.Scroll(c).Key("local:artists:scroll").Grow(1).FillWidth().TrackScroll(&p.gridScroll).Children(func() {
+		ui.Column(c).FillWidth().Gap(space.Px14).Padding(space.None, space.None, space.PageBottom, space.None).Children(func() {
+			for rowStart := 0; rowStart < len(artists); rowStart += cols {
+				end := min(rowStart+cols, len(artists))
+				ui.Row(c).FillWidth().Gap(space.Px14).Children(func() {
+					for _, art := range artists[rowStart:end] {
+						g := art
+						card := ui.ButtonBase(c).Key("local:art:"+g.Name).Label("播放艺人 "+g.Name).
+							Width(cardW).Padding(space.Px12).Radius(tok.R10).
+							Background(pl.Surface).Border(1, pl.Line).Transition(motion.Fade)
+						if card.Hovered() {
+							card = card.Border(1, pl.LineStrong)
+						}
+						card.Children(func() {
+							ui.Column(c).FillWidth().Gap(space.Px8).Children(func() {
+								ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(space.Px10).Children(func() {
+									pud.Avatar(c, g.Name, 44, pl.Accent, nil)
+									ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(space.Px2).Children(func() {
+										ui.Text(c, g.Name).FontSize(scale.Font(c, scale.Size13)).FontWeight(600).
+											TextColor(pl.Text).SingleLine().Ellipsis("…")
+										ui.Text(c, strconv.Itoa(len(g.Tracks))+" 首本地音频 · "+g.Format).
+											FontSize(11.5).TextColor(pl.Text3).SingleLine().Ellipsis("…")
+									})
+								})
+								if len(g.Tracks) > 0 {
+									ui.Text(c, g.Tracks[0].Title).FontSize(11.5).TextColor(pl.Text2).
+										SingleLine().Ellipsis("…")
+								}
+							})
+						})
+						if card.Clicked() {
+							p.playTracks(g.Tracks)
+						}
+					}
+				})
+			}
+		})
+	})
+}
+
+func (p *localPage) viewLocalFolders(c *ui.Context, st app.LocalMusicState, _ float32) {
+	groups := groupLocalFolders(st.Roots, p.rows)
+	if len(groups) == 0 {
+		p.viewEmpty(c, st)
+		return
+	}
+	pl := tok.Of(c.Theme())
+	ui.Scroll(c).Key("local:folders:scroll").Grow(1).FillWidth().TrackScroll(&p.gridScroll).Children(func() {
+		ui.Column(c).FillWidth().Gap(space.Px12).Padding(space.None, space.None, space.PageBottom, space.None).Children(func() {
+			for gi, grp := range groups {
+				g := grp
+				ui.Column(c).Key("local:folder:"+g.Root).FillWidth().Padding(space.Px14, space.Px16).
+					Radius(tok.R14).Background(pl.Surface).Border(1, pl.Line).Gap(space.Px8).Children(func() {
+					// 目录卡片头：等宽目录路径 + 文件数 + 播放此目录 + 移除此目录。
+					ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(space.Px8).Children(func() {
+						ui.Row(c).Grow(1).Shrink(1).MinWidth(180).AlignItems(ui.Baseline).Gap(space.Px8).Children(func() {
+							typo.Mono(ui.Text(c, g.Root)).FontSize(scale.Font(c, scale.Size13)).FontWeight(700).
+								TextColor(pl.Text).SingleLine().Ellipsis("…").Shrink(1)
+							typo.Mono(ui.Text(c, strconv.Itoa(len(g.Tracks))+" 首文件")).
+								FontSize(scale.Font(c, scale.Size12)).TextColor(pl.Text3).SingleLine().Shrink(0)
+						})
+						ui.Row(c).AlignItems(ui.Center).Gap(space.Px6).Shrink(0).Children(func() {
+							if pud.ButtonDisabled(c, "local:folder:play:"+strconv.Itoa(gi), pud.Ghost, pud.Sm, "播放此目录", "play", len(g.Tracks) == 0).Clicked() {
+								p.playTracks(g.Tracks)
+							}
+							if p.tipWith(c, pud.IconBtn(c, "local:folder:rm:"+strconv.Itoa(gi), "x", "移除目录 "+g.Name, pud.IconOpts{Row: true}), "移除此目录").Clicked() {
+								p.askRemoveRoot(g.Root)
+							}
+						})
+					})
+
+					if len(g.Tracks) == 0 {
+						ui.Text(c, "该目录第一层暂未发现音频文件").FontSize(scale.Font(c, scale.Size12)).TextColor(pl.Text3)
+						return
+					}
+					for _, tr := range g.Tracks {
+						track := tr
+						playing := p.isPlaying(track)
+						row := ui.ButtonBase(c).Key("local:frow:"+track.ID).Label("播放 "+track.Title).
+							FillWidth().Padding(space.Px6, space.Px8).Radius(tok.R6).Gap(space.Px10).AlignItems(ui.Center)
+						if playing {
+							row = row.Background(pl.ActiveBg)
+						} else if row.Hovered() {
+							row = row.Background(pl.Hover)
+						}
+						row.Children(func() {
+							ui.Box(c).Size(32, 32).Radius(tok.R4).Background(pl.Surface2).Shrink(0).
+								AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+								ui.Icon(c, pud.Icon("disc")).FontSize(15).TextColor(pl.Text3)
+							})
+							ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(space.Px2).Children(func() {
+								tc := pl.Text
+								if playing {
+									tc = pl.AccentText
+								}
+								ui.Text(c, track.Title).FontSize(scale.Font(c, scale.Size13)).FontWeight(600).
+									TextColor(tc).SingleLine().Ellipsis("…")
+								typo.Mono(ui.Text(c, track.Path)).FontSize(11).TextColor(pl.Text3).
+									SingleLine().Ellipsis("…")
+							})
+							studioBadge(c, localFormatTag(track.Format)+" · "+fileSize(track.Size), studioBadgeLocal)
+						})
+						if row.Clicked() && track.Playable() {
+							p.playTracks([]localmusic.Track{track})
+						}
+					}
+				})
+			}
+		})
+	})
+}
+
 func (p *localPage) viewStyle() list.View {
 	if p.displayView == nil {
 		return list.ViewList
@@ -763,34 +811,14 @@ func (p *localPage) viewStyle() list.View {
 	return p.displayView()
 }
 
-// viewEmpty 是筛选之后一首都没有时说的那句话。
-//
-// 分两种，因为「为什么空」和「怎么才能不空」两句话在两种情况下不一样：
-// 一个目录都没加过 vs 加了但（筛选之后）没有。
-//
-// ⚠️ **走 `drawEmpty` 那一个出口**（和全应用其余的空状态同一套画法）：这一页
-// 原来是自己写的一列左对齐的字，而这一页的「正在扫描…」也是自己写的一行
-// 13pt 淡灰——**同一页上两句话两个样子**，而全应用其余七页的空状态早就是
-// 居中带插画的那一套了（票 #138）。
 func (p *localPage) viewEmpty(c *ui.Context, st app.LocalMusicState) {
 	e := localEmptyState(st)
-	// ⚠️ **一个目录都没加过时，这一格带一枚按钮**：空状态那句话让用户去点
-	// 右上角那枚按钮，而那一枚离这句话三百多像素、还只是一行小字（报告 C2：
-	// 「用户按提示找过去，扫到右上角只看见一行小字，很可能以为那只是说明文
-	// 字」）。
-	//
-	// 所以这里**同一个词、同一个动作**再摆一枚，就在那句话下面——用户读到
-	// 哪儿就在哪儿动手。
 	if len(st.Roots) == 0 {
 		e.Action = &emptyAction{Label: "添加目录", Do: p.addDirectory}
 	}
 	drawEmpty(c, "local:empty", e, emptyPagePad)
 }
 
-// localEmptyState 是这一页空着的时候说的那两句话。
-//
-// 分两种，因为「为什么空」和「怎么才能不空」在两种情况下不一样：
-// 一个目录都没加过 vs 加了但（筛选之后）没有。
 func localEmptyState(st app.LocalMusicState) emptyState {
 	if len(st.Roots) == 0 {
 		return emptyState{
@@ -807,11 +835,6 @@ func localEmptyState(st app.LocalMusicState) emptyState {
 	}
 }
 
-// trackIDAt 是第 i 行那一首的身份，越界是空串。
-//
-// ⚠️ **读的是上一帧那一份行**（`p.rows` 在 `view` 开头才换）：框架把点中的下标
-// 写进 `p.sel` 是在**上一帧画完的时候**，那时候 `p.rows` 还是旧的——所以这里
-// 读到的正是用户点的那一首。
 func (p *localPage) trackIDAt(i int) string {
 	if i < 0 || i >= len(p.rows) {
 		return ""
@@ -819,10 +842,6 @@ func (p *localPage) trackIDAt(i int) string {
 	return p.rows[i].ID
 }
 
-// indexOfTrackID 是 ID 为 id 的那一首的下标，没有是 -1。
-//
-// ⚠️ **认的是 ID 不是位置**：行换了之后同一首挪了位置（铁律四）。按位置找的话，
-// 「插到最前面」之后选中的就变成旁边那一首——而画面上什么异样都看不出来。
 func indexOfTrackID(rows []localmusic.Track, id string) int {
 	if id == "" {
 		return -1
@@ -835,30 +854,18 @@ func indexOfTrackID(rows []localmusic.Track, id string) int {
 	return -1
 }
 
-// localPlayIconLabel 是行 hover 时那一枚播放图标的无障碍名字。
-//
-// 它只在 hover 的那一行画出来，所以它同时是测试认「这一下 hover 生效了没有」
-// 的凭据：画面上一共有几个这个名字，就是有几行正被指着。
 const localPlayIconLabel = "播放这首"
 
-// cardsOf 把 rows 转成卡片控件要的形状。
-//
-// ⚠️ `Owner` 那一格放的是「这个格式我们放不了」——卡片控件把它画在标题下面
-// 当副标题，而本地文件的封面永远是空的（见 `app.State.CoverURL`），所以那一
-// 格本来是空的，正好用来放一句用户需要知道的话。
 func (p *localPage) cardsOf() []list.Music {
 	p.songs = p.songs[:0]
 	p.texts = make(map[string]string, len(p.rows))
 	for _, tr := range p.rows {
-		p.texts[tr.ID] = strings.ToUpper(strings.TrimPrefix(tr.Format, ".")) + " · " + fileSize(tr.Size)
+		p.texts[tr.ID] = localFormatTag(tr.Format) + " · " + fileSize(tr.Size)
 		m := list.Music{
 			ID:       tr.ID,
 			Title:    tr.Title,
 			Duration: tr.Duration,
 			Item:     app.LocalItem(tr.Path),
-			// ⚠️ **没有 View，而且永远不会有**：文件没有播放量。B 站那份数说的是
-			// 「多少人在 B 站听过」，给本地文件挂上等于编一个数。所以网格卡片封面
-			// 底部那一条渐变上**左半边不画**（理由见 `list.Music.View`）。
 		}
 		if !tr.Playable() {
 			m.Owner = "这个格式我们放不了"
@@ -868,8 +875,6 @@ func (p *localPage) cardsOf() []list.Music {
 	return p.songs
 }
 
-// rowMenuExtra 是本地音乐行菜单里标准项之后的两项（原型 `row:…:local` 的「在访达里显示」
-// 「删除文件」）。正在放的那一首不给删除（和旧表格那一行同一个规矩）。
 func (p *localPage) rowMenuExtra(m *ui.Menu, song list.Music) {
 	idx := indexOfTrackID(p.rows, song.ID)
 	if idx < 0 {

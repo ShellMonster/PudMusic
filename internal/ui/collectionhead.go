@@ -1,12 +1,10 @@
-// 收藏夹 / 合集 / 系列页的头部和操作条（「深夜唱片行」，原型 `PAGES.collection` 和
-// CSS `.col-head` / `.col-actions`，DESIGN.md §0′.T3）。
+// 收藏夹 / 合集 / 系列页的声学工作台头部与工具条（原型 `viewCollection` / `.hero-header` / `.sticky-toolbar`）。
 //
-//	头部     通栏色块：封面取色按 26% 混进 bg；232 封面（`--shadow-cover`）、
-//	         Eyebrow（类型 · 私密）、64 号宋体标题、元信息一行、简介
-//	操作条   播放全部 / 随机播放 / 收藏 / 下载（菜单）/ 多选 / 更多（菜单），右边排序 + 搜索
+//	头部     156×156 圆角封面（含封面微氛围底色与柔影）、Eyebrow（收藏夹 · 私密 / 我喜欢的音乐 / 自建收藏夹 / 视频合集 / 视频系列）、
+//	         粗体无衬线标题、简介、等宽元信息（owner · N 首曲目 · 时长）、主/次动作键与 ⋯ 菜单
+//	工具条   左侧多选提示 + 服务端排序下拉（CollectionSort），右侧歌单内联筛选（在歌单内筛选…）
 //
-// 这个文件只管**长什么样**；拉什么、怎么排、多选勾哪些仍在 `collectionpage.go` 和
-// `collectionbatch.go`。
+// 这个文件只管**长什么样**；拉什么、怎么排、多选勾哪些仍在 `collectionpage.go` 和 `collectionbatch.go`。
 package ui
 
 import (
@@ -33,23 +31,18 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// collectionCoverSide 是头部封面的边长（原型 `.cover.lg` 232）。
-const collectionCoverSide float32 = 232
+// collectionCoverSide 是声学工作台歌单头图封面的边长（原型 `.hero-cover` 156×156）。
+const collectionCoverSide float32 = 156
 
-// tintBackground 是「封面取色按 mix 混进 bg」的那块纯色（原型
-// `color-mix(in srgb, var(--tint) N%, var(--bg))`）。
-//
-// 原型的 tint 是专辑平均色；这里的封面取的是 `covertint.Hue`（色相 + 饱和度，亮度由主题
-// 定，见 `Hue.Color`），所以混出来的色相对、明暗稳。还没取到、封面没有颜色或是空地址
-// 时就是 bg 本色（没有色块，和原型里 `tint` 缺省灰的效果接近）。
+// tintBackground 是「封面取色按 mix 混进 bg」的那块纯色。
 func (s *Shell) tintBackground(c *ui.Context, cover string, mix float32) ui.Color {
 	return s.tintBackgroundOr(c, cover, mix, tintNeutral)
 }
 
-// tintNeutral 是取不到封面色时的底（原型 `tint` 缺省的 `#4a4d55`）。
+// tintNeutral 是取不到封面色时的底。
 var tintNeutral = ui.Hex("#4a4d55")
 
-// tintBackgroundOr 同上，取不到色（没有封面 / 还没下回来 / 黑白封面）时用 fallback 当 tint。
+// tintBackgroundOr 同上，取不到色时用 fallback 当 tint。
 func (s *Shell) tintBackgroundOr(c *ui.Context, cover string, mix float32, fallback ui.Color) ui.Color {
 	t := c.Theme()
 	bg := tok.Of(t).Bg
@@ -64,8 +57,7 @@ func (s *Shell) tintBackgroundOr(c *ui.Context, cover string, mix float32, fallb
 	return bg.Mix(col, mix)
 }
 
-// collCoverDraw 把一个封面地址包成 `pud.Cover`（有地址的三态走 imgcache）。
-// 圆角由组件传进来、落在 imgcache 最内层（GPU 只有最内层裁剪切圆角，见 `pud.Cover`）。
+// collCoverDraw 把一个封面地址包成 `pud.Cover`。
 func (s *Shell) collCoverDraw(url string) pud.Cover {
 	return func(c *ui.Context, w, h, radius float32) {
 		imgcache.ViewRadius(c, s.images, url, w, h, radius)
@@ -78,15 +70,14 @@ func (s *Shell) upFaceDraw(url string) pud.Cover {
 		return nil
 	}
 	return func(c *ui.Context, w, h, radius float32) {
-		// 无障碍名字沿用头像地址（`spaceAvatar` 的老口径，无头测试靠它量头像的盒子）。
 		ui.Box(c).Size(w, h).Label(url).Children(func() {
 			imgcache.States(c, s.pageImages(), url, w, h, radius, imgcache.AvatarShape())
 		})
 	}
 }
 
-// viewCollectionHeader 是头部（封面 + 文字列），通栏色块是这一行自己的底。
-// 它铺满调用方给的整宽（页内头部 / 页根都已经去掉页边距），左右内边距自己给。
+// viewCollectionHeader 画紧凑的声学工作台歌单 Hero 头图（156×156 圆角封面 + Eyebrow + 标题 + 简介 +
+// 等宽元信息 + 主/次动作按钮）。封面微氛围底色仅作柔和底衬，保留封面取色反馈。
 func (s *Shell) viewCollectionHeader(c *ui.Context, p *collectionPage) {
 	t := c.Theme()
 	pl := tok.Of(t)
@@ -94,127 +85,148 @@ func (s *Shell) viewCollectionHeader(c *ui.Context, p *collectionPage) {
 	cover := s.collectionHeaderCover(p.ref, info)
 	fallbackTint := tintNeutral
 	if info.Default && cover == "" {
-		// 「我喜欢」那张主色底 + 心的封面，头部底色用原型的 `#8a3b2b`。
-		fallbackTint = ui.Hex("#8a3b2b")
+		fallbackTint = pl.Heart
 	}
 	bg := s.tintBackgroundOr(c, cover, tok.TintCollection, fallbackTint)
 
-	// 原型 `.col-head { padding: 40px; margin: 0 -40px }`（index.html 395）：通栏色块就是这一行自己的底，
-	// 左右内边距 40（窗口 ≤ 760 时 `padding: 24px 16px`）。这一行在页内头部里，页内头部用负外边距
-	// 抵掉列表的页边距、铺满整个列表宽（见 `collectionLead`），所以封面的 `--shadow-cover` 往左
-	// 有 40 的余地，不再被列表边界在页边距那条线上切出一道硬边。
-	// 窗口 ≤ 760（单列、封面最宽 220）：上下 24、左右 16、封面 220。
-	padY, padX, coverSide := float32(space.Px40), float32(space.Px40), collectionCoverSide
-	if windowW(c) <= 760 {
-		padY, padX, coverSide = space.Px24, space.Px16, 220
+	stageW := s.stageContentWidth(c)
+	coverSide := collectionCoverSide
+	padX := studioStagePadX(stageW)
+	padY := float32(space.Px20)
+	gap := float32(22)
+	if stageW > 0 && stageW < 560 {
+		coverSide = 128
+		padY = space.Px16
+		gap = space.Px16
 	}
-	row := ui.Row(c).Key("collection-header").FillWidth().AlignItems(ui.End).Gap(space.Px40).
-		Padding(padY, padX, padY, padX).Wrap().Background(bg)
+
+	row := ui.Row(c).Key("collection-header").FillWidth().AlignItems(ui.End).Gap(gap).
+		Padding(padY, padX, padY, padX).Wrap().Background(bg).Radius(tok.R14)
 	row.Children(func() {
-		// ① 封面。元信息没回来时画骨架（空地址在 imgcache 里是「本来就没有」，含义相反）。
-		// 原型 `.cover` r-8（index.html 306）：圆角落在最内层（图 / 心 / 骨架各自带圆角）——
-		// GPU 后端嵌套裁剪只有最内层切圆角，外框的 Clip 只按矩形裁（见 `pud.Cover`）。
-		box := ui.Box(c).Size(coverSide, coverSide).Radius(tok.R8).Clip().
+		// ① 156×156 圆角封面（圆角落在最内层，配合柔影）。
+		box := ui.Box(c).Size(coverSide, coverSide).Radius(tok.R14).Clip().
 			Background(pl.Surface2).Shrink(0)
 		box = shadow.LargeCover(box, t)
 		box.Children(func() {
 			switch {
 			case !info.Loaded:
-				ui.Box(c).Size(coverSide, coverSide).Radius(tok.R8).Clip().Children(func() {
+				ui.Box(c).Size(coverSide, coverSide).Radius(tok.R14).Clip().Children(func() {
 					imgcache.Loading(c, coverSide, coverSide, imgcache.Shape{})
 				})
 			case cover == "" && info.Default:
-				// 默认收藏夹没有封面时是主色底 + 心（原型「我喜欢」）。
-				ui.Box(c).Size(coverSide, coverSide).Radius(tok.R8).Background(pl.Accent).
+				ui.Box(c).Size(coverSide, coverSide).Radius(tok.R14).Background(pl.Heart).
 					AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-					ui.Icon(c, pud.Icon("heart")).FontSize(72).TextColor(pl.AccentInk)
+					ui.Icon(c, pud.Icon("heart-on")).FontSize(58).TextColor(ui.RGB(255, 255, 255))
 				})
 			default:
-				imgcache.ViewRadius(c, s.images, cover, coverSide, coverSide, tok.R8)
+				imgcache.ViewRadius(c, s.images, cover, coverSide, coverSide, tok.R14)
 			}
 		})
 
-		// ② 文字列：Eyebrow / 标题 / 元信息 / 简介。整列可选中复制（票 #685）。
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(240).AlignItems(ui.Start).Selectable().Children(func() {
-			typo.Eyebrow(c, collectionEyebrow(p.ref.Type, info))
-			// 原型 `.col-title { line-height: 1.1; margin: 12px 0 12px }`（index.html 397）：框架的行高压不到宋体
-			// 自然行高（1.437）以下，多出来的那截用负外边距补回（`typo.DisplayTrim`，同首页 / PageHead）。
-			ts := scale.Font(c, scale.CollectionTitleFluid(windowW(c)))
-			trim := typo.DisplayTrim(ts, leading.Display)
-			typo.Display(ui.Text(c, collectionTitleText(p.ref.Type, info)), ts).
-				LineHeight(leading.Display).TextColor(pl.Text).MaxLines(2).Ellipsis("…").
-				Margin(space.Px12-trim, space.None, space.Px12-trim, space.None)
+		// ② 右侧文字与主次动作：Eyebrow / 标题 / 简介 / 等宽元信息 / 操作按钮。
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(220).AlignItems(ui.Start).Children(func() {
+			// 文字区块支持选中复制（票 #685）。
+			ui.Column(c).FillWidth().AlignItems(ui.Start).Selectable().Children(func() {
+				eyebrow := collectionEyebrow(p.ref.Type, info, s.collectionMine(info))
+				typo.Mono(ui.Text(c, eyebrow)).FontSize(11).FontWeight(700).
+					LetterSpacing(0.9).TextColor(pl.AccentText).SingleLine()
 
-			s.viewCollectionMeta(c, p, info)
+				ts := scale.Font(c, 26)
+				if stageW > 0 && stageW < 620 {
+					ts = scale.Font(c, 22)
+				}
+				typo.Display(ui.Text(c, collectionTitleText(p.ref.Type, info)), ts).
+					FontWeight(800).LineHeight(leading.Compact).TextColor(pl.Text).MaxLines(2).Ellipsis("…").
+					Margin(space.Px4, space.None, space.Px4, space.None)
 
-			if info.Intro != "" {
-				ui.Text(c, info.Intro).FontSize(scale.Font(c, scale.Size14)).LineHeight(leading.Copy).TextColor(pl.Text2).
-					MaxLines(2).Ellipsis("…").MaxWidth(560).
-					Margin(space.Px12, space.None, space.None, space.None)
-			}
+				if info.Intro != "" {
+					ui.Text(c, info.Intro).FontSize(scale.Font(c, scale.Size13)).LineHeight(leading.Copy).
+						TextColor(pl.Text2).MaxLines(2).Ellipsis("…").MaxWidth(640).
+						Margin(space.Px2, space.None, space.Px6, space.None)
+				}
+
+				s.viewCollectionMeta(c, p, info)
+			})
+
+			s.viewCollectionHeroActions(c, p, info)
 		})
 	})
 }
 
-// collectionEyebrow 是标题上面那行小字：「收藏夹 · 私密」。
-func collectionEyebrow(typ bili.CollectionType, info app.CollectionInfo) string {
-	k := typ.Label()
-	if typ == bili.CollectionFavorite && info.Loaded && info.Private {
-		k += " · 私密"
+// collectionEyebrow 返回歌单页顶部的分类 Eyebrow：
+// 私密收藏夹优先显示「收藏夹 · 私密」；默认收藏夹为「我喜欢的音乐」；自建收藏夹为「自建收藏夹」；
+// 合集为「视频合集」；系列为「视频系列」。
+func collectionEyebrow(typ bili.CollectionType, info app.CollectionInfo, mine bool) string {
+	switch {
+	case typ == bili.CollectionFavorite && info.Loaded && info.Private:
+		return "收藏夹 · 私密"
+	case typ == bili.CollectionFavorite && info.Loaded && info.Default:
+		return "我喜欢的音乐"
+	case typ == bili.CollectionFavorite:
+		if mine {
+			return "自建收藏夹"
+		}
+		return "收藏夹"
+	case typ == bili.CollectionAlbum:
+		return "视频合集"
+	case typ == bili.CollectionSeries:
+		return "视频系列"
+	default:
+		return typ.Label()
 	}
-	return k
 }
 
-// viewCollectionMeta 是元信息一行（原型 `.col-meta`）：作者、N 首、总时长、播放量、
-// 被收藏数、仅自己可见；13 号次要色，缝 8/16，放不下就换行。
-//
-// **数据取法**（原型里全是假数）：
-//   - 作者、首数：容器元信息（`folder/info`、合集 / 系列接口）；首数那一行后面
-//     跟着「已隐藏 N 首失效内容」（`collectionSummary`，隐藏失效内容开着才说）。
-//   - 播放量、被收藏数：`folder/info` 的 `cnt_info`；合集 / 系列接口不给，不画那一格（不画 0）。
-//   - 总时长：**收到过的**条目时长之和——只在收到数凑齐 B 站首数时才画，
-//     否则那是个偏小的假数（`collectionSummary.Complete`）。
+// viewCollectionMeta 是等宽元信息一行（owner · N 首曲目 · 共 M 分钟 · 播放/收藏数 · 仅自己可见）。
 func (s *Shell) viewCollectionMeta(c *ui.Context, p *collectionPage, info app.CollectionInfo) {
 	pl := tok.Of(c.Theme())
-	fs := scale.Font(c, scale.Size13)
+	fs := scale.Font(c, scale.Size12)
 	sum := p.summary(info)
-	ui.Row(c).Wrap().AlignItems(ui.Center).Gap(space.Px8).Selectable().Children(func() {
-		// 作者：元信息没回来时一道骨架，数据到了不跳高。
+	ui.Row(c).Wrap().AlignItems(ui.Center).Gap(space.Px6).
+		Margin(space.Px4, space.None, space.None, space.None).Selectable().Children(func() {
 		if !info.Loaded {
-			// 作者那一行没回来时留位（骨架同高），数据到了版面不跳；名字挂在外面那一行上。
 			ui.Row(c).Key("collection-owner:skel").Label(collectionOwnerLoadingText).Children(func() {
 				skeleton.Block(c, "collection-owner:skel:n", 96, 14, 4)
 			})
 			return
 		}
+		sep := false
+		dot := func() {
+			if !sep {
+				sep = true
+				return
+			}
+			ui.Text(c, "·").FontSize(fs).TextColor(pl.Text3).SingleLine()
+		}
 		if info.OwnerName != "" {
+			sep = true
 			list.OwnerName(c, info.OwnerName, info.OwnerName, list.OwnerTipText(info.OwnerName),
-				info.OwnerMid, fs, 1.5, pl.Text2, s.ownerActions())
+				info.OwnerMid, fs, 1.4, pl.Text2, s.ownerActions())
 		}
-		item := func(txt string) {
-			ui.Text(c, txt).FontSize(fs).LineHeight(leading.Copy).TextColor(pl.Text2).SingleLine().Margin(space.None, space.None, space.None, space.Px8)
-		}
-		mono := func(txt string) {
-			typo.Num(ui.Text(c, txt)).FontSize(fs).LineHeight(leading.Copy).TextColor(pl.Text2).SingleLine().
-				Margin(space.None, space.None, space.None, space.Px8)
-		}
-		mono(strconv.Itoa(info.MediaCount) + " 首")
+		dot()
+		typo.Mono(ui.Text(c, strconv.Itoa(info.MediaCount)+" 首曲目")).FontSize(fs).
+			TextColor(pl.Text3).SingleLine()
 		if txt := sum.HiddenText(p.keyword != ""); txt != "" {
-			item(txt)
+			dot()
+			ui.Text(c, txt).FontSize(fs).TextColor(pl.Text3).SingleLine()
 		}
 		if sum.Complete() && sum.Duration > 0 {
-			item(collectionDurationText(sum.Duration))
+			dot()
+			typo.Mono(ui.Text(c, "共 "+collectionDurationText(sum.Duration))).FontSize(fs).
+				TextColor(pl.Text3).SingleLine()
 		}
 		if n := list.PlayCountText(info.PlayCount); n != "" {
-			mono(n + " 播放")
+			dot()
+			typo.Mono(ui.Text(c, n+" 播放")).FontSize(fs).TextColor(pl.Text3).SingleLine()
 		}
 		if n := list.PlayCountText(info.FavCount); n != "" {
-			mono(n + " 人收藏")
+			dot()
+			typo.Mono(ui.Text(c, n+" 人收藏")).FontSize(fs).TextColor(pl.Text3).SingleLine()
 		}
 		if p.ref.Type == bili.CollectionFavorite && info.Private {
-			ui.Row(c).Gap(space.Px4).AlignItems(ui.Center).Margin(space.None, space.None, space.None, space.Px8).Children(func() {
-				ui.Icon(c, pud.Icon("lock")).FontSize(14).TextColor(pl.Text2)
-				ui.Text(c, "仅自己可见").FontSize(fs).TextColor(pl.Text2).SingleLine()
+			dot()
+			ui.Row(c).Gap(space.Px4).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, pud.Icon("lock")).FontSize(12).TextColor(pl.Text3)
+				ui.Text(c, "仅自己可见").FontSize(fs).TextColor(pl.Text3).SingleLine()
 			})
 		}
 	})
@@ -236,7 +248,7 @@ func collectionDurationText(d time.Duration) string {
 	return strconv.Itoa(h) + " 小时 " + strconv.Itoa(m) + " 分钟"
 }
 
-// ── 操作条 ─────────────────────────────────────────────────────────────────
+// ── Hero 操作按钮与工具条 ───────────────────────────────────────────────────
 
 // collectionMine 报这个容器是不是自己建的（自己的收藏夹不画「收藏」键）。
 func (s *Shell) collectionMine(info app.CollectionInfo) bool {
@@ -244,53 +256,86 @@ func (s *Shell) collectionMine(info app.CollectionInfo) bool {
 	return info.Loaded && self > 0 && info.OwnerMid == self
 }
 
-// viewCollectionOps 是头部下面那一排（原型 `.col-actions`：上 24 下 8，缝 12，放不下换行）：
-// 播放全部 / 随机播放 / 收藏 / 下载 / 多选 / 更多，右边排序和列表内搜索。
-func (s *Shell) viewCollectionOps(c *ui.Context, p *collectionPage) {
+// viewCollectionHeroActions 画 Hero 头图下方的一排主/次按钮（原型 `.hero-actions`）：
+// 播放全部 / 全部加入队列 / 批量下载 / 随机播放 / 编辑信息（或收藏）/ 多选 / ⋯ 菜单。
+func (s *Shell) viewCollectionHeroActions(c *ui.Context, p *collectionPage, info app.CollectionInfo) {
 	pl := tok.Of(c.Theme())
-	info := s.app.Collection(p.ref)
 	noPlayable := p.summary(info).NoPlayable()
+	mineFolder := p.ref.Type == bili.CollectionFavorite && s.collectionMine(info) && !info.Default
 
-	ui.Row(c).Key("collection-ops").FillWidth().Wrap().AlignItems(ui.Center).Gap(space.Px12).
-		Padding(space.Px24, space.None, space.Px8, space.None).Children(func() {
-		if pud.ButtonDisabled(c, "col:play", pud.Primary, pud.Std, "播放全部", "play", noPlayable).Clicked() {
+	ui.Row(c).Key("collection-hero-actions").FillWidth().Wrap().AlignItems(ui.Center).
+		Gap(space.Px8).Margin(space.Px12, space.None, space.None, space.None).Children(func() {
+		if pud.ButtonDisabled(c, "col:play", pud.Primary, pud.Sm, "播放全部", "play", noPlayable).Clicked() {
 			s.playWholeCollection(p)
 		}
-		if pud.ButtonDisabled(c, "col:shuffle", pud.Ghost, pud.Std, "随机播放", "shuffle", noPlayable).Clicked() {
+		if pud.ButtonDisabled(c, "col:enqueue", pud.Ghost, pud.Sm, "全部加入队列", "queue", noPlayable).Clicked() {
+			s.addWholeCollectionToQueue(p)
+		}
+		// 批量下载按钮：挂载音频 / 视频下载菜单，避免误触并保留二次确认。
+		// 多选条亮起时改写为「下载全部」，与底部批量条上的「批量下载（仅选中）」语义区分。
+		dlText := "批量下载"
+		if p.multi || len(p.picked) > 0 {
+			dlText = "下载全部"
+		}
+		dlBtn := pud.ButtonDisabled(c, "col:dl", pud.Ghost, pud.Sm, dlText, "download", noPlayable).Label("下载全部")
+		s.withTip(c, dlBtn, "下载全部").Menu(func(m *ui.Menu) {
+			for _, it := range collectionMoreBaseItems {
+				if m.Item(it.label).Chosen() {
+					s.collectionMoreAction(p, it)
+					return
+				}
+			}
+		})
+		if pud.ButtonDisabled(c, "col:shuffle", pud.Ghost, pud.Sm, "随机播放", "shuffle", noPlayable).Clicked() {
 			s.shuffleWholeCollection(p)
 		}
-		s.viewCollectionStar(c, p, info)
+		if mineFolder {
+			if pud.Button(c, "col:edit", pud.Quiet, pud.Sm, "编辑信息", "").Clicked() {
+				s.openFolderEdit(p.ref.ID)
+			}
+		} else {
+			s.viewCollectionStar(c, p, info)
+		}
 
-		// 下载（菜单）。
-		s.withTip(c, pud.RoundButton(c, "col:dl", pud.Ghost, pud.Std, "download", "下载全部"), "下载全部").
-			Menu(func(m *ui.Menu) {
-				for _, it := range collectionMoreBaseItems {
-					if m.Item(it.label).Chosen() {
-						s.collectionMoreAction(p, it)
-						return
-					}
-				}
-			})
-
-		// 多选。
-		multi := pud.RoundButton(c, "col:multi", pud.Ghost, pud.Std, "select", "多选")
+		// 显式多选开关（同时支持在曲目行上按住 Cmd/Ctrl 或 Shift 直接多选）。
+		multi := pud.RoundButton(c, "col:multi", pud.Ghost, pud.Sm, "select", "多选")
 		if p.multi {
-			multi = multi.Background(pl.Press).TextColor(pl.AccentText)
+			multi = multi.Background(pl.AccentSoft).Border(1, pl.AccentBorder).TextColor(pl.AccentText)
 		}
 		if s.withTip(c, multi, "多选").Clicked() {
 			s.toggleCollectionMulti(p)
 		}
 
 		s.viewCollectionMore(c, p)
-
-		// 右边：排序 + 搜索（原型 `.list-tools`，margin-left:auto）。
-		ui.Row(c).Grow(1).Shrink(0).Justify(ui.End).AlignItems(ui.Center).Gap(space.Px12).Children(func() {
-			if collectionSortSupported(p.ref.Type) {
-				s.viewCollectionSort(c, p)
-			}
-			s.viewCollectionSearch(c, p)
-		})
 	})
+}
+
+// viewCollectionOps 画歌单表格上方的工具条（原型 `.sticky-toolbar`）：
+// 左边是多选快捷键提示 + 服务端排序下拉，右边是歌单内联搜索筛选框。
+func (s *Shell) viewCollectionOps(c *ui.Context, p *collectionPage) {
+	pl := tok.Of(c.Theme())
+	stageW := s.stageContentWidth(c)
+
+	ui.Row(c).Key("collection-ops").FillWidth().Wrap().AlignItems(ui.Center).
+		Justify(ui.SpaceBetween).Gap(space.Px10).
+		Padding(space.Px10, space.None, space.Px10, space.None).
+		Draw(func(pp *ui.Painter, r ui.Rect) {
+			pp.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 1, W: r.W, H: 1}, pl.LineSoft, 0)
+		}).
+		Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Gap(space.Px8).Wrap().Children(func() {
+				if collectionSortSupported(p.ref.Type) {
+					s.viewCollectionSort(c, p)
+				}
+				if stageW == 0 || stageW >= 700 {
+					ui.Text(c, "按住 ⌘/Ctrl 或 Shift 可直接多选").FontSize(scale.Font(c, scale.Size12)).
+						TextColor(pl.Text3).SingleLine()
+				}
+			})
+			ui.Row(c).AlignItems(ui.Center).Gap(space.Px8).Shrink(0).Children(func() {
+				s.viewCollectionSearch(c, p)
+			})
+		})
 	_ = motion.Fast
 }
 
@@ -309,9 +354,7 @@ func (s *Shell) shuffleWholeCollection(p *collectionPage) {
 	s.addToast(collectionBatchToast("已随机播放 "+strconv.Itoa(len(items))+" 首", skipped), notice.Success)
 }
 
-// viewCollectionStar 是「收藏 / 已收藏」幽灵键（原型 `data-act="subscribe"`）。
-//
-// 不画：系列（B 站没有收藏系列这个动作）、自己建的收藏夹（原型 `c.mine`）。
+// viewCollectionStar 是「收藏 / 已收藏」幽灵键。
 func (s *Shell) viewCollectionStar(c *ui.Context, p *collectionPage, info app.CollectionInfo) {
 	if p.ref.Type == bili.CollectionSeries || s.collectionMine(info) {
 		return
@@ -324,13 +367,12 @@ func (s *Shell) viewCollectionStar(c *ui.Context, p *collectionPage, info app.Co
 	if info.Faved {
 		label, icon, tip = "已收藏", "check", "取消收藏"
 	}
-	if s.withTip(c, pud.Button(c, "col:fav", pud.Ghost, pud.Std, label, icon), tip).Clicked() {
+	if s.withTip(c, pud.Button(c, "col:fav", pud.Ghost, pud.Sm, label, icon), tip).Clicked() {
 		s.setCollectionFav(p, !info.Faved)
 	}
 }
 
-// collectionMoreItems 是 ⋯ 菜单：原型的「编辑收藏夹 / 复制链接 / 全部加入队列 / 删除收藏夹」，
-// 加上本仓库原有的「清除失效内容 / 从侧栏移除」（服务层能力保留）。
+// collectionMoreItems 是 ⋯ 菜单：保留全部已有能力（编辑、复制链接、全部入队、下载、清失效、删除、从侧栏移除）。
 func (s *Shell) collectionMoreItems(p *collectionPage) []collectionMenuItem {
 	info := s.app.Collection(p.ref)
 	items := []collectionMenuItem{}
@@ -350,7 +392,7 @@ func (s *Shell) collectionMoreItems(p *collectionPage) []collectionMenuItem {
 // viewCollectionMore 是 ⋯ 圆键和它的菜单。
 func (s *Shell) viewCollectionMore(c *ui.Context, p *collectionPage) {
 	items := s.collectionMoreItems(p)
-	s.withTip(c, pud.RoundButton(c, "col:more", pud.Ghost, pud.Std, "more", "更多"), "更多").
+	s.withTip(c, pud.RoundButton(c, "col:more", pud.Ghost, pud.Sm, "more", "更多"), "更多").
 		Menu(func(m *ui.Menu) {
 			for _, it := range items {
 				if m.Item(it.label).Chosen() {
@@ -372,30 +414,29 @@ func collectionLink(ref app.CollectionRef) string {
 	}
 }
 
-// viewCollectionSort 是排序下拉（原型 `.select`：高 36、描边 line-strong、surface-2 底）。
-// 排序是接口排的，换档后整个换列表（见 `setCollectionSort`）。
+// viewCollectionSort 是服务端排序下拉（与表头列排序保持同步）。
 func (s *Shell) viewCollectionSort(c *ui.Context, p *collectionPage) {
 	t := c.Theme()
 	pl := tok.Of(t)
 	sel := ui.SelectBase[bili.CollectionSort](c, &p.sort)
 
-	trigger := sel.Trigger.Height(tok.SelectH).Radius(tok.R8).
-		Padding(space.None, space.Px10, space.None, space.Px12).Gap(space.Px8).AlignItems(ui.Center).
-		Background(pl.Surface2).MinWidth(scale.Font(c, collectionSortMinW)).Shrink(0)
-	border := pl.LineStrong
+	trigger := sel.Trigger.Height(30).Radius(tok.R6).
+		Padding(space.None, space.Px8, space.None, space.Px10).Gap(space.Px6).AlignItems(ui.Center).
+		Background(pl.Surface).MinWidth(scale.Font(c, collectionSortMinW)).Shrink(0)
+	border := pl.Line
 	if trigger.Hovered() {
-		border = pl.Text3
+		border = pl.LineStrong
 	}
 	trigger = trigger.Border(1, border).Transition(motion.Fade).Label("排序：" + p.sort.Label())
 	trigger.Children(func() {
-		ui.Text(c, p.sort.Label()).FontSize(scale.Font(c, scale.Size13)).TextColor(pl.Text).SingleLine()
-		ui.Icon(c, pud.Icon("down")).FontSize(14).TextColor(pl.Text3)
+		ui.Text(c, p.sort.Label()).FontSize(scale.Font(c, scale.Size12)).TextColor(pl.Text).SingleLine()
+		ui.Icon(c, pud.Icon("down")).FontSize(13).TextColor(pl.Text3)
 	})
 
 	sel.Popup(func(panel ui.Element) {
 		popupMenuPanel(t, panel.Padding(space.Px8))
 		for _, sort := range bili.CollectionSorts {
-			item := sel.Item(sort).Padding(space.Px8, space.Px10).Radius(tok.R8).Gap(space.Px16).AlignItems(ui.Center)
+			item := sel.Item(sort).Padding(space.Px8, space.Px10).Radius(tok.R6).Gap(space.Px16).AlignItems(ui.Center)
 			if item.Highlighted() {
 				item = item.Background(pl.Hover)
 			}
@@ -410,17 +451,15 @@ func (s *Shell) viewCollectionSort(c *ui.Context, p *collectionPage) {
 		}
 	})
 
-	// 判据是「下拉那一档」和「列表是按哪一档建的」不一样，不是 `Changed()`
-	// （重画 / 切回来时那一帧已经过去，列表会永远停在旧排序）。
 	if p.sort != p.listSort {
 		s.setCollectionSort(p)
 	}
 }
 
-// collectionSearchLabelText 是搜索框的占位字（原型「搜索标题/UP主名称」）。
-const collectionSearchLabelText = "搜索标题/UP主名称"
+// collectionSearchLabelText 是歌单内筛选输入框的占位字（对齐原型「在歌单内筛选…」）。
+const collectionSearchLabelText = "在歌单内筛选…"
 
-// viewCollectionSearch 是列表内搜索（原型 `.mini-search`：高 32 胶囊、surface-2 底）。
+// viewCollectionSearch 是列表内联筛选框（原型 `.inline-search`）。
 //
 // 筛是接口筛的，回车立刻搜，防抖 500ms（`collectionSearchChanged`）。
 // 合集 / 系列接口没有 keyword：框画出来但禁用，说明走无障碍描述。
@@ -431,7 +470,7 @@ func (s *Shell) viewCollectionSearch(c *ui.Context, p *collectionPage) {
 		p.pendingSince = time.Time{}
 		p.submitted = false
 	}
-	in := pud.MiniSearch(c, "col:filter", &p.draft, collectionSearchLabelText, 140)
+	in := studioInlineSearch(c, "col:filter", &p.draft, collectionSearchLabelText, 210)
 	if !supported {
 		in.Disabled(true).Description(collectionSearchUnsupportedTip)
 		return
@@ -442,7 +481,7 @@ func (s *Shell) viewCollectionSearch(c *ui.Context, p *collectionPage) {
 	}
 }
 
-// collectionBulkText 把批量条上的「已选 N 首」拼出来（原型 `.batch`）。
+// collectionBulkText 把批量条上的「已选 N 首」拼出来。
 func collectionBulkText(n int) string { return "已选 " + strconv.Itoa(n) + " 首" }
 
 var _ = strings.TrimSpace

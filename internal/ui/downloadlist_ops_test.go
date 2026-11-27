@@ -61,22 +61,22 @@ func TestTheFiveOperationsShowWhereBiuShowsThem(t *testing.T) {
 			}
 		}
 		// 清空是五种操作里唯一一个不属于某一行的，它在页头。
-		if !shows(tt, "清空全部") {
-			t.Errorf("%q 那一行看不到页头上的「清空全部」，文字有 %q", c.status, tt.Texts())
+		if !shows(tt, "清空记录") {
+			t.Errorf("%q 那一行看不到页头上的「清空记录」，文字有 %q", c.status, tt.Texts())
 		}
 	}
 }
 
-// TestClearingIsGreyWhenThereIsNothingToClear 空的时候页头不摆「清空全部」。
+// TestClearingIsGreyWhenThereIsNothingToClear 空的时候页头不摆「清空记录」。
 //
-// 原型 `PAGES.downloads`：`S.downloads.length ? <div class="actions">…清空全部…</div> : ”`，
+// 原型 `PAGES.downloads`：`S.downloads.length ? <div class="actions">…清空记录…</div> : ”`，
 // 一条记录都没有时整排操作键都不画（比"灰着"更干脆：一颗按了没反应的键最难解释）。
 // 名字沿用旧的，台账里登记的就是它。
 func TestClearingIsGreyWhenThereIsNothingToClear(t *testing.T) {
 	s, tt := newDownloads(t)
 
-	if shows(tt, "清空全部") {
-		t.Errorf("空着的时候页头上不该摆「清空全部」（原型：没有记录就没有操作键），文字有 %q", tt.Texts())
+	if shows(tt, "清空记录") {
+		t.Errorf("空着的时候页头上不该摆「清空记录」（原型：没有记录就没有操作键），文字有 %q", tt.Texts())
 	}
 	if shows(tt, "打开文件夹") {
 		t.Errorf("空着的时候页头上不该摆「打开文件夹」，文字有 %q", tt.Texts())
@@ -326,12 +326,12 @@ func TestClearingAsksFirstAndThenEmptiesTheQueue(t *testing.T) {
 		newTask("歌 乙", download.StatusPaused, dlProgress, 50),
 	)
 
-	if err := tt.Click("清空全部"); err != nil {
+	if err := tt.Click("清空记录"); err != nil {
 		t.Fatal(err)
 	}
 	dlFrame(tt)
 	if !shows(tt, "确认清空吗？") {
-		t.Fatalf("按了「清空全部」没有弹出确认框，文字有 %q", tt.Texts())
+		t.Fatalf("按了「清空记录」没有弹出确认框，文字有 %q", tt.Texts())
 	}
 	if !tt.HasText("其中 1 条还没下完") {
 		t.Errorf("确认框没有说清半成品也会被删掉，文字有 %q", tt.Texts())
@@ -498,7 +498,7 @@ func TestTheEmptyListStillSaysWhyItIsEmpty(t *testing.T) {
 		t.Errorf("空着的时候没有画出「怎么才能不空」%q，文字有 %q", want.Hint, tt.Texts())
 	}
 	// 页头还在：不然用户连这一页是哪儿都认不出来。
-	if !shows(tt, "下载记录") {
+	if !shows(tt, "下载管理") {
 		t.Errorf("空着的时候连页标题都没了，文字有 %q", tt.Texts())
 	}
 	// ⚠️ 空着的时候**不该**有那五个列名：一张空表格画出来是五个列名加一片白，

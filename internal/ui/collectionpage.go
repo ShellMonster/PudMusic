@@ -1,33 +1,20 @@
-// 歌单内容页：Biu 的 `/collection/{id}`（收藏夹 / 合集 / 系列同一页）。
+// 歌单内容页：`/collection/{id}`（收藏夹 / 合集 / 系列同一页）。
 //
-// # 这一页摆什么
+// 声学工作台改版（Wave 3B）：
+//   - 顶部紧凑 Hero 头图（156×156 圆角封面、Eyebrow、粗体无衬线标题、等宽元信息、主次动作键）
+//   - 工具条（服务端排序下拉 + 歌单内联筛选）
+//   - 响应式专业曲目表格（点击列头排序、自动按主舞台剩余宽收起次要列绝不把标题压成 0 宽、
+//     第 1 行标题、第 2 行音质/多P/MV角标 + UP 主、Cmd/Ctrl + Shift 直接多选、浮动胶囊批量条）
 //
-//	头图区     封面、标题、简介、类型 + 条目数、创建者
-//	操作条     播放全部 / 添加到播放列表 / 收藏星标 / ⋯ 菜单 / 排序下拉 / 多选开关
-//	列表       `widgets/list` 的 PagedList（虚拟滚动 + 定高的行 + 行身份）
-//	批量操作条 多选态才出现（`collectionbatch.go`）
-//
-// 结构照 Biu 的 `src/pages/video-collection/favorites/index.tsx` 的
-// `<Header />` + `<Operations />` + 列表三段，文案也照抄那边（见各处注释）。
-//
-// 这个文件管**这一页长什么样**：拉什么、画在哪、什么排序。多选和批量在
-// `collectionbatch.go`（那是「用户一次动了几首」，和摆法是两件事）。
-//
-// # 最要紧的一条：行身份
-//
-// 🔴 铁律四：这一页的行身份是**B 站那条内容的 id + 类型**（`mediaKey`），
-// 不是序号。自动续拉往列表尾部追加（序号不动，序号够用），但**换排序 / 删除
-// 之后整个列表重来**——序号在那种情况下整体错配，用户勾着的那一批会变成
-// 另一批。
-//
-// # 这一页外面包着 Guard
-//
-// 页级那一道在 `router.go` 的 `Shell.page`（整页崩了换错误页）；
-// 列表控件自己还有一道（`list.PagedList` 的 guard.Wrap）。两道不重复。
+// 🔴 铁律四：行身份始终是 `mediaKey(m)`（`bili:<id>:<type>`），绝不用序号。
 package ui
 
 import (
+	"cmp"
 	"context"
+	"log"
+	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,6 +23,10 @@ import (
 	"github.com/ShellMonster/PudMusic/internal/app"
 	"github.com/ShellMonster/PudMusic/internal/notice"
 	"github.com/ShellMonster/PudMusic/internal/service/bili"
+	"github.com/ShellMonster/PudMusic/internal/ui/guard"
+	"github.com/ShellMonster/PudMusic/internal/ui/rowkey"
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/flat"
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/imgcache"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/leading"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/list"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/pud"
@@ -46,91 +37,36 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// collectionMatch 是这一页的路由模式，和 routes 表里登记的是同一个字符串。
-//
-// 拿来和 `Route.Match` 比，而不是拿 `routes[10]`：那条表一改顺序，这里跟着
-// 错，而且错得很安静——歌单内容页退回占位页，没人看得出来（理由同
-// `searchPath`）。
 const collectionMatch = "/collection/{id}"
-
-// collectionPathPrefix 是这一页的路径前缀，和 collectionMatch 对得上。
-//
-// 它同时是 `collectionPath`（侧栏点进去的那条）的前半截——两边必须一样，
-// 所以定义放一处。
 const collectionPathPrefix = "/collection/"
-
-// collectionTypeQuery 是 URL 上写容器类型的那一个键。
-//
-// ⚠️ 默认值是「收藏夹」，和 Biu 的 `Number(type || CollectionType.Favorite)`
-// 一致。侧栏点进来的收藏夹不带这个参数（见 `collectionPath`），所以默认那一
-// 支是最常走的一支。
 const collectionTypeQuery = "type"
 
-// confirmKind 是「当前等着用户确认的是哪件事」。
 type confirmKind uint8
 
 const (
-	// confirmNone 没有要确认的。
 	confirmNone confirmKind = iota
-	// confirmDelete 是批量删除。
 	confirmDelete
-	// confirmDownload 是批量下载。
 	confirmDownload
-	// confirmClearInvalid 是「清除失效内容」。
 	confirmClearInvalid
-	// confirmDeleteFolder 是「把 B 站上这个收藏夹删掉」。
 	confirmDeleteFolder
-	// confirmForgetFolder 是「只从本地记录里拿掉这一行」。
 	confirmForgetFolder
 )
 
-// confirmRequest 是「要不要用户点一下确认」。
 type confirmRequest struct {
-	kind confirmKind
-	open bool
-	// count 是这件事会作用在多少条上。放在确认框的标题里——
-	// 「确认删除选中的 3 首吗」比「确认删除吗」有用得多。
+	kind  confirmKind
+	open  bool
 	count int
-	// only 是「只作用在勾上的那些」（true）还是「当前已经加载出来的全部」
-	// （false，⋯ 菜单的「下载全部」走那条）。
-	only bool
-	// name 是「动的是哪一个收藏夹」。**批量那两种是空的**——它们说的不是容器。
-	//
-	// 🔴 它必须进标题：删整个收藏夹和删一批歌是两件事，而同一个词（「删掉」）
-	// 配一个「吗」是最容易让人按错确认的那种框。规格点名了这一条
-	// （issue #100：「删除的确认弹窗说清删的是哪一个收藏夹」）。
-	name string
+	only  bool
+	name  string
 }
 
-// collectionMenuItem 是 ⋯ 菜单里的一项。
-//
-// 是 `favMenuAction` 的别名而不是新的一份结构体：两项的形状一样
-// （一个键 + 一个字），而多一份就多一处「两份菜单项表各自漂移」的地方。
 type collectionMenuItem = favMenuAction
 
-// mediaKey 是这个页面上**一行歌的身份**。
-//
-// 🔴 铁律四：这一页的行身份必须是「B 站那条内容的 id + 类型」，不能是序号。
-// 两条理由各占一半：
-//
-//   - 自动续拉在**尾部**追加（序号不动，序号够用）；
-//   - 但**删除之后整页重来**——翻到第 800 首的用户勾了 12 首，删掉第 3 首
-//     之后整个列表的序号前移一位，那 12 个序号集体指到了别的歌上。
-//
-// 带 Type 是因为 B 站的 resource id 只在类型内唯一（同 id 的音频和视频能
-// 撞上），而批量删除要的正是 `id:type` 这一对（见 `bili.RemoveCollectionMedias`）。
+// mediaKey 是这个页面上一行歌的稳定唯一身份（铁律四）。
 func mediaKey(m bili.Media) string {
 	return "bili:" + strconv.FormatInt(m.ID, 10) + ":" + strconv.Itoa(m.Type)
 }
 
-// mediaIndex 是「行身份 → 那一条的完整信息」。
-//
-// 为什么单独一把锁：写它的是**后台拉页的 goroutine**（Fetcher 在那里跑），
-// 读它的是界面线程。不上锁 `-race` 一定红，而这种红是偶发的、指向一个
-// 「谁也不知道为什么会碰同一张表」的协程。
-//
-// 为什么需要它：批量删除要的是 B 站的 `resource id + type`，而列表里那一行
-// 只有给人看的字段——`list.Music` 那一层不认识 B 站（它连本地文件都画）。
 type mediaIndex struct {
 	mu sync.RWMutex
 	m  map[string]bili.Media
@@ -152,124 +88,654 @@ func (x *mediaIndex) get(key string) (bili.Media, bool) {
 	return m, ok
 }
 
-// reset 清空。换了排序或者删完一整页时调——旧的那批已经不在列表里了。
-//
-// ⚠️ 正在途的那一次拉页还可能往里写（Reload 只作废结果、不掐死 goroutine）。
-// 那样写进去的是同 id 同 type 的那一条，而那个值跟排序无关，所以补写一次
-// 无害；`reset` 之后表是空的这一层语义不受影响。
 func (x *mediaIndex) reset() {
 	x.mu.Lock()
 	x.m = nil
 	x.mu.Unlock()
 }
 
-// collectionPage 是这一页此刻的全部状态。
-//
-// **只由界面线程读写**（铁律一）。挂在外壳上（`Shell.collection`），换容器时
-// 整个换掉。
+// ── 歌单分页与声学工作台表格列表 ─────────────────────────────────────────────
+
+type (
+	collectionLeadKey   struct{}
+	collectionFooterKey struct{}
+)
+
+// collectionList 封装歌单分页引擎、底层 `list.SwitchView`（兼容网格模式与既有只读测试）
+// 以及列表/紧凑模式下的声学工作台响应式虚拟表格。
+type collectionList struct {
+	s      *Shell
+	page   *collectionPage
+	acts   list.Actions
+	surf   *list.SwitchView
+	pager  *list.Pager[list.Music, struct{}]
+	keep   func(list.Music) bool
+	empty  func(c *ui.Context)
+	drawFn func(c *ui.Context)
+
+	// 界面线程状态
+	items    []list.Music
+	hidden   int
+	duration time.Duration
+	rev      int
+	shownRev int
+	lead     *list.Lead
+	layout   list.View
+	insetX   float32
+
+	// 声学工作台列表态虚拟滚动状态
+	state   ui.ListState
+	scroll  ui.ScrollState
+	sel     int
+	keys    list.KeyboardMode
+	rowKeys rowkey.Memo[string, any]
+	durText rowkey.Memo[time.Duration, string]
+	cntText rowkey.Memo[int64, string]
+	ownTip  rowkey.Memo[string, string]
+	width   float32
+}
+
+func newCollectionListEngine(s *Shell, p *collectionPage, acts list.Actions,
+	fetch list.Fetcher, keep func(list.Music) bool) *collectionList {
+	cl := &collectionList{
+		s:      s,
+		page:   p,
+		acts:   acts,
+		surf:   list.NewSwitchView(s.images, acts),
+		keep:   keep,
+		sel:    -1,
+		layout: list.ViewList,
+	}
+	cl.keys.SetUpAtTop(acts.FocusOut)
+	cl.pager = list.NewPager[list.Music, struct{}](
+		func(ctx context.Context, pageNo, _ int, _ struct{}) (list.PagerPage[list.Music], error) {
+			pg, err := fetch(ctx, pageNo)
+			return list.PagerPage[list.Music]{Items: pg.Songs, HasMore: pg.HasMore}, err
+		},
+		func(m list.Music) string { return m.ID },
+		func() struct{} { return struct{}{} },
+	)
+	cl.pager.SetApply(func(pg list.PagerPage[list.Music]) int {
+		for _, m := range pg.Items {
+			cl.duration += m.Duration
+			if cl.keep != nil && !cl.keep(m) {
+				cl.hidden++
+				continue
+			}
+			cl.items = append(cl.items, m)
+		}
+		cl.rev++
+		cl.syncSurf()
+		return len(pg.Items)
+	})
+	cl.pager.SetFailureHandler(func(page int, _ list.PagerTrigger, err error) {
+		if cl.acts.Notify != nil {
+			cl.acts.Notify("第 "+strconv.Itoa(page)+" 页加载失败："+bili.Friendly(err), notice.Danger)
+		}
+	})
+	cl.drawFn = guard.Wrap(cl.view, cl.onPanic)
+	return cl
+}
+
+func (cl *collectionList) onPanic(rec any) {
+	log.Printf("pudmusic: 歌单列表画崩了：%v\n%s", rec, debug.Stack())
+	cl.pager.Invalidate()
+}
+
+func (cl *collectionList) syncSurf() {
+	if cl.rev != cl.shownRev {
+		cl.surf.SetSongs(cl.items)
+		cl.shownRev = cl.rev
+	}
+}
+
+func (cl *collectionList) List() *list.List                { return cl.surf.List() }
+func (cl *collectionList) SetSelection(sel list.Selection) { cl.surf.SetSelection(sel) }
+func (cl *collectionList) SetEmptyView(fn func(*ui.Context)) {
+	cl.empty = fn
+	cl.surf.SetEmptyView(fn)
+}
+func (cl *collectionList) SetColumns(cols list.Columns) { cl.surf.SetColumns(cols) }
+func (cl *collectionList) SetView(v list.View) {
+	cl.layout = v
+	cl.surf.SetView(v)
+}
+func (cl *collectionList) Layout() list.View              { return cl.layout }
+func (cl *collectionList) SetAlbumMode(m pud.AlbumMode)   { cl.surf.List().SetAlbumMode(m) }
+func (cl *collectionList) SetInsetX(x float32)            { cl.insetX = x; cl.surf.SetInsetX(x) }
+func (cl *collectionList) SetLead(l *list.Lead)           { cl.lead = l; cl.surf.SetLead(l) }
+func (cl *collectionList) Header(c *ui.Context, k string) { cl.surf.Header(c, k) }
+
+func (cl *collectionList) Paged() list.Paged {
+	st := cl.pager.Status()
+	return list.Paged{
+		Page:     st.Page,
+		Loaded:   len(cl.items),
+		Hidden:   cl.hidden,
+		Duration: cl.duration,
+		HasMore:  st.HasMore,
+		Loading:  st.Loading,
+		Err:      st.Err,
+	}
+}
+
+func (cl *collectionList) First() (list.Music, bool) {
+	if len(cl.items) == 0 {
+		return list.Music{}, false
+	}
+	return cl.items[0], true
+}
+
+func (cl *collectionList) Selected() (list.Music, bool) {
+	if cl.layout == list.ViewCard {
+		return cl.surf.Selected()
+	}
+	shown := cl.visibleItems()
+	if cl.sel < 0 || cl.sel >= len(shown) {
+		return list.Music{}, false
+	}
+	return shown[cl.sel], true
+}
+
+func (cl *collectionList) SelectFirst() {
+	if cl.layout == list.ViewCard {
+		cl.surf.SelectFirst()
+		return
+	}
+	if len(cl.items) > 0 {
+		cl.sel = 0
+	}
+}
+
+func (cl *collectionList) ScrollOffset() float32 {
+	if cl.layout == list.ViewCard {
+		return cl.surf.ScrollOffset()
+	}
+	return cl.scroll.Y
+}
+
+func (cl *collectionList) ScrollTop() {
+	cl.scroll.Y = 0
+	cl.state.ScrollTo(0, ui.Start)
+	cl.surf.SetScroll(&cl.scroll)
+}
+
+func (cl *collectionList) Reload() {
+	cl.pager.Reset()
+	cl.items = nil
+	cl.hidden = 0
+	cl.duration = 0
+	cl.sel = -1
+	cl.rev++
+	cl.syncSurf()
+	cl.ScrollTop()
+	cl.pager.Reload()
+}
+
+func (cl *collectionList) Sync(c *ui.Context) {
+	cl.pager.Sync(c.Services())
+	cl.syncSurf()
+}
+
+func (cl *collectionList) TakeFocus() {
+	if cl.layout == list.ViewCard {
+		cl.surf.TakeFocus()
+		return
+	}
+	if len(cl.items) > 0 {
+		cl.sel = 0
+	}
+	cl.state.Handle.Focus()
+}
+
+func (cl *collectionList) View(c *ui.Context) {
+	if cl.acts.Focus != nil {
+		cl.acts.Focus(cl)
+	}
+	cl.drawFn(c)
+}
+
+// visibleItems 返回经当前列头本地排序后的可见曲目（无本地排序时零分配原样返回）。
+func (cl *collectionList) visibleItems() []list.Music {
+	st := cl.page.tableSort
+	if st.key == studioSortNone || len(cl.items) <= 1 {
+		return cl.items
+	}
+	out := make([]list.Music, len(cl.items))
+	copy(out, cl.items)
+	slices.SortStableFunc(out, func(a, b list.Music) int {
+		var d int
+		switch st.key {
+		case studioSortTitle:
+			d = strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title))
+		case studioSortCol4:
+			d = cmp.Compare(a.PubTime.UnixNano(), b.PubTime.UnixNano())
+		case studioSortDuration:
+			d = cmp.Compare(a.Duration, b.Duration)
+		}
+		if !st.asc {
+			return -d
+		}
+		return d
+	})
+	return out
+}
+
+func (cl *collectionList) view(c *ui.Context) {
+	cl.Sync(c)
+
+	// 网格卡片模式沿用既有 SwitchView 网格。
+	if cl.layout == list.ViewCard {
+		cl.surf.SetScroll(&cl.scroll)
+		cl.surf.View(c)
+		cl.afterFrame(true)
+		return
+	}
+
+	pg := cl.Paged()
+	shown := cl.visibleItems()
+	hasLead := cl.lead != nil
+	leadOff := 0
+	if hasLead {
+		leadOff = 1
+	}
+	hasFooter := (len(shown) > 0 && (pg.HasMore || pg.Err != nil)) || (len(shown) == 0 && (pg.Loading || pg.Err != nil))
+	totalRows := leadOff + len(shown)
+	if hasFooter {
+		totalRows++
+	}
+
+	// 🔴 铁律四：行身份是 `mediaKey`（m.ID），不是序号。
+	cl.state.Key = func(row int) any {
+		if hasLead && row == 0 {
+			return collectionLeadKey{}
+		}
+		idx := row - leadOff
+		if idx >= 0 && idx < len(shown) {
+			return cl.rowKeys.At(idx, shown[idx].ID, func(id string) any { return id })
+		}
+		return collectionFooterKey{}
+	}
+
+	// ui.List 的选中行索引包含 Lead 偏移，双向换算到曲目下标。
+	listSel := -1
+	if cl.sel >= 0 && cl.sel < len(shown) {
+		listSel = cl.sel + leadOff
+	}
+	cl.state.Selected = &listSel
+
+	w := cl.width
+	if w <= 0 {
+		w = max(cl.s.stageContentWidth(c)-2*cl.insetX, 320)
+	}
+	cols := calcStudioTableCols(w, 128, 100, 96)
+
+	el := ui.List(c, &cl.state, totalRows).
+		Grow(1).FillWidth().
+		FocusRing(cl.sel < 0).
+		HandleInput(func(ev ui.InputEvent) bool {
+			cl.keys.Input(ev)
+			if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyC && ev.Mods == ui.Cmd && cl.acts.Copy != nil {
+				if m, ok := cl.Selected(); ok {
+					cl.acts.Copy(m.Title)
+					return true
+				}
+			}
+			return false
+		}).
+		Rows(func(r ui.ListRow) {
+			if hasLead && r.Index == 0 {
+				ui.Column(c).Key("collection:lead-wrap").FillWidth().AlignItems(ui.Stretch).
+					Background(c.Theme().Background).Children(func() {
+					leadBox := ui.Column(c).Key("collection:lead").Label(cl.lead.Label).FillWidth().AlignItems(ui.Stretch).
+						HandleInput(func(ev ui.InputEvent) bool {
+							if ev.Kind == ui.InputPointerDown && ev.Button == 0 {
+								if ev.Clicks >= 2 && cl.lead.OnDoubleClick != nil {
+									cl.lead.OnDoubleClick()
+									return true
+								}
+								if cl.lead.OnClick != nil {
+									cl.lead.OnClick()
+								}
+							}
+							return false
+						})
+					leadBox.Children(func() {
+						cl.lead.Draw(c)
+					})
+					// 列头放在 leadBox 之外：连点两次列头切换升降序时不会误触发页头双击播歌。
+					ui.Column(c).FillWidth().PaddingX(cl.insetX).Margin(space.Px6, space.None, space.Px2, space.None).Children(func() {
+						studioTableHeader(c, "collection:header", cols, studioHeadOpts{
+							col3Label: "播放 / 来源",
+							col4Label: collectionTimeTitle(cl.page.ref.Type),
+							sortable:  true,
+							sort:      &cl.page.tableSort,
+						})
+					})
+				})
+				return
+			}
+
+			idx := r.Index - leadOff
+			if idx >= 0 && idx < len(shown) {
+				cl.viewTrackRow(c, r, shown, idx, cols)
+				return
+			}
+
+			// 末尾哨兵行（加载中 / 加载失败点此重试）。
+			ui.Column(c).Key("collection:footer").FillWidth().PaddingX(cl.insetX).Children(func() {
+				cl.viewFooter(c, pg)
+			})
+		}).
+		TrackScroll(&cl.scroll)
+
+	if b := el.Bounds(); b.W > 0 {
+		cl.width = max(b.W-2*cl.insetX, 260)
+	}
+
+	// 将列表游标写回曲目下标（点 Lead 落到第一首）。
+	if listSel >= leadOff && listSel < leadOff+len(shown) {
+		cl.sel = listSel - leadOff
+	} else if hasLead && listSel == 0 && len(shown) > 0 {
+		cl.sel = 0
+	}
+	cl.keys.Moved(cl.sel)
+
+	cl.afterFrame(false)
+	list.BackToTop(c, cl.scroll.Y, cl.ScrollTop)
+}
+
+func (cl *collectionList) viewTrackRow(c *ui.Context, r ui.ListRow, shown []list.Music, idx int, cols studioTableCols) ui.Element {
+	m := shown[idx]
+	t := c.Theme()
+	p := cl.page
+	raw, hasRaw := p.media.get(m.ID)
+	playing := cl.acts.IsPlaying != nil && cl.acts.IsPlaying(m.Item)
+	paused := playing && !cl.s.app.IsPlaying(m.Item)
+
+	liked := false
+	if cl.acts.FavoriteInBound != nil && !m.Item.Invalid {
+		liked, _ = cl.acts.FavoriteInBound(m.Item)
+	}
+
+	idxStr := strconv.Itoa(idx + 1)
+	if idx+1 < 10 {
+		idxStr = "0" + idxStr
+	}
+
+	parts := 0
+	hasMV := false
+	quality := ""
+	if hasRaw && !m.Item.Invalid {
+		parts = raw.Page
+		if raw.Type == 2 {
+			hasMV = true
+		} else if raw.Type == 12 {
+			quality = "无损"
+		}
+	}
+
+	col3 := cl.cntText.At(idx, m.View, list.PlayCountText)
+	if col3 != "" {
+		col3 += " 播放"
+	} else if hasRaw && raw.Type == 12 {
+		col3 = "音频投稿"
+	} else {
+		col3 = "B 站投稿"
+	}
+
+	col4 := list.PubTimeText(m.PubTime, cl.s.now())
+	ownerTip := ""
+	if cl.acts.OpenOwner != nil && m.Item.ArtistMid > 0 {
+		ownerTip = cl.ownTip.At(idx, m.Owner, list.OwnerTipText)
+	}
+
+	picked := p.picked[m.ID]
+	rd := studioRowData{
+		Index:     idxStr,
+		Title:     m.Title,
+		Artist:    m.Owner,
+		OwnerTip:  ownerTip,
+		OwnerMid:  m.Item.ArtistMid,
+		OwnerActs: cl.acts,
+		Duration:  cl.durText.At(idx, m.Duration, clockText),
+		Quality:   quality,
+		Parts:     parts,
+		HasMV:     hasMV,
+		Invalid:   m.Item.Invalid,
+		Col3Text:  col3,
+		Col4Text:  col4,
+		Playing:   playing,
+		Paused:    paused,
+		Selected:  picked,
+		Chosen:    r.Selected(),
+		Multi:     p.multi,
+		Checked:   picked,
+		Compact:   cl.layout == list.ViewCompact,
+		Dim:       m.Item.Invalid,
+		ShowLike:  !m.Item.Invalid && cl.acts.SetFavorite != nil,
+		Liked:     liked,
+		ShowNext:  !m.Item.Invalid,
+		Menu:      func(mn *ui.Menu) { cl.buildRowMenu(mn, shown, idx) },
+		Cover: func(c *ui.Context, cw, ch, radius float32) {
+			imgcache.ViewTitledRadius(c, cl.s.images, m.Cover, m.Title, cw, ch, radius)
+		},
+	}
+
+	rd.RowWire = func(row ui.Element) ui.Element {
+		row = row.ContextMenu(func(mn *ui.Menu) { cl.buildRowMenu(mn, shown, idx) }).
+			HandleInput(func(ev ui.InputEvent) bool {
+				if ev.Kind != ui.InputPointerDown || ev.Button != 0 {
+					return false
+				}
+				// 桌面 Cmd/Ctrl 单选与 Shift 区间多选直接生效。
+				if ev.Mods&(ui.Super|ui.Ctrl|ui.Shift) != 0 {
+					return cl.s.pickRowVisibleWithMods(p, shown, idx, ev.Mods)
+				}
+				cl.sel = idx
+				if ev.Clicks >= 2 && !m.Item.Invalid && cl.acts.PlayNow != nil {
+					cl.acts.PlayNow(m.Item)
+					return true
+				}
+				return false
+			})
+		return list.SelectedRow(row, t, r.Selected(), row.Hovered(), cl.keys.On() && list.Focused(c, &cl.state))
+	}
+
+	var ev studioRowEvents
+	wrap := ui.Row(c).Key("col-wrap:" + m.ID).FillWidth().PaddingX(cl.insetX).Children(func() {
+		ev = studioTrackRow(c, "col-row:"+m.ID, rd, cols)
+	})
+	if ev.Hovered && cl.acts.PrefetchFavorite != nil {
+		cl.acts.PrefetchFavorite(m.Item)
+	}
+	switch {
+	case ev.Check:
+		if p.picked[m.ID] {
+			delete(p.picked, m.ID)
+		} else {
+			p.picked[m.ID] = true
+			p.lastPickIdx = idx
+		}
+	case ev.Play && !m.Item.Invalid:
+		cl.playFromVisible(shown, idx)
+	case ev.Like && !m.Item.Invalid && cl.acts.SetFavorite != nil:
+		cl.acts.SetFavorite(m.Item, !liked)
+	case ev.Next && !m.Item.Invalid && cl.acts.PlayNext != nil:
+		cl.acts.PlayNext(m.Item)
+	case ev.Owner && cl.acts.OpenOwner != nil && m.Item.ArtistMid > 0:
+		cl.acts.OpenOwner(m.Item.ArtistMid, m.Owner)
+	}
+	return wrap
+}
+
+func (cl *collectionList) playFromVisible(shown []list.Music, idx int) {
+	if idx < 0 || idx >= len(shown) || cl.acts.Play == nil {
+		return
+	}
+	items := make([]app.Item, 0, len(shown)-idx)
+	for _, m := range shown[idx:] {
+		if !m.Item.Invalid {
+			items = append(items, m.Item)
+		}
+	}
+	if len(items) > 0 {
+		cl.acts.Play(items)
+	}
+}
+
+func (cl *collectionList) buildRowMenu(mn *ui.Menu, shown []list.Music, idx int) {
+	if idx < 0 || idx >= len(shown) {
+		return
+	}
+	m := shown[idx]
+	unplayableNote := app.UnplayableMenuNote(m.Item)
+	canPlay := unplayableNote == "" && !m.Item.Invalid
+	if m.Item.Type == "collection" && m.Item.CollectionID > 0 && cl.acts.OpenCollection != nil {
+		if mn.Item("打开这个合集").Chosen() {
+			cl.acts.OpenCollection(m.Item)
+			return
+		}
+	}
+	switch {
+	case mn.Item("立即播放").Disabled(!canPlay).Chosen():
+		if cl.acts.PlayNow != nil {
+			cl.acts.PlayNow(m.Item)
+		}
+	case mn.Item("从这一首往后听").Disabled(!canPlay).Chosen():
+		cl.playFromVisible(shown, idx)
+	case mn.Item("下一首播放").Disabled(!canPlay).Chosen():
+		if cl.acts.PlayNext != nil {
+			cl.acts.PlayNext(m.Item)
+		}
+	case mn.Item("添加到队列").Disabled(!canPlay).Chosen():
+		if cl.acts.Add != nil {
+			cl.acts.Add([]app.Item{m.Item})
+		}
+	case mn.Item(list.OpenLabel(m.Item)).Chosen():
+		if cl.acts.Open != nil {
+			cl.acts.Open(m.Item)
+		}
+	case mn.Item("收藏").Disabled(m.Item.Invalid).Chosen():
+		if cl.acts.FavSelect != nil {
+			cl.acts.FavSelect(m.Item)
+		}
+	case mn.Item("下载音频").Disabled(!canPlay).Chosen():
+		if cl.acts.Download != nil {
+			cl.acts.Download(m.Item)
+		}
+	case mn.Item("复制歌曲信息").Chosen():
+		if cl.acts.Copy != nil {
+			cl.acts.Copy(m.Title)
+		}
+	}
+	if unplayableNote != "" {
+		mn.Item(unplayableNote).Disabled(true).Chosen()
+	}
+}
+
+func (cl *collectionList) viewFooter(c *ui.Context, pg list.Paged) {
+	if pg.Err != nil {
+		ui.Row(c).FillWidth().Justify(ui.Center).PaddingY(space.Px16).Children(func() {
+			if flat.Button(c, "加载失败，点此重试").Clicked() {
+				cl.pager.Retry()
+			}
+		})
+		return
+	}
+	if len(cl.items) == 0 && pg.Loading && cl.empty != nil {
+		cl.empty(c)
+		return
+	}
+	if pg.Loading || pg.HasMore {
+		ui.Row(c).FillWidth().Justify(ui.Center).PaddingY(space.Px14).Children(func() {
+			ui.Text(c, "正在加载…").FontSize(scale.Font(c, scale.Size12)).TextColor(tok.Of(c.Theme()).Text3)
+		})
+	}
+}
+
+// afterFrame 是三重翻页保障（①首屏 ②滚到底 ③容器没填满自动续拉）。
+func (cl *collectionList) afterFrame(grid bool) {
+	st := cl.pager.PagingState()
+	if !list.MayLoadNext(st) {
+		return
+	}
+	if len(cl.items) == 0 && cl.hidden > 0 {
+		cl.pager.Load(list.PagerRefill)
+		return
+	}
+	if grid {
+		// 网格模式由 SwitchView 渲染，当行数少时自动补屏。
+		if len(cl.items) < 20 {
+			cl.pager.Load(list.PagerRefill)
+		}
+		return
+	}
+	first, last := cl.state.Visible()
+	leadOff := 0
+	if cl.lead != nil {
+		leadOff = 1
+	}
+	rows := leadOff + len(cl.items) + 1
+	d := list.DecideNextPage(st, first, last, rows)
+	if d.Action != list.PagingLoadNext {
+		return
+	}
+	if d.Scrolled {
+		cl.pager.Load(list.PagerScrollEnd)
+		return
+	}
+	cl.pager.Load(list.PagerRefill)
+}
+
+// ── 页面状态 ─────────────────────────────────────────────────────────────────
+
 type collectionPage struct {
 	ref app.CollectionRef
 
-	// list 是下面那个分页列表。
-	list *list.PagedList
+	list *collectionList
 
-	// listSort 是**这个列表是按哪一档排序建的**。
-	//
-	// ⚠️ 它和 `sort` 分开存，是因为排序下拉写的是 `sort`、而列表是拿建它
-	// 当时那个值建的（见 newCollectionList）。不分开的话就没有一个地方能
-	// 判出「下拉变了、列表还没跟上」——表现是选了新排序而内容不变。
-	sort     bili.CollectionSort
-	listSort bili.CollectionSort
-
-	// hideInvalid 是**这个列表是拿哪个「隐藏失效内容」建的**。
-	//
-	// ⚠️ 它和 `listSort` 是同一个道理的第三格：设置改的是全局那一格，而
-	// 列表是拿建它当时那个值建的（过滤器在建的时候就定死了，见
-	// `list.NewPagedFiltered`）——不分开存就没有一个地方能判出「设置变了、
-	// 列表还没跟上」。判据在 `syncCollection`：对不上就 `reloadCollection`。
+	sort        bili.CollectionSort
+	listSort    bili.CollectionSort
+	tableSort   studioSortState
 	hideInvalid bool
 
-	// search 是那一枚会展开的搜索此刻是收着还是开着。
-	search searchButtonState
-
-	// draft 是搜索框里正在敲的字，keyword 是**已经在筛**的那个词。
-	//
-	// 分成两个是因为即时模式每一帧都重画：直接拿框里的字去筛，用户每敲一个
-	// 字就重拉一次（防抖解决的是频率，解决不了「框里的字和生效的词是同一个」
-	// 这个混淆）。理由和 `libraryPage` 的那一份一字不差（见 librarypage.go）。
-	draft, keyword string
-
-	// seenDraft 是上一帧框里的字，pendingSince 是「敲下去、还没发出去」的起点。
-	//
-	// 零值 = 没有待发的搜索。防抖的钟靠 `seenDraft` 重打：用户每敲一个字都要
-	// 重新开始等那 500ms（上游 `useDebounceFn` 也就是这么做的）。
+	search       searchButtonState
+	draft        string
+	keyword      string
 	seenDraft    string
 	pendingSince time.Time
+	submitted    bool
 
-	// submitted 是这一帧搜索框有没有被回车提交。**它必须记在状态上**而不是当成
-	// 一个返回值传下去：画完之后还要拿它判要不要换查询，而那一段和画输入框
-	// 不在同一个闭包里。
-	submitted bool
-
-	// media 是行身份 → 那一条完整信息。见 mediaIndex。
 	media mediaIndex
 
-	// multi 是多选态开着没有。
-	multi bool
+	multi       bool
+	leadSet     bool
+	picked      map[string]bool
+	lastPickIdx int
 
-	// leadSet 是「页内头部装过了没有」。
-	//
-	// ⚠️ **只装一次**（理由同 `upSpace.leadSet`）：`SetLead` 的闭包里读的是
-	// `p`，而 `p` 是每次画的时候现取的——所以闭包不用重装。而**换列表**的时候
-	// （`reloadCollection`）要把它清掉：新列表还没有那块。
-	leadSet bool
-	// picked 是勾上的行身份。
-	//
-	// ⚠️ 它**只装当前列表里有的行**：换排序 / 刷新时整个清空，而列表往后是
-	// 追加的（只会多不会少）。「只增不减」是 `allSelected` 能用长度相等来判
-	// 的前提——集合里混进了已经不在列表里的行，长度就会说谎。
-	picked map[string]bool
-
-	// confirm 是「要不要用户点一下确认」。
 	confirm confirmRequest
 }
 
-// newCollectionPage 建这一页的状态。
-//
-// ⚠️ **不在这里拉第一页**（同 `list.NewPaged` 的理由）：它可能在界面线程
-// 之外被调，那时候既没有唤醒句柄也没有画面。第一页由第一帧的 view 拉。
 func (s *Shell) newCollectionPage(ref app.CollectionRef) *collectionPage {
-	p := &collectionPage{ref: ref, picked: map[string]bool{},
-		hideInvalid: s.app.SettingsSnapshot().HideInvalidMedias}
+	p := &collectionPage{
+		ref:         ref,
+		picked:      map[string]bool{},
+		lastPickIdx: -1,
+		hideInvalid: s.app.SettingsSnapshot().HideInvalidMedias,
+	}
 	p.list = s.newCollectionList(p)
 	p.listSort = p.sort
-	// 元信息在后台拉，头图区这一帧先画占位（见 viewCollectionHeader）。
 	s.app.LoadCollection(ref)
 	return p
 }
 
-// newCollectionList 按当前的排序建一个分页列表。
-//
-// ⚠️ **Fetcher 要的是排序「当时那个值」**，所以这里先拷进局部变量再让闭包
-// 捕获它。闭包直接读 `p.sort` 的话，那一行是在**后台 goroutine** 里读界面
-// 线程的字段：`-race` 直接报，而真机上的表现是「偶尔选了『最多播放』却拉回
-// 『最近收藏』的内容」。
-//
-// **搜索词也是这么拷的**（同一个道理）：词一换，整个列表换掉，而列表是拿建它
-// 当时那个词建的。
-//
-// 换排序时整个换掉列表而不是换 fetcher，同一个道理（换 fetcher 还是闭包读
-// 字段）。
-func (s *Shell) newCollectionList(p *collectionPage) *list.PagedList {
+func (s *Shell) newCollectionList(p *collectionPage) *collectionList {
 	acts := s.collectionActions(p)
-	// hideInvalid 和 sort / keyword 一样拷进局部变量：过滤器在建的时候就
-	// 定死，而字段是界面线程的——闭包直接读它就是后台 goroutine 读界面状态。
 	ref, sort, keyword, media, hide := p.ref, p.sort, p.keyword, &p.media, p.hideInvalid
-	l := list.NewPagedFiltered(s.images, acts, func(ctx context.Context, pageNo int) (list.Page, error) {
+	l := newCollectionListEngine(s, p, acts, func(ctx context.Context, pageNo int) (list.Page, error) {
 		return s.fetchCollectionPage(ctx, ref, sort, keyword, pageNo, media)
 	}, collectionRowFilter(hide))
-	// ⚠️ **「正在加载」那一格由外面递进去**（票 #138）：分页列表自己那一句是
-	// 13px 淡灰缩在列表左上角，而这一页的「没有收藏夹」是居中 15pt 两行。
 	l.SetEmptyView(func(c *ui.Context) {
 		if l.Layout() == list.ViewCard {
 			collectionGridSkeleton(c)
@@ -277,24 +743,15 @@ func (s *Shell) newCollectionList(p *collectionPage) *list.PagedList {
 		}
 		loadingCell("正在加载…")(c)
 	})
-	// 播放量 + 时间两列：这一页两个数都有（`bili.Media.View` / `FavTime` /
-	// `PubTime`）。时间那一列的**表头字和取哪个时间随容器类型变**——两处走
-	// `collectionTimeTitle` / `collectionTimeOf` 这一对，别只改一边。
 	l.SetColumns(list.Columns{
 		PlayCount:    true,
 		PubTime:      true,
 		PubTimeTitle: collectionTimeTitle(p.ref.Type),
 		Now:          s.now,
 	})
-	// 行和表头画原型样式（`pud.TrackRow` / `pud.TrackHead`，多选态序号格换成勾选框）。
 	return l
 }
 
-// collectionRowFilter 把设置那一格翻成列表要的过滤器。
-//
-// 设置关着的时候回 nil（每行都留，和现在一样的行为），开着的时候只留
-// 没失效的行。这一层不认识 `bili`——判的是行模型自己的 `Item.Invalid`，
-// 和行级那一枚「已失效」标签是**同一份口径**（`app.ItemOfMedia`）。
 func collectionRowFilter(hideInvalid bool) func(list.Music) bool {
 	if !hideInvalid {
 		return nil
@@ -302,28 +759,14 @@ func collectionRowFilter(hideInvalid bool) func(list.Music) bool {
 	return func(m list.Music) bool { return !m.Item.Invalid }
 }
 
-// collectionSummary 是这一页「数」的唯一派生：头图区的条数、总时长、操作条
-// 的禁用、空状态判据都读它——不再各自拿 `MediaCount` 和 `l.Len()` 对账。
-//
-// 它每帧从**当前这份列表**的 `Paged` 算一次，重建列表就是新的一份数。
 type collectionSummary struct {
-	// Known 是容器元信息（`CollectionInfo.Loaded`）回来没有。
-	Known bool
-	// Total 是 B 站给的条数（`media_count`）。**不从 Visible+Hidden 反推**：
-	// 表头承诺的是「B 站说这个容器里有几首」，那个数可能过期、搜索也只筛
-	// 当前查询的页——两句各自有出处。
-	Total int
-	// Visible 是画出去的行数；Hidden 是被「隐藏失效内容」滤掉的行数；
-	// Received 是收到过的总数（Visible + Hidden）。
+	Known                     bool
+	Total                     int
 	Visible, Hidden, Received int
-	// Duration 是**收到过的**每一行的时长之和（被滤掉的也算），见
-	// `list.Paged.Duration`。
-	Duration time.Duration
-	// Settled 是「这一份停稳了」（见 `list.Paged.Settled`）。
-	Settled bool
+	Duration                  time.Duration
+	Settled                   bool
 }
 
-// collectionSummary 把「元信息 + 这份列表」摊成上面那份数。
 func (p *collectionPage) summary(info app.CollectionInfo) collectionSummary {
 	pg := p.list.Paged()
 	return collectionSummary{
@@ -333,18 +776,10 @@ func (p *collectionPage) summary(info app.CollectionInfo) collectionSummary {
 	}
 }
 
-// Complete 报「收到过的行已经凑齐了 B 站说的总数」：总时长只在齐了才画，
-// 不齐的话那是个偏小的假数。
 func (c collectionSummary) Complete() bool {
 	return c.Known && c.Total > 0 && c.Received >= c.Total
 }
 
-// HiddenText 是表头那句「已隐藏 N 首失效内容」；一个都没藏时是空串（那一格
-// 不画）。
-//
-// ⚠️ **搜索时要换一个说法**：`Total` 是整个收藏夹的条数，而 `Hidden` 只是
-// 这次搜索结果里被滤掉的那几首——两个数不同口径，拼成一句会让用户以为
-// 「整夹只藏了这么多」。
 func (c collectionSummary) HiddenText(searching bool) string {
 	if c.Hidden <= 0 {
 		return ""
@@ -355,11 +790,6 @@ func (c collectionSummary) HiddenText(searching bool) string {
 	return "已隐藏 " + strconv.Itoa(c.Hidden) + " 首失效内容"
 }
 
-// NoPlayable 报「播放全部 / 随机播放」该不该灰。
-//
-// 两档算灰：B 站明说这一夹是空的（`Known && Total == 0`），或者这一份**停稳了**
-// 而一行可见的都没有（全被滤掉了）。**有一趟在途的不算**——扫到一半先把按钮
-// 灰掉，用户看着的就是「播不了」，而下一页可能就有能播的。
 func (c collectionSummary) NoPlayable() bool {
 	if c.Known && c.Total == 0 {
 		return true
@@ -385,28 +815,9 @@ func collectionGridSkeleton(c *ui.Context) {
 	})
 }
 
-// collectionActions 是这一页列表的操作，比通用那一份多换了「下载」那一项。
-//
-// 🔴 **换的是 Download**：`list.AppActions` 给的是「同步、不补 cid」的那一条
-// （界面线程上一次网络往返都不许有），而**收藏夹的条目不带 cid**——B 站的内容
-// 列表接口只给 `page` 数，不给分 P id（见 `bili.Media`）。不换的话这一页的
-// 「下载音频」按下去每一首都是「还没取到分 P id」，而批量下载却是能用的
-// （那一路在后台补），同一个页面上两件看起来一样的事一个成一个不成。
-//
-// 搜索结果那一页**不换**，是有意的：它的条目同样只有 bvid，而那一页要如实
-// 拒绝「下不了」（见 `list.AppActions` 的注释）。
 func (s *Shell) collectionActions(p *collectionPage) list.Actions {
 	acts := s.listActions()
 	acts.Download = func(it app.Item) { s.downloadLater(it, false, "下载音频") }
-	// ⚠️ **行级入队也要打组标**（票：合集行级操作不带 GroupKey）：双击一首、
-	// 右键「下一首播放 / 从这一首往后听」走的是 `list.Actions` 那几条，
-	// 手里是裸 `Item`——不在这里补上组标的话，那一项进队列时 GroupKey 是
-	// 空的，抽屉没有组头、随机档也不接「同合集的下一集」（`nextGroupLocked`
-	// 第一道判据就是 `GroupKey == ""`）。
-	//
-	// 打标语义和批量入队同一份（`stampGroupItems`）：按「这一首在已加载
-	// 列表里排第几行」给 `GroupIndex`，按「已加载总数」给 `GroupCount`——
-	// 单首入队也是正确的集号，「下一曲」接得上组内下一集。
 	stamp := func(items []app.Item) []app.Item {
 		out := append([]app.Item(nil), items...)
 		s.stampGroupItems(p, out)
@@ -427,13 +838,6 @@ func (s *Shell) collectionActions(p *collectionPage) list.Actions {
 	return acts
 }
 
-// fetchCollectionPage 拉一页内容并翻成列表要的形状，顺带把完整信息记进 media。
-//
-// ⚠️ **跑在后台 goroutine 里**（`list.PagedList` 的 Fetcher），所以它不许碰
-// 界面状态：这里唯一写的东西是 `media`，而它自己带锁（见 mediaIndex）。
-//
-// keyword 是建这个列表时那个词（见 newCollectionList 的注释）：它是**值**，
-// 不是界面字段，所以后台读它不犯铁律一。
 func (s *Shell) fetchCollectionPage(ctx context.Context, ref app.CollectionRef, sort bili.CollectionSort, keyword string, pageNo int, media *mediaIndex) (list.Page, error) {
 	medias, hasMore, err := s.app.LoadCollectionPage(ctx, ref, sort, keyword, pageNo)
 	if err != nil {
@@ -451,31 +855,13 @@ func (s *Shell) fetchCollectionPage(ctx context.Context, ref app.CollectionRef, 
 			Owner:    m.Owner,
 			Duration: m.Duration,
 			Item:     onlineItemOf(m),
-			// 播放量：接口的 `cnt_info.play`（`bili.Media.View`）。音轨那一条
-			// 本来就没有这个数——零值，界面那一格留空（见 `Music.View`）。
-			View: m.View,
-			// 时间那一列画哪个时间**随容器类型变**（上游也是分开的）：
-			//
-			//	收藏夹	`fav_time`（收藏时间，表头写「收藏时间」）
-			//	合集 / 系列	`pubtime`（发布时间，表头写「投稿时间」）
-			//
-			// 拿一个套另一个的话，收藏夹里会写着「投稿时间」而画的是收藏时间
-			// ——用户按它判断新旧，读到的是错的。
-			PubTime: collectionTimeOf(ref.Type, m),
+			View:     m.View,
+			PubTime:  collectionTimeOf(ref.Type, m),
 		})
 	}
 	return list.Page{Songs: songs, HasMore: hasMore}, nil
 }
 
-// collectionTimeOf 是这一条该画进「时间」那一列的时间。
-//
-// 按容器类型分开取，**不拿一个套另一个**（上游也是分开的）：
-//
-//	收藏夹	`fav_time`（上游 `favorites/list.tsx:63`，表头写「收藏时间」）
-//	合集 / 系列	`pubtime`（上游 `collections/list.tsx:75` / `series/list.tsx:84`）
-//
-// 零值照旧传出去（界面上那一格留空）：那一条没给这个时间，编一个
-// 「收藏时间 = 发布时间」比空着更坏。
 func collectionTimeOf(typ bili.CollectionType, m bili.Media) time.Time {
 	if typ == bili.CollectionFavorite {
 		return m.FavTime
@@ -483,9 +869,6 @@ func collectionTimeOf(typ bili.CollectionType, m bili.Media) time.Time {
 	return m.PubTime
 }
 
-// collectionTimeTitle 是时间那一列的表头字。和 `collectionTimeOf` 是同一
-// 件事的两半，**必须一起改**：收藏夹表头写「收藏时间」，合集 / 系列写
-// 「投稿时间」。
 func collectionTimeTitle(typ bili.CollectionType) string {
 	if typ == bili.CollectionFavorite {
 		return "收藏时间"
@@ -493,26 +876,8 @@ func collectionTimeTitle(typ bili.CollectionType) string {
 	return "投稿时间"
 }
 
-// onlineItemOf 把一条 B 站内容翻成播放队列认的那一项。
-//
-// ⚠️ **合集（21）和电影（24）也给 Source="online"**，Type 是 `"collection"`：
-// 它们没有音频流，而 `app.playableOnline` 对这一类会回一句「这一条是
-// 合集/剧集那一类，B 站没有给它们单独的音频流」——那一类**在界面上压根不给
-// 播放入口**（见 `app.UnplayableMenuNote`）。
-//
-// 🔴 **Type 不能空着**：空 Type 在判据里和「没挂稿件的推荐条目」是同一种，
-// 于是那句话就成了「这一条不是投稿」——而用户看到的是收藏夹里的一个合集，
-// 他该知道的是「打开里面的单集就能放」。
-//
-// 换算本身在 `app.ItemOfMedia`——**全项目只有那一份**，而批量下载那边也要用
-// （`app.EnqueueDownload`）。这里留一个调用是为了那一处调用点不用改。
 func onlineItemOf(m bili.Media) app.Item { return app.ItemOfMedia(m) }
 
-// collectionFor 拿（或建）这个容器此刻的那一份页面状态。
-//
-// ⚠️ **换容器就整个换掉**：留着上一份的话，收藏夹 A 的勾选、排序、滚动位置
-// 会原样搬到收藏夹 B 上——而两个容器里的歌根本不是同一批。判断「换没换」
-// 用的是 `CollectionRef` 自己的相等（`Key()` 把 id 和类型都算进去了）。
 func (s *Shell) collectionFor(ref app.CollectionRef) *collectionPage {
 	if s.collection != nil && s.collection.ref == ref {
 		return s.collection
@@ -523,339 +888,116 @@ func (s *Shell) collectionFor(ref app.CollectionRef) *collectionPage {
 
 // ── 视图 ───────────────────────────────────────────────────────────────────
 
-// viewCollection 是这一页。外面由 `Shell.page` 那一道 Guard 包着。
-//
-// 🔴 铁律二：**每一帧的第一件事就是装主题**，而且必须在最开头。MyGo 每帧开头
-// 把主题重置成跟随系统那份（`ui/context.go`），放到切换按钮的回调里只调一次
-// 会被**静默丢掉**（不报错、不崩溃、不打日志，就是主题悄悄跳回系统色）。
 func (s *Shell) viewCollection(c *ui.Context, r *ui.Route) {
 	s.applyFrameTheme(c)
-
-	// 「刚才那个收藏夹真的删掉了，所以该走开了」——**消费在界面线程的这一帧**。
-	//
-	// ⚠️ 排在主题之后、这一页别的逻辑之前：它会 `navigate`，而那一帧画出来的
-	// 还是当前这一页（`Router` 下一帧才切），所以用户看不出多了一帧。
-	//
-	// ⚠️ **为什么不是直接在后台回调里 navigate**：那一趟跑在 goroutine 里，而
-	// `navigate` 和 `s.collection = nil` 都是界面状态（铁律一）。见 `takeLeave`。
 	s.takeLeave()
 
 	ref := collectionRefOf(r)
 	if !s.app.CollectionsMounted() {
-		// 没挂接口时画得出来（头图区是空的、列表一直转圈），但要告诉用户
-		// 为什么——「点了没反应」比「没做」更难解释。
 		s.viewEmpty(c, "collection:not-mounted", emptyState{
 			Title: "暂时打不开收藏夹",
 			Hint:  "这一页现在打不开，稍后再试试",
-			// ⚠️ 走的是「拉不出来」那一支的插画（警告），不是空状态那一枚
-			// 收藏夹——接口没挂上是失败，不是「那个夹子本来就是空的」。
-			Icon: iconFailed,
+			Icon:  iconFailed,
 		})
 		return
 	}
 
 	p := s.collectionFor(ref)
 	info := s.app.Collection(ref)
+	stageW := s.stageContentWidth(c)
+	padX := studioStagePadX(stageW)
 
-	// ⚠️ **横向那一格在**根**上，不在下面那几块里**：这一页原来是头图区、操作条
-	// 各自留 24，而下面那个列表**一点没留**——于是表头和列表行比头图区的标题还
-	// 靠左 24 像素，同一页里两条左缘对不齐（上游那边列表是在 `px-4` 里的，见
-	// `pages/video-collection/favorites/index.tsx:436`）。
-	//
-	// 收到根上之后，这一页的每一样东西都从同一条左缘开始（票 #138）。
-	//
-	// ⚠️ **页边距不再是根的内边距**：列表按自己的边界裁剪，头部（列表第 0 行）里封面的
-	// `--shadow-cover` 往左伸出 40，根上留内边距的话列表的左缘就是页边距那条线，影子被切成
-	// 一道硬边（原型 `.col-head .cover` 的影不被裁）。所以页边距交给列表自己（`SetInsetX`，
-	// 页内头部用负外边距抵回去铺满，同 UP 空间），列表外面那几块（空状态时的头部 / 操作条 /
-	// 空状态、批量条）各自包一层 `padX`。
-	padX := space.PageHorizontalForWindow(windowW(c))
-	ui.Column(c).Key("page:collection:" + ref.Key()).Grow(1).FillWidth().MaxWidth(space.PageMaxW).
+	ui.Column(c).Key("page:collection:" + ref.Key()).Grow(1).FillWidth().MaxWidth(studioPageMaxW).
 		AlignSelf(ui.Center).Children(func() {
-		// 🔴 **头图区、操作条、表头都在列表的滚动区里**（票 #625）：它们是
-		// **列表的第 0 行**（页内头部，`list.Lead`），跟着内容一起滚走。
-		//
-		// ⚠️ **原先它们在列表外面**——于是滚列表时它们**钉在顶上不动**，一屏
-		// 只剩半屏能看歌。上游那边整页是**一个**滚动容器（`favorites/index.tsx:436`
-		// 的 `<ScrollContainer>` 里直接摆 `<Header/>` + `<Operations/>` + 列表），
-		// 所以那边头图本来就会滚走。
-		//
-		// ⚠️ **表头也跟着走**：表头说的是下面那些歌，而顶图在它们**上面**——
-		// 表头留在列表外面就会跑到顶图**上面**去（`rowheader.go` 的文件头）。
-		//
-		// ⚠️ **但空的时候它们要画在列表外面**：页内头部占的是列表的**第 0 行**，
-		// 而列表一行都没有的时候那一行**压根不存在**——于是头图区整个不见，
-		// 页面变成一句没有上下文的「暂无内容」。而头图区是**这一页的身份**
-		//（封面、标题、创建者），它不该在空的时候消失。
-		// 🔴 **判据只有那一处**（`collectionEmpty`）：这一帧是「哪一种空」
-		// 决定了画哪一句，而「头图区画在哪」也是同一个判据——两处各判一次的
-		// 话，改一处忘了另一处，症状是「空的时候头图区不见了 / 画两遍」。
 		empty := collectionEmpty(p, info)
-		// ⚠️ **失败那一档不算「空」**：失败的时候列表**不是空的**——它有
-		// 自己的失败态（那个「加载失败，点此重试」按钮），而那一格只在
-		// `p.list.View` 里画。所以头图区**留在列表里**，页面继续走列表那一支。
-		//
-		// 🔴 **不这么分的后果**（票 #624 评审的评论第 1 条）：失败落进
-		// 「没有结果」那一支，而那一支不调 `p.list.View`——于是那个重试按钮
-		// 永远画不出来，用户看到的是「暂无内容」而**没有重试的入口**。
-		//
-		// ⚠️ **「全都失效」落在外面那一支是对的**：它的判据里有 `Settled`——
-		// 停稳了列表才不再拉，这时候列表不画也不影响翻页（`Sync` 那一半照走）。
 		if empty == collectionEmptyNone || empty == collectionEmptyFailed {
 			s.collectionLead(c, p)
 		} else {
-			// 🔴 **空的时候把列表里的那一块卸掉**：头图区在外面画了，而
-			// 列表里的那块留着的话两边都画一份。
 			s.clearCollectionLead(p)
-			// 空的时候头图区 + 操作条 + 空状态放进一个滚动区，整页一起滚（原型整页就是一个滚动
-			// 容器）。不滚的话窗口一矮，空状态那枚键就落到播放条底下点不到（1200×800 下
-			// 「去发现音乐」在 y≈780）。头部铺满滚动区（通栏色底 + 封面影子不被页边距切），
-			// 操作条和空状态各自包回页边距。
 			ui.Scroll(c).Key("collection:empty-scroll").Grow(1).FillWidth().Children(func() {
-				s.viewCollectionHeader(c, p)
-				ui.Column(c).FillWidth().PaddingX(padX).Children(func() {
+				ui.Column(c).FillWidth().Padding(space.Px12, padX, space.None, padX).Children(func() {
+					s.viewCollectionHeader(c, p)
 					s.viewCollectionOps(c, p)
 					s.viewCollectionEmpty(c, p, info, empty)
 				})
 			})
 		}
 
-		// 三种「拉回来了但是空的」已经画在上面的滚动区里；其余档由列表自己画。
 		switch empty {
 		case collectionEmptyNoFavorites, collectionEmptyNoResults, collectionEmptyAllHidden:
-			// 已经画在上面那个滚动区里（`viewCollectionEmpty`）。
 		default:
-			// ⚠️ **这一支是「列表自己画」**（`collectionEmptyNone` 和
-			// `collectionEmptyFailed` 两档都落这儿）。
-			//
-			// 🔴 **失败那一档也走这儿**（票 #624 评审的评论第 1 条）：列表的
-			// 失败态（一句原因 + 一个「加载失败，点此重试」）**只在
-			// `p.list.View` 里画**（`syncList` 的 `p.blocked` 那一支）——而
-			// 「没有结果」那一支不调它，于是那个重试按钮永远画不出来。
-			//
-			// ⚠️ **所以失败时绝不能画「暂无内容」/「换个词再搜一次」**：那两
-			// 句都会把重试入口盖住，而「换个词」更是错的——失败不是「这个词
-			// 不存在」，用户该**再试一次**。
-			//
-			// ⚠️ **第一页在途时，这一格由列表自己画**（画法是外面递进去的，
-			// 见 `newCollectionList` 和 `loadingCell`）：它和「没有收藏夹」那一格
-			// 是同一个出口（票 #138）。
-			//
-			// ⚠️ **首屏只说一次「正在加载…」**：头图区那个大标题原来写的是
-			// 「正在加载…」（22px 粗体），下面列表又画一句 13pt 淡灰的——同一屏
-			// 两个加载提示，相隔一百多像素。现在头图区写的是**这一类容器的名字**
-			// （「收藏夹」/「视频合集」/「视频系列」，见 `collectionTitleText`），
-			// 加载那句话只由内容区这一格说。
-			//
-			// 🔴 设置里的「数据显示样式」在这一帧生效（理由同搜索页那一处）。
-			//
-			// ⚠️ 它**换不掉**多选接线（`attachSelection` 装的那一份挂在两份控件上，
-			// 见 `widgets/list/switch.go`），所以网格那一档点勾照样能批量删。
 			p.list.SetView(s.displayView())
 			winW, _ := c.Size()
 			p.list.SetAlbumMode(pud.AlbumModeFor(winW))
-			// ⚠️ **表头在页内头部里面**（票 #625）：它跟着头图区一起滚走。
-			// 它自己会判多选态要不要给勾选框让位置（`HeaderSpec` 的 Lead），
-			// 所以这一处不用管多选。
-			//
-			// 列表自己占了 Grow(1)（见 `list.List.View`），所以多选态下面那条
-			// 批量操作条自然被它顶到最下面。
-			// 页边距给列表自己（见页根那段），页内头部照样铺满。
 			p.list.SetInsetX(padX)
 			p.list.View(c)
-			if p.multi {
-				ui.Column(c).FillWidth().PaddingX(padX).Children(func() {
-					s.viewCollectionBatchBar(c, p)
-				})
-			}
+		}
+		if (p.multi || len(p.picked) > 0) &&
+			empty != collectionEmptyNoFavorites && empty != collectionEmptyNoResults && empty != collectionEmptyAllHidden {
+			s.viewCollectionBatchBar(c, p, padX)
 		}
 	})
 	s.viewCollectionConfirm(c, p)
 }
 
-// collectionEmptyKind 是「这一页是**哪一种**空」。
-//
-// 🔴 **它是一个枚举而不是一个 bool**：这一页有三种空，而它们的**画法不同**
-// （一句是「没有收藏夹」、一句是「换个词再搜一次」、一句是**列表自己的失败态**）
-// ——而「头图区画在哪」问的是「是不是空」（前两种算，第三种不算）。
-//
-// ⚠️ **判据只有这一处**（`collectionEmpty`）：`viewCollection` 拿它去 switch
-// 画哪一句，而「头图区画在列表里还是列表外」也拿它判——两处各判一次的话，
-// 改一处忘了另一处，症状是「空的时候头图区不见了 / 画两遍」。
 type collectionEmptyKind uint8
 
 const (
-	// collectionEmptyNone 是「不空」。
 	collectionEmptyNone collectionEmptyKind = iota
-	// collectionEmptyNoFavorites 是「这个容器里一条都没有」。
 	collectionEmptyNoFavorites
-	// collectionEmptyNoResults 是「搜了，词发出去了，一条都没有」。
 	collectionEmptyNoResults
-	// collectionEmptyFailed 是「这一趟拉失败了」。
-	//
-	// 🔴 **它和「没有结果」是两件事**（票 #624 评审的评论第 1 条）：
-	//
-	//	没有结果	搜的词真的不存在——用户该**换个词**
-	//	失败	网络断了 / 风控了 / 登录态过期了——用户该**再试一次**
-	//
-	// ⚠️ **判据漏了「失败」会怎样**：失败之后 `Loading` 是 false（`apply` 里
-	// 失败会清掉它），于是「Loaded == 0 && !Loading」成立——落进「没有结果」
-	// 那一支。而那一支**不调 `p.list.View`**，于是**列表的失败态（那个
-	// 「加载失败，点此重试」按钮）永远画不出来**。
-	//
-	// 用户看到的是「暂无内容」，**没有重试的入口**——而网络类的失败等一会儿
-	// 自己就好了，用户却只能去改搜索词。
 	collectionEmptyFailed
-	// collectionEmptyAllHidden 是「**收得到，但每一行都被滤掉了**」（隐藏
-	// 失效内容开着、而这份里一条可见的都没有）。
-	//
-	// 🔴 **它和「没有结果」是两件事**：NoResults 是「词发出去之后 B 站真的一
-	// 行都没回」（`Received == 0`），AllHidden 是「回了几行、全被滤掉」
-	// （`Received > 0`、`Visible == 0`、`Hidden > 0`）。落进 NoResults 那一支
-	// 用户会以为「这个词不存在」——它是被滤掉的，不是不存在。
 	collectionEmptyAllHidden
 )
 
-// collectionEmpty 报这一页是**哪一种**空。
-//
-// ⚠️ **判据是元信息说的总数为 0**，不是「列表此刻一行都没有」：后者在翻页加载的
-// 那一瞬间也为真，那样会让整页内容闪一下空状态（用户点进收藏夹、列表转了
-// 两帧、中间整个内容区变成一句「暂无内容」）。
-//
-// 🔴 **「失败」要排在「没有结果」前面**（票 #624 评审的评论第 1 条）：那两档
-// 的**共同条件**是「列表一行都没有且不在拉」，而失败之后 `Loading` 也是
-// false——不把失败单独挑出来，它就会落进「没有结果」那一支。
 func collectionEmpty(p *collectionPage, info app.CollectionInfo) collectionEmptyKind {
 	sum := p.summary(info)
 	if sum.Known && sum.Total == 0 {
 		return collectionEmptyNoFavorites
 	}
 	pg := p.list.Paged()
-	// 🔴 **失败先判**：它和「没有结果」共着「一行都没有且不在拉」这个条件，
-	// 而失败之后 `Loading` 也是 false。
 	if pg.Err != nil {
 		return collectionEmptyFailed
 	}
-	// 搜了、词已经发出去了、**一行都没回来**：也是空的（画的是「换个词再搜
-	// 一次」）。⚠️ **判的是 Received（收到过的原始行数），不是 Visible**——
-	// 开着隐藏失效的时候，「词真的不存在」（Received 0）和「词命中了但全是
-	// 失效的」（Received > 0 全滤掉）是两种空，后者落下面那一支。
 	if p.keyword != "" && pg.Received() == 0 && !pg.Loading {
 		return collectionEmptyNoResults
 	}
-	// 「全部失效」排在**失败和真零结果之后**：有失败时用户要的是重试入口
-	// （画的是列表自己的失败态），真零结果时词本身就不存在，都不是「全都
-	// 失效了」。
-	//
-	// ⚠️ **要等这一份停稳**（`Settled`）：还在一页页扫的时候不能先说「全都
-	// 失效」——后面那几页可能就有没失效的。
 	if p.hideInvalid && sum.Settled && sum.Visible == 0 && sum.Hidden > 0 {
 		return collectionEmptyAllHidden
 	}
 	return collectionEmptyNone
 }
 
-// collectionLead 装这一页的页内头部：**头图区 + 操作条 + 表头**。
-//
-// 🔴 **它是列表的第 0 行**（`list.Lead`），画在列表的滚动区里——所以它跟着
-// 内容一起滚走，滚一段就没了（票 #625）。
-//
-// # 为什么三样东西在**同一块**里
-//
-//	头图区	这一屏的上半：封面、标题、简介、创建者
-//	操作条	头图区下面那一排动作
-//	表头	「下面那些歌叫什么列」
-//
-// 表头说的是**下面那些歌**，而头图区在它们**上面**——表头留在列表外面的话，
-// 它会跑到头图区**上面**去（`rowheader.go` 的文件头写明了这一条）。
-//
-// # 和首页 / UP 空间是同一个做法
-//
-// 首页三个 Tab（`homepage.go`）和 UP 空间（`upspace_tabs.go`）都装它，
-// 而 `loading_states_test.go` 里有一条测试专门钉住「榜单头图跟着列表滚走」。
-//
-// ⚠️ **只装一次**：闭包里读的 `p` 是每次画的时候现取的（同一个理由见
-// `upspace_tabs.go` 的 `leadSet`）。
-//
-// 🔴 **空的时候要卸掉**（`clearCollectionLead`）：这一页从「有歌」变成「空」
-// 的那一趟（搜了没搜到、或者收藏夹被清空了），列表换掉了——而那一块是装在
-// **旧列表**上的。不卸的话新列表上还有一块，而外面又画了一份（症状是
-// 「头图区画了两遍」）。
 func (s *Shell) collectionLead(c *ui.Context, p *collectionPage) {
 	if p.leadSet {
 		return
 	}
 	p.leadSet = true
 	p.list.SetLead(&list.Lead{
-		// ⚠️ **无障碍名字**：「这一块」是什么——读屏软件念出来是「收藏夹的头图」。
-		Label: "收藏夹的头图",
-		// ⚠️ **估高**：见 `collectionLeadHeight`。这一页挂着 `ScrollState`，
-		// 所以回顶按钮读的是精确像素、**用不到它**——留着是为了 `Lead` 那
-		// 一份完整（按行换算的那一路会用到它，而那一路是别的页在用）。
+		Label:  "收藏夹的头图",
 		Height: func() float32 { return collectionLeadHeight },
-		// 🔴 **列内双击 = 播第一首**（票 #685）：文字那一列可选中之后，框架的
-		// `pressTextSelection` 把这一块上的按下先接走（列内空白会被就近吸到最近
-		// 那一段字上），行的 `OnSubmit` 收不到——基线那一整片（标题右侧空白、
-		// 行距、简介下方、类型行）都是「双击播第一首」，这里把它接回来。
-		//
-		// ⚠️ **语义和双击一行完全相同**（`list.rowPlay` → `Actions.PlayNow` →
-		// `App.EnqueueAndPlayNow`，票 #608：**加这一首并播，不换队列**）。走
-		// `EnqueueAndPlayNow` 而不是 `PlayFrom`：换了队列的话，「点页头播第一首」
-		// 会顺手把用户排好的队列扔掉——而双击一行不会。
-		//
-		// ⚠️ **一条歌都没有时什么都不做**：页头画着、歌还没拉回来（或者这一份
-		// 本来就空），「第一首」不存在。
 		OnDoubleClick: func() {
 			first, ok := p.list.First()
 			if !ok {
 				return
 			}
-			// ⚠️ **打组标再入队**：这一颗绕开了 `list.Actions`（它自己调
-			// `EnqueueAndPlayNow`），不在 `collectionActions` 那一层——裸
-			// `Item` 进去的话 GroupKey 是空的，这一首就没有组头、也不接
-			// 组内下一集（见 collectionActions 里那段）。
 			items := []app.Item{first.Item}
 			s.stampGroupItems(p, items)
 			if err := s.app.EnqueueAndPlayNow(items[0]); err != nil {
 				s.addToast("放不了这一首："+err.Error(), notice.Danger)
 			}
 		},
-		// 🔴 **列内按下 = 选中第一首**（票 #685）：基线里页内头部**就是列表的
-		// 第 0 行**，点它一下选中的是第一首歌（`List.View` 把「游标停在页内头部」
-		// 修正成第一首，见那里那一支）。文字可选中之后那一下被接走了，`Selected`
-		// 停在**上一次选中的歌**上——用户点一下页头再按 ⌘C，复制的是别的行
-		//（对抗性审查实测）。
-		//
-		// ⚠️ **两档都放**（`PagedList.SelectFirst` → `SwitchView` 两份）：点的是
-		// 哪一档看到的页头，选中的就该是那一档里看得见的第一首。
 		OnClick: func() { p.list.SelectFirst() },
 		Draw: func(c *ui.Context) {
-			// 三块之间没有统一的缝：原型 `.col-head` 紧接 `.col-actions`（自带上 24 下 8），
-			// 表头所在的 `.tlist` 另有 `margin-top: 8px`。
-			ui.Column(c).FillWidth().Children(func() {
-				// 头部铺满整个列表宽（页内头部抵掉了列表的页边距），操作条和表头回到页边距里。
+			padX := studioStagePadX(s.stageContentWidth(c))
+			ui.Column(c).FillWidth().Padding(space.Px12, padX, space.None, padX).Children(func() {
 				s.viewCollectionHeader(c, p)
-				ui.Column(c).FillWidth().PaddingX(space.PageHorizontalForWindow(windowW(c))).Children(func() {
-					s.viewCollectionOps(c, p)
-					// ⚠️ **表头在最后**：它是「下面那些歌叫什么列」，所以它在
-					// 头图区和操作条的**下面**——和它原先在列表外面的位置一样。
-					ui.Column(c).FillWidth().Margin(space.Px8, space.None, space.None, space.None).Children(func() {
-						p.list.Header(c, "collection:header")
-					})
-				})
+				s.viewCollectionOps(c, p)
 			})
 		},
 	})
 }
 
-// clearCollectionLead 把这一页的页内头部**卸掉**。
-//
-// 🔴 **它是在「这一页变空」的时候调的**：那时候头图区画在列表**外面**
-// （见 `viewCollection` 里那一支），而列表里的那一块留着的话，两边都画一份
-// ——症状是「头图区画了两遍」。
-//
-// ⚠️ **卸的是当前那个列表上的**：列表换过之后那一块本来就不在了（它装在旧
-// 列表上），所以这里卸的是「现在这个列表上有没有」。
 func (s *Shell) clearCollectionLead(p *collectionPage) {
 	if !p.leadSet {
 		return
@@ -864,18 +1006,7 @@ func (s *Shell) clearCollectionLead(p *collectionPage) {
 	p.list.SetLead(nil)
 }
 
-// syncCollection 是收藏夹 / 合集 / 系列这一页每帧的副作用：收「刚才那个容器真的
-// 删掉了」那一趟、把后台攒下的话发成 Toast、收列表的后台结果、起该起的那一拉。
-//
-// ⚠️ **它们原来在 `viewCollection` 的开头**，而这一页在满屏开着的时候不画
-// （票 #161）——不挪的话，用户在满屏里看频谱的那几分钟里，列表的后台结果一直
-// 躺在信箱里没人取，关掉满屏之后那一页还是「正在加载」。
-//
-// ⚠️ **换排序 / 换关键词那两条不在这里**：它们要读这一帧刚建出来的下拉和输入框
-// （`viewCollectionSort` / `viewCollectionSearch`），而满屏开着的时候用户碰不到
-// 它们。
 func (s *Shell) syncCollection(c *ui.Context) {
-	// 「刚才那个收藏夹真的删掉了，所以该走开了」——**消费在界面线程的这一帧**。
 	s.takeLeave()
 
 	ref := collectionRefOfPath(s.router.Path(), s.router.Query(collectionTypeQuery))
@@ -884,41 +1015,21 @@ func (s *Shell) syncCollection(c *ui.Context) {
 	}
 	p := s.collectionFor(ref)
 
-	// ⚠️ **满屏开着的时候这一页不画 → 那个 500ms 的防抖钟没人推进**：不清它的话
-	// `syncSearchWatch` 会一直判「该醒着」，每 125ms 叫醒一次窗口，而那一帧画的是
-	// 满屏（白醒）。理由和 `syncLibraryPage` 那一处一字不差。
 	if s.underlayHidden() {
 		p.pendingSince = time.Time{}
 	}
 
-	// 后台攒下的话发成 Toast（取走而不是读）。
 	s.flushCollectionNotice(p)
 
-	// 「隐藏失效内容」那一格变了：列表是拿建它当时那个值建的（过滤器定死在
-	// 建的时候），对不上就重建——和换排序、换搜索词是同一条现有路。
-	//
-	// ⚠️ **判断用快照，不用页面上的开关**：设置页和这一页是两条路由，用户
-	// 改完回来的时候这里拿快照对一眼就知道要不要重来。
 	if hide := s.app.SettingsSnapshot().HideInvalidMedias; hide != p.hideInvalid {
 		p.hideInvalid = hide
 		s.reloadCollection(p)
 	}
 
-	// 🔴 设置里的「数据显示样式」在这一帧生效（理由同搜索页那一处）。
 	p.list.SetView(s.displayView())
-
-	// 收后台投回来的结果、起该起的那一拉。
 	p.list.Sync(c)
 }
 
-// flushCollectionNotice 把后台攒下的话发成 Toast。
-//
-// **每帧开头调一次，而且取走**：取过就不会再说第二遍，不取的话同一句会在
-// 每一帧都冒一次 Toast（见 `app.CollectionNotice`）。
-//
-// ⚠️ `NoticeCollectionChanged` 的那一条还要顺手把列表重来一遍——**而且只能
-// 在这里**（界面线程）。别改成在动作那一侧 reload：那一次拉回的是还没改完
-// 的数据（理由见那个常量）。
 func (s *Shell) flushCollectionNotice(p *collectionPage) {
 	n, ok := s.app.TakeCollectionNotice(p.ref)
 	if !ok {
@@ -930,131 +1041,37 @@ func (s *Shell) flushCollectionNotice(p *collectionPage) {
 	}
 }
 
-// collectionRefOf 从路由上读出是哪个容器。
-//
-// ⚠️ **id 是自己从路径上切出来的，不走 `r.Param("id")`**。`Param` 读的是
-// 「上一次 `Route.Match` 匹配时记下的通配值」——而本项目认页用的是自己的
-// `lookup`（router.go 的注释写明「不再是一长串 `r.Match(...)`」），从来没有
-// 调过 `Match`。于是 `Param` 恒为空串，页面上是「收藏夹 id 不对（0）」。
-//
-// id 读不出来（不是数字）时是 0，接口会回 -400，界面上是一句
-// 「打不开这个收藏夹」——比画一张空白页好。
 func collectionRefOf(r *ui.Route) app.CollectionRef {
 	return collectionRefOfPath(r.Path(), r.Query(collectionTypeQuery))
 }
 
-// collectionRefOfPath 从路径和查询串上读出是哪个容器。
-//
-// ⚠️ **它和 `collectionRefOf` 是同一件事的两条路**：画的时候问路由，而每帧的
-// 副作用那一层手上只有一条路径和一个查询串。
 func collectionRefOfPath(path, query string) app.CollectionRef {
 	id := int64(0)
 	if rest, ok := strings.CutPrefix(path, collectionPathPrefix); ok {
-		// 后半截（真有了「合集里的某一集」那种子路径时）不参与识别：
-		// 那一段是哪一条由下一页自己读，这里认的是容器本身。
 		head, _, _ := strings.Cut(rest, "/")
 		id, _ = strconv.ParseInt(head, 10, 64)
 	}
 	return app.CollectionRef{ID: id, Type: bili.ParseCollectionType(query)}
 }
 
-// ── 头图区 ─────────────────────────────────────────────────────────────────
+// ── 头图区常量与兜底封面 ────────────────────────────────────────────────────
 
-// 头图区封面尺寸：原型 `.cover.lg` 232 见方。
 const (
-	collectionCoverW = 232
-	collectionCoverH = 232
-
-	// collectionHeadGap 是那三行字之间的行距：`space-y-4` = **16**
-	// （上游同一个文件 :53-113）。
-	collectionHeadGap = space.Px16
-
-	// 创建者是 `User` 组件那一枚圆头像。票面给的是 **24**。
+	collectionCoverW           = 156
+	collectionCoverH           = 156
+	collectionHeadGap          = space.Px16
 	collectionOwnerAvatarSize  = 24
 	collectionOwnerAvatarLabel = "创建者头像"
+	collectionOpsButtonH       = 32
+	collectionLeadHeight       = collectionCoverH + 40 +
+		3*scale.Size14*leading.Copy + 2*collectionHeadGap +
+		collectionOpsButtonH + 24 + 34
 )
 
-// collectionOpsButtonH 是操作条上那枚主按钮的高。上游的 `Button` 默认 size
-// 是 md = `h-10`，也就是 **40**。旁边那几枚图标键仍然是 `iconHitMd`（32）——
-// 那一排的宽度在最小窗口上已经贴着边（见 `viewCollectionOps`），再把图标键
-// 撑到 40 就会把这一排挤出去。
-const collectionOpsButtonH = 40
-
-// collectionLeadHeight 是页内头部（头图区 + 操作条 + 表头）的**估高**。
-//
-// ⚠️ **它是估的**（和 `list.Lead.Height` 的约定一样）：这一块的高度跟着内容
-// 走——封面 200×168、右边三行字（标题 / 简介 / 类型+条数）+ 创建者那一行，
-// 而标题可能占两行、简介可能没有、元信息可能还没回来（那时候是骨架，
-// 但骨架是同高的）。
-//
-// ⚠️ **别拿它当布局依据**：布局是框架量的（那一块真的有多高，框架知道），
-// 这个数只是「按行换算滚动量」那一路用的余量。
-//
-// # ⚠️ **这一页实际上用不到它**（票 #624 的评审第 1 条）
-//
-// 这一页的分页列表**挂了 `ScrollState`**（`PagedList` 的默认值），于是
-// `PagedList.ScrollOffset` 走的是 `scroll.Y`（**精确像素**），而不是按行换算
-// 的那一支（`List.ScrollOffset`，那一支才会用到 `Lead.Height`）。
-//
-// 所以：**回顶按钮的时机是准的**（精确像素），这个估高一个字节都没参与。
-// 留着它是为了 `Lead` 那一份完整（`Height` 为 nil 的话 `leadHeight` 给 0，
-// 而按行换算的那一路会少算一截）——**而那一路是别的页在用**（首页、UP 空间
-// 挂了 `SetScrollState(false)`，见 `homepage.go`）。
-//
-// 算的来历：
-//
-//	头图区	封面 168 + 上下内边距 40（`space.Px20`）+ 三行字和两道路 16
-//	操作条	40（主按钮）+ 上下 12
-//	表头	一行（`headerLineH` 那道分隔线之外的那一行）
-//
-// ⚠️ **字号乘行高倍数**（`leading.Copy` 是倍数不是像素）：小字 14 × 1.5 = 21。
-const collectionLeadHeight = collectionCoverH + 40 +
-	3*scale.Size14*leading.Copy + 2*collectionHeadGap + collectionOwnerAvatarSize +
-	collectionOpsButtonH + 24 + 32
-
-// collectionHeaderCover 是头图区这一帧要画的那个封面地址（**三层兜底之后**的）。
-//
-// # 和侧栏那一枚是同一套口径
-//
-// 侧栏那一行（`viewFavoriteCover`）做的是同一件事，而**头图区此前没做**：
-//
-//	① 接口给的封面（容器第一首）
-//	② 它为空、或者**这个尺寸下**已经拉失败 → 夹里第一首还有效、还有封面的那张
-//	   （`app.FolderFallbackCover`，后台只拉一页、每个容器一次）
-//	③ 都没有 → 空串（那一格画「没有封面」的占位）
-//
-// 症状：第一首失效时，B 站给的那个封面地址还在、图已经 404 了。侧栏那枚方形封面
-// 早就换成了夹里下一首的封面，而**头图区还是那张坏图**——同一页上两处对同一件事
-// 给出两个答案。
-//
-// # ⚠️ 判断「拉失败」用的尺寸必须和真正画的时候**一模一样**
-//
-// `GetSized` 的缓存键是 `(地址, 宽, 高)`：小图那一份失败**不等于**大图那一份
-// 失败（它们是两个缓存条目）。侧栏判的是 `imgcache.ParamsSquare` 那一档
-// （32 见方），这里判的是 `collectionCoverW × collectionCoverH`——**各自带
-// 各自的参数**，谁也不借谁的。
-//
-// 同样地，`app.FolderFallbackCover` 的缓存里存的是**原始地址**：裁剪参数由
-// **画它的那一格**自己拼（侧栏拼 `ParamsSquare`，这里拼大图那一套）。把裁剪过
-// 的地址存进那个缓存，另一处就会拿到一个尺寸不对的键。
-//
-// # ⚠️ 只有「封面为空 / 拉失败」才去问兜底
-//
-// 封面正常时这一帧一次都不该走到那一层：它要拿一把锁、查两张表，而这条路径
-// **每帧**都跑（`framebudget_test.go` 量的是每帧分配）。更实际的理由是语义：
-// 「每帧都问一次兜底」等于把「后台拉过没有」变成渲染循环的一部分，而它真正
-// 要回答的只是「原来那张还能不能用」。
-//
-// ⚠️ **`!Loaded` 那一档返回空串，但那一档由调用方画骨架屏**：空地址在
-// `imgcache` 里是「本来就没有」那一档（图片图标占位），和「元信息还没回来」
-// 的含义相反——所以这个函数**不参与**那一档的判断，调用方要先用 `info.Loaded`
-// 分流。
 func (s *Shell) collectionHeaderCover(ref app.CollectionRef, info app.CollectionInfo) string {
 	if !info.Loaded {
 		return ""
 	}
-	// 还在下载（`Loading`）时 `Err` 是 nil，这里照旧用接口给的那张——那一格
-	// 画的是骨架屏，等它下来就是了。
 	if info.Cover != "" &&
 		s.images.GetSized(info.Cover, collectionCoverW, collectionCoverH).Err == nil {
 		return info.Cover
@@ -1062,18 +1079,8 @@ func (s *Shell) collectionHeaderCover(ref app.CollectionRef, info app.Collection
 	return s.app.FolderFallbackCover(ref)
 }
 
-// collectionOwnerLoadingText 是创建者那一行骨架的无障碍名字。
 const collectionOwnerLoadingText = "正在加载收藏夹信息"
 
-// collectionTitleText 是头图区那个大标题。
-//
-// ⚠️ **还在拉的时候写「收藏夹 / 视频合集 / 视频系列」，不写「正在加载…」**：
-// 这一页的加载态由**内容区那一格**说（见 `viewCollection` 里加载那一支），而
-// 头图区再说一遍就是首屏**两个「正在加载…」**——一个 30px 粗体、一个 15px
-// 淡灰，相隔一百多像素（那正是这一票要消掉的东西）。
-//
-// 而写类型名也不是留一个空标题：空标题会在那儿留一个空的 h1，用户会以为这个
-// 收藏夹真的没名字。
 func collectionTitleText(typ bili.CollectionType, info app.CollectionInfo) string {
 	switch {
 	case !info.Loaded:
@@ -1084,48 +1091,23 @@ func collectionTitleText(typ bili.CollectionType, info app.CollectionInfo) strin
 	return info.Title
 }
 
-// ── 操作条 ─────────────────────────────────────────────────────────────────
+// ── 操作条常量与动作 ────────────────────────────────────────────────────────
 
-// collectionMoreBaseItems 是 ⋯ 菜单里**每一页都有**的那几项。文案照 Biu。
 var collectionMoreBaseItems = []collectionMenuItem{
 	{key: "download-audio", label: "下载全部音频"},
 	{key: "download-video", label: "下载全部视频"},
 }
 
-// collectionMoreOwnerItems 是**自己创建的收藏夹**才摆的那几项。
-//
-// ⚠️ **判断的依据是「能不能删」**（`app.CanDeleteCollection`），不是「这是不是
-// 收藏夹」。照上游 `menu.tsx` 的 `show: isCreatedBySelf && !isDefaultFav(attr)`：
-// 别人建的收藏夹摆不出删除（B 站不给这个接口），B 站发下来的那个默认收藏夹
-// 也摆不出（它同样删不掉）。
-//
-// 🔴 **这两项只属于收藏夹**（票 #683 的复审）：`clear-invalid` 打的是
-// `/x/v3/fav/resource/clean`、`delete-folder` 打的是 `/x/v3/fav/folder/del`
-// ——都是收藏夹那一套。合集 / 系列上摆出来（`CanDeleteCollection` 对 UP 主是
-// 自己的合集也判真）按下去只会得到一句 B 站的「请求错误」，而用户以为是自己
-// 的账号出了问题。
 var collectionMoreOwnerItems = []collectionMenuItem{
 	{key: "clear-invalid", label: "清除失效内容"},
 	{key: "delete-folder", label: "删除收藏夹"},
 }
 
-// collectionMoreForgetItem 是「只删本地记录」那一项。
-//
-// ⚠️ **它对每一页都摆得出来**，不限于自己创建的：对别人的收藏夹，它恰恰是
-// 唯一能整掉它的办法（一个字节都不往 B 站发）。Biu 上游没有这一项——上游
-// 侧栏那个「隐藏」作用一样，但没有和「删除」并排摆出来过。
 var collectionMoreForgetItem = collectionMenuItem{key: "forget-folder", label: "从侧栏移除"}
 
-// collectionMoreAction 是 ⋯ 菜单里那一项被选中之后做的事。
-//
-// 🔴 **这一层一个都不动手**：真正那一下都在 `viewCollectionConfirm` 里——确认框
-// 是系统模态，在它上面点任何别的控件都不该生效（理由同 `askConfirm`）。
-// 三件新接上的动作全部走同一道门，理由是它们全部是不可撤销的写操作。
 func (s *Shell) collectionMoreAction(p *collectionPage, item collectionMenuItem) {
 	switch item.key {
 	case "download-audio", "download-video":
-		// 「全部」也要问一次：它是这一票的验收项，而且下载会占磁盘和带宽，
-		// 按错一次就是几百兆白下。
 		s.askConfirm(p, confirmDownload, p.list.List().Len(), false)
 	case "edit-folder":
 		s.openFolderEdit(p.ref.ID)
@@ -1144,14 +1126,10 @@ func (s *Shell) collectionMoreAction(p *collectionPage, item collectionMenuItem)
 	case "forget-folder":
 		s.askConfirmAbout(p, confirmForgetFolder, 0, false, collectionTitleText(p.ref.Type, s.app.Collection(p.ref)))
 	default:
-		// ⚠️ **不许说「还没接接口」**（票 #242，UX 报告 §3-F 的 F2）：那是把
-		// 实现细节说给用户听。这一支是「按了一个我们还没接上的动作」，用户
-		// 需要知道的只是「这一下现在按不了」。
 		s.addToast("「"+item.label+"」现在还不能用", notice.Warning)
 	}
 }
 
-// setCollectionSort 换排序：清掉勾选和旧排序的内容，从第一页按新排序重来。
 func (s *Shell) setCollectionSort(p *collectionPage) {
 	p.listSort = p.sort
 	s.reloadCollection(p)
@@ -1159,82 +1137,22 @@ func (s *Shell) setCollectionSort(p *collectionPage) {
 
 // ── 按歌名找 ────────────────────────────────────────────────────────────────
 
-// collectionSearchWidth 是展开之后那个输入框的**上限**。
-//
-// 240 是上游 `search-button/index.tsx` 的 `animate={{ width: 240 }}`（它从 40
-// 展开到 240）。收起时只有一枚 `iconHitMd`（32）的放大镜。
-const collectionSearchWidth = 240
+const (
+	collectionSearchWidth          = 210
+	collectionSearchMinWidth       = 40
+	collectionSortMinW             = 83.2
+	collectionSearchLabel          = collectionSearchLabelText
+	collectionSearchUnsupportedTip = "这一类还没有按歌名找，翻一翻吧"
+)
 
-// collectionSearchMinWidth 是展开后那个输入框的**最小**宽。
-//
-// 40 是这么倒推的：窗口 900 + 侧栏 480 那一档，内容区 388；操作条左边五件 +
-// 七道 8 的缝 + 排序下拉的自然宽（83.2）一共 **356.6**，留给输入框的只有
-// 388 − 356.6 ≈ **40**（差 0.6 落在排序下拉的描边余量里）。再大一点排序下拉
-// 就轮到被裁了，而那一格是用户唯一看得见的说明（裁掉之后它变成一个认不出的
-// 方块）。
-//
-// ⚠️ **排序下拉自己也钉了最小宽**（`collectionSortMinW`）：不然框架会先把
-// 它压扁，而搜索还有 40 的下限——两个都「不能被裁」的控件抢同一块地时，
-// 先被裁的永远是没有下限的那个。
-const collectionSearchMinWidth = 40
-
-// collectionSortMinW 是排序下拉的**最小**宽：它的自然宽（「最近收藏 ▾」四个
-// 汉字 + 内边距 + 描边），实测 83.2。
-//
-// ⚠️ **不给它下限的话它会被搜索挤扁**：框架分配不下时缩的是没有下限的那个，
-// 实测在 900 + 侧栏 480 那一档被压到 66.6 宽，最后一个字和那个「▾」都不见了。
-// 下面 `viewCollectionSort` 把它按**字号缩放**挂上去（系统字号 1.4 倍时自然宽
-// 也长大，写死 83.2 会把字裁掉）。
-const collectionSortMinW = 83.2
-
-// collectionSearchLabel 是那一枚搜索的名字，兼做展开后输入框空着时画的那几个字。
-//
-// ⚠️ **Label 不能省**：它不只是给测试用的——没有它读屏软件读不出这是一个搜
-// 歌名的控件（占位文字不是标签），无头 Tester 也只认 label / text。
-const collectionSearchLabel = collectionSearchLabelText
-
-// collectionSearchUnsupportedTip 是合集 / 系列页那枚**按不动**的放大镜为什么按不动。
-//
-// ⚠️ **它是给用户看的一句话**：不说「接口」「还没实现」，只说这一类的现状和
-// 下一步（「翻一翻吧」）——和 `app.errCollectionSearchUnsupported` 说同一件事，
-// 只是那一句是在「词已经发出去了」之后才说得出的话。
-const collectionSearchUnsupportedTip = "这一类还没有按歌名找，翻一翻吧"
-
-// collectionSearchSupported 报这一类容器的内容接口支不支持「按歌名找」。
-//
-// 🔴 **判据只有这一处**（票 #683 的复审）：它同时决定「画不画搜索框」和
-// 「`LoadCollectionPage` 会不会拒绝那个词」（`app.errCollectionSearchUnsupported`）。
-// 两处各判一次的话，改了接口支持哪一类，另一处的控件就还摆在那儿——而那个控件
-// 按下去会把整页换成「加载失败」。
-//
-// ⚠️ **收藏夹支持、合集和系列不支持**：只有 `/x/v3/fav/resource/list` 收
-// `keyword`（见 `bili.CollectionMedias` 顶上那一段）。
 func collectionSearchSupported(typ bili.CollectionType) bool {
 	return typ == bili.CollectionFavorite
 }
 
-// collectionSortSupported 报这一类容器有没有「按哪一档排」这个选择。
-//
-// 🔴 **合集 / 系列没有**（票 #683 的复审）：它们的接口只收一个 `sort_reverse`
-// （倒序），没有收藏夹那三个 `order`。照收藏夹那三档画出来的话，三档发出去的
-// 请求**一模一样**——用户选了「最多播放」，回来的还是同一批、同一个顺序，而
-// 界面上一点也看不出来（死控件）。
-//
-// ⚠️ **不画，而不是只留两档**：`sort_reverse` 这一层还没接（`bili.SeasonArchives`
-// / `SeriesArchives` 都不收排序参数），留两档的话其中一档仍然是假的。等真接上
-// 之后再把这一条放开、同时把 `sort_reverse` 一路传下去。
 func collectionSortSupported(typ bili.CollectionType) bool {
 	return typ == bili.CollectionFavorite
 }
 
-// collectionSearchChanged 报这一帧搜索条件变了没，变了就换查询。
-//
-// **防抖的钟在用户每敲一个字的时候重新打**：上一次敲的已经过去 400ms、这一下又
-// 敲了一个字，那一下就得从头再等 500ms，而不是把上一个字的 400ms 接着算——
-// 否则慢慢打的时候会在中途就发出去一个还没输完的词（上游 `useDebounceFn` 就是
-// 每个输入都重置那个钟）。回车是例外，立刻换。
-//
-// 这一段和 `libraryPage.keywordChanged` 是同一套（理由见 librarypage.go 的文件头）。
 func (s *Shell) collectionSearchChanged(p *collectionPage) bool {
 	now := s.clock.Now()
 	draft := strings.TrimSpace(p.draft)
@@ -1243,7 +1161,6 @@ func (s *Shell) collectionSearchChanged(p *collectionPage) bool {
 		p.seenDraft = draft
 		return s.applyCollectionKeyword(p, draft)
 	case draft != p.seenDraft:
-		// 用户又敲了一个字：把钟重打，这一帧不搜。
 		p.seenDraft, p.pendingSince = draft, now
 		return false
 	case p.pendingSince.IsZero():
@@ -1254,10 +1171,6 @@ func (s *Shell) collectionSearchChanged(p *collectionPage) bool {
 	return false
 }
 
-// applyCollectionKeyword 把生效的词换掉。
-//
-// **同一个词不重拉**：回车搜了「告白气球」再回车一次，B 站会给一模一样的
-// 20 条，而界面上那一瞬间是空的 + 清掉选中项。
 func (s *Shell) applyCollectionKeyword(p *collectionPage, kw string) bool {
 	p.pendingSince = time.Time{}
 	if kw == p.keyword {
@@ -1267,16 +1180,9 @@ func (s *Shell) applyCollectionKeyword(p *collectionPage, kw string) bool {
 	return true
 }
 
-// viewCollectionEmpty 画这一页「拉回来了、但是空的」那三种空状态。
-//
-// ⚠️ 判据是 **MediaCount 为 0** 而不是「列表此刻一行都没有」：后者在翻页加载的那一瞬间也为真，
-// 那样会让整页内容闪一下空状态。搜了没结果的判据是「**词已经发出去了**」（换词的这一瞬间列表
-// 是空的，那时候说「没有匹配」是骗人）——两者都在 `collectionEmpty` 里判。
 func (s *Shell) viewCollectionEmpty(c *ui.Context, p *collectionPage, info app.CollectionInfo, empty collectionEmptyKind) {
 	switch empty {
 	case collectionEmptyNoFavorites:
-		// 原型 app.js:638：普通收藏夹「还没有收藏在这个收藏夹里」，默认收藏夹（原型的「我喜欢」，
-		// 头部画红心的那一个）「这里还是空的」；都带「去发现音乐」回首页。
 		e := noFavorites
 		if info.Default {
 			e = noLikedYet
@@ -1284,16 +1190,12 @@ func (s *Shell) viewCollectionEmpty(c *ui.Context, p *collectionPage, info app.C
 		e.Action = &emptyAction{Label: "去发现音乐", Do: func() { s.navigate(homePath) }}
 		s.viewEmpty(c, "collection:empty", e)
 	case collectionEmptyNoResults:
-		// 原型 app.js:639：「列表里没有匹配的歌曲」+「没有和「词」匹配的歌曲。」+「清空搜索」。
 		e := noSearchResults
 		e.Hint = "没有和「" + p.keyword + "」匹配的歌曲。"
 		e.Action = &emptyAction{Label: "清空搜索", Do: func() { s.clearCollectionSearch(p) }}
 		s.viewEmpty(c, "collection:no-results", e)
 	case collectionEmptyAllHidden:
 		e := onlyInvalid
-		// ⚠️ **搜着的时候换一套话术**：「这里的条目都失效了」说的是整个
-		// 收藏夹，而用户搜出来的那一批全是失效的是另一件事——同一句话会让
-		// 用户以为「整夹都坏了」，或者以为「这个词不存在」。
 		if p.keyword != "" {
 			e = onlyInvalidInSearch
 		}
@@ -1304,8 +1206,6 @@ func (s *Shell) viewCollectionEmpty(c *ui.Context, p *collectionPage, info app.C
 	}
 }
 
-// clearCollectionSearch 是空结果里「清空搜索」那一键（原型 app.js:639 `clear-col-filter`）：
-// 框里的字和生效的词一起清掉，立刻按空词重拉，不等防抖。
 func (s *Shell) clearCollectionSearch(p *collectionPage) {
 	p.draft, p.seenDraft = "", ""
 	if s.applyCollectionKeyword(p, "") {
@@ -1313,17 +1213,6 @@ func (s *Shell) clearCollectionSearch(p *collectionPage) {
 	}
 }
 
-// collectionSearching 报「收藏夹页那个 500ms 的钟要不要醒着」。
-//
-// 它是 `syncSearchWatch` 的一个 `want`（理由见 librarypage.go 里那一个）：
-// **不许为这一档再排一个定时器**——同一个「等用户把词敲完」在代码里出现两个
-// 出处，改一个忘了另一个时界面上一点也看不出来。
-//
-// ⚠️ **离开这一页只是不醒那个钟，不是把那个「还没发出去的搜索」丢掉**：
-// `draft` 里还留着用户敲的那个词，而列表还没筛——回来的时候那一帧它就发出去
-// 了（那一帧 `now - pendingSince` 早过了 500ms）。**清掉它的话，用户再点开
-// 那个搜索时框里就是空的**，而列表按着一个他看不见的词筛着。同一栏的邻居
-// （`libraryPage`）也是这么做的。
 func (s *Shell) collectionSearching() bool {
 	p := s.collection
 	if p == nil {

@@ -672,12 +672,13 @@ func TestCollectionShowsTheBatchBarOnlyInMultiMode(t *testing.T) {
 	_, s, tt := collectionShell(t, "12345", mediaOf(1, "歌 一"), mediaOf(2, "歌 二"))
 	waitSongs(t, tt, s, 2)
 
-	dontWantText(t, tt, "批量删除")
+	dontWantText(t, tt, "移除")
+	dontWantText(t, tt, "收藏到歌单")
 	if err := tt.Click("多选"); err != nil {
 		t.Fatal(err)
 	}
 	settleFrame(tt)
-	for _, label := range []string{"全选", "已选", "批量下载", "退出多选"} {
+	for _, label := range []string{"全选", "已选", "立即播放", "下一首播放", "收藏到歌单", "批量下载", "取消"} {
 		wantText(t, tt, label)
 	}
 }
