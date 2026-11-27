@@ -162,25 +162,41 @@ func (s *Shell) viewHistory(c *ui.Context, _ *ui.Route) {
 
 	p := &s.historyPage
 	now := s.clock.Now()
+	st := s.app.SettingsSnapshot()
 
-	s.pudPage(c, "page:"+historyPath, func(winW, listW float32) {
-		// 原型这一页没有「记录播放历史」开关（它在设置里）；开关函数保留给设置页复用。
-		pud.PageHead(c, "History", "历史记录", "", winW, nil)
+	s.studioPage(c, "page:"+historyPath, func(_, _, listW float32) {
+		rows := p.rows.Rows()
+		studioPageHeader(c, "history:head", "最近播放", "同步 B 站播放进度，一眼分辨“已听完”与“听了一半”", func() {
+			s.viewReportHistory(c, st.ReportPlayHistory, s.app.SettingsReadOnly())
+			if pud.ButtonDisabled(c, "history:play-all", pud.Primary, pud.Sm, "全部续播", "play", len(rows) == 0).Clicked() {
+				p.rows.playFrom(0)
+			}
+		})
 
-		// 工具条：搜索框 + 日期范围（原型 `.toolbar`）。换查询要在**画列表之前**
-		// （理由见 later.go 里同一句）。
+		// 工具条：歌名/UP 搜索 + 日期范围。换查询要在画列表之前。
 		changed := false
-		pudToolbar(c, "history:toolbar", func() {
-			in := pud.MiniSearch(c, "history:q", &p.draft, "搜索标题/UP主名称", 180)
+		ui.Row(c).Key("history:toolbar").FillWidth().Wrap().AlignItems(ui.Center).
+			Justify(ui.SpaceBetween).Gap(space.Px10).Margin(space.None, space.None, space.Px10, space.None).Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Gap(space.Px8).Wrap().Children(func() {
+				changed = s.viewPudRange(c, "history:range", &p.rng, p.dates, now)
+			})
+			in := studioInlineSearch(c, "history:q", &p.draft, keywordBoxLabel, 220)
 			p.submitted = in.Submitted()
-			changed = s.viewPudRange(c, "history:range", &p.rng, p.dates, now)
 		})
 		if changed || p.keywordChanged(now, p.submitted) {
 			p.apply()
 		}
 
-		ui.Box(c).Height(space.Px8)
-		// 原型的历史记录是 `noHead` 的分组列表：没有表头，每组只有组头。
+		if !p.rows.isGrid() {
+			w := p.rows.width
+			if w <= 0 {
+				w = listW
+			}
+			studioTableHeader(c, historyHeaderKey, libraryStudioCols(w, libraryRowHistory), studioHeadOpts{
+				col3Label: "上次进度",
+				col4Label: "收听时间",
+			})
+		}
 		p.rows.View(c)
 	})
 }
@@ -230,9 +246,9 @@ func (s *Shell) viewReportHistory(c *ui.Context, on, ro bool) {
 // 不同：播放进度 / 观看时间。
 func (s *Shell) drawHistoryRow(c *ui.Context, r ui.ListRow) ui.Element {
 	return s.drawLibraryPudRow(c, r, s.historyPage.rows, libraryRowSpec{
-		key:     "history-row:",
-		colText: historyColText,
-		byDay:   true,
+		key:   "history-row:",
+		mode:  libraryRowHistory,
+		byDay: true,
 		remove: func(i int) {
 			s.historyPage.rows.Remove(i, s.app.LibraryOf().RemoveHistory)
 		},

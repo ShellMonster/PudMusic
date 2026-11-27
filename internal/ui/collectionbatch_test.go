@@ -153,7 +153,7 @@ func TestLeavingMultiModeClearsThePicks(t *testing.T) {
 	if len(s.collection.picked) != 1 {
 		t.Fatalf("勾上了 %d 行", len(s.collection.picked))
 	}
-	if err := tt.Click("退出多选"); err != nil {
+	if err := tt.Click("取消"); err != nil {
 		t.Fatal(err)
 	}
 	settleFrame(tt)
@@ -182,10 +182,10 @@ func TestTheLikedFolderOffersNoBatchDelete(t *testing.T) {
 	waitSongs(t, tt, s, 2)
 	enterMulti(t, tt)
 	wantText(t, tt, "批量下载")
-	dontWantText(t, tt, "批量删除")
+	dontWantText(t, tt, "移除")
 }
 
-// TestDeletingAsksFirst 点「批量删除」不会直接删——确认框先问一次。
+// TestDeletingAsksFirst 点「移除」不会直接删——确认框先问一次。
 //
 // ⚠️ 那个框现在是**应用自绘**的（票 #176 / G33，形状照上游的
 // `components/confirm-modal`），而**遮罩照样吃掉点在外面那一下**——不会
@@ -201,7 +201,7 @@ func TestDeletingAsksFirst(t *testing.T) {
 		settleFrame(tt)
 	}
 
-	if err := tt.Click("批量删除"); err != nil {
+	if err := tt.Click("移除"); err != nil {
 		t.Fatal(err)
 	}
 	settleFrame(tt)
@@ -221,7 +221,7 @@ func TestDeletingAsksFirst(t *testing.T) {
 	}
 
 	// 再来一次，这次确定。
-	if err := tt.Click("批量删除"); err != nil {
+	if err := tt.Click("移除"); err != nil {
 		t.Fatal(err)
 	}
 	settleFrame(tt)
@@ -267,7 +267,7 @@ func TestDeletingSaysWhenItCannotFindAllOfThem(t *testing.T) {
 	// 模拟「查得到这一行、但完整信息那张表里没有它」：现在这两首都会被跳过。
 	s.collection.media.reset()
 
-	if err := tt.Click("批量删除"); err != nil {
+	if err := tt.Click("移除"); err != nil {
 		t.Fatal(err)
 	}
 	settleFrame(tt)
@@ -296,7 +296,7 @@ func TestEscapeCancelsTheDelete(t *testing.T) {
 		}
 		settleFrame(tt)
 	}
-	if err := tt.Click("批量删除"); err != nil {
+	if err := tt.Click("移除"); err != nil {
 		t.Fatal(err)
 	}
 	settleFrame(tt)
@@ -314,8 +314,8 @@ func TestDeletingWithNothingPickedSaysSo(t *testing.T) {
 	waitSongs(t, tt, s, 1)
 	enterMulti(t, tt)
 
-	// 原型：什么都没勾时「批量删除」是灰的（`disabled`），点它不会开确认框。
-	_ = tt.Click("批量删除")
+	// 原型：什么都没勾时「移除」是灰的（`disabled`），点它不会开确认框。
+	_ = tt.Click("移除")
 	settleFrame(tt)
 	dontWantText(t, tt, "确认删除选中的 0 首吗？")
 	if n := len(b.removedBatches()); n != 0 {
@@ -540,4 +540,66 @@ func wantChosen(t *testing.T, tt *ui.Tester, n int) {
 	wantText(t, tt, "已选")
 	wantText(t, tt, strconv.Itoa(n))
 	wantText(t, tt, "首")
+}
+
+// TestCollectionCmdAndShiftSelectActivatesFloatingBatchBar 锁定桌面快捷多选：
+// 不点「多选」开关，直接 Cmd/Ctrl 点选 + Shift 区间选也能拉起底部浮动胶囊批量条，点「取消」清空。
+func TestCollectionCmdAndShiftSelectActivatesFloatingBatchBar(t *testing.T) {
+	_, s, tt := collectionShellOpts(t, []shellOpt{at(1200, 900)}, "", "12345",
+		mediaOf(1, "歌 一"), mediaOf(2, "歌 二"), mediaOf(3, "歌 三"))
+	waitSongs(t, tt, s, 3)
+
+	dontWantText(t, tt, "收藏到歌单")
+	shown := s.collection.list.visibleItems()
+	if !s.pickRowVisibleWithMods(s.collection, shown, 0, ui.Cmd) {
+		t.Fatal("Cmd 点第一行未命中多选")
+	}
+	settleFrame(tt)
+	wantChosen(t, tt, 1)
+	wantText(t, tt, "收藏到歌单")
+
+	if !s.pickRowVisibleWithMods(s.collection, shown, 2, ui.Shift) {
+		t.Fatal("Shift 点第三行未命中区间多选")
+	}
+	settleFrame(tt)
+	wantChosen(t, tt, 3)
+
+	if err := tt.Click("取消"); err != nil {
+		t.Fatalf("点浮动批量条上的取消：%v", err)
+	}
+	settleFrame(tt)
+	if len(s.collection.picked) != 0 {
+		t.Errorf("点取消后仍剩 %d 项勾选", len(s.collection.picked))
+	}
+	dontWantText(t, tt, "收藏到歌单")
+}
+
+// TestCollectionColumnHeaderSortAndNarrowStageTitleWidth 锁定表头点击排序与窄舞台防挤压：
+// 点击「标题」列头在正序/倒序/默认间切换；舞台缩窄到 340px 时自动收起次要列且标题列宽不低于 120px。
+func TestCollectionColumnHeaderSortAndNarrowStageTitleWidth(t *testing.T) {
+	_, s, tt := collectionShell(t, "12345", mediaOf(1, "Charlie"), mediaOf(2, "Alpha"), mediaOf(3, "Bravo"))
+	waitSongs(t, tt, s, 3)
+
+	if err := tt.Click("按标题排序"); err != nil {
+		t.Fatalf("点标题列头排序：%v，文字有 %q", err, tt.Texts())
+	}
+	settleFrame(tt)
+	if got := s.collection.list.visibleItems()[0].Title; got != "Alpha" {
+		t.Errorf("标题升序第一首 = %q，want Alpha", got)
+	}
+	if err := tt.Click("按标题排序"); err != nil {
+		t.Fatalf("再次点标题列头切换降序：%v", err)
+	}
+	settleFrame(tt)
+	if got := s.collection.list.visibleItems()[0].Title; got != "Charlie" {
+		t.Errorf("标题降序第一首 = %q，want Charlie", got)
+	}
+
+	narrow := calcStudioTableCols(340, 128, 100, 96)
+	if narrow.showCol3 || narrow.showCol4 {
+		t.Errorf("340px 窄舞台仍显示次要列：showCol3=%v showCol4=%v", narrow.showCol3, narrow.showCol4)
+	}
+	if narrow.main < 120 {
+		t.Errorf("340px 窄舞台标题列被挤到 %.1fpx（必须 ≥ 120px）", narrow.main)
+	}
 }

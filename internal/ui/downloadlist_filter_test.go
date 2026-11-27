@@ -59,7 +59,7 @@ func dlPick(t *testing.T, tt *ui.Tester, i int) {
 // 且每个 Chip 后面带着该档的条数。
 func TestTheFourFiltersAreOnScreenAndDefaultToEverything(t *testing.T) {
 	_, tt := newRows(t, dlThreeShots()...)
-	for _, label := range []string{"全部", "下载中", "已完成", "失败"} {
+	for _, label := range []string{"全部", "进行中", "已完成", "失败"} {
 		if !shows(tt, label) {
 			t.Errorf("筛选那一排没有「%s」，文字有 %q", label, tt.Texts())
 		}

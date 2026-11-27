@@ -380,3 +380,62 @@ func accentPixelsIn(tt *mygoui.Tester, r mygoui.Rect) int {
 	}
 	return n
 }
+
+// TestLocalMusicFiveSegmentedViewsAndMetadataGrouping 锁定本地音乐库五段胶囊视图切换、
+// 专辑/艺人/目录分组回退与原地嵌入「下载管理」页签。
+func TestLocalMusicFiveSegmentedViewsAndMetadataGrouping(t *testing.T) {
+	dir := t.TempDir()
+	libSong(t, dir, "周杰伦 - 晴天.flac")
+	libSong(t, dir, "陈奕迅 - 十年.mp3")
+	tt, s, _, _ := shellOnLocalMusic(t, dir)
+	waitFrames(t, tt, "本地音频扫描完", func() bool {
+		return tt.HasText("晴天") && tt.HasText("十年")
+	})
+
+	for _, tab := range []string{"全部歌曲", "专辑墙", "艺人", "文件夹", "下载管理"} {
+		if !tt.HasText(tab) {
+			t.Errorf("本地音乐库缺少分段页签 %q，文字有 %q", tab, tt.Texts())
+		}
+	}
+
+	if err := tt.Click("专辑墙"); err != nil {
+		t.Fatalf("切到专辑墙：%v", err)
+	}
+	tt.Frame()
+	if s.local.tab != localTabAlbums {
+		t.Fatalf("点专辑墙后 tab=%d，want %d", s.local.tab, localTabAlbums)
+	}
+
+	if err := tt.Click("艺人"); err != nil {
+		t.Fatalf("切到艺人：%v", err)
+	}
+	tt.Frame()
+	if s.local.tab != localTabArtists || !tt.HasText("周杰伦") || !tt.HasText("陈奕迅") {
+		t.Errorf("艺人页签未按文件元数据聚合展示：tab=%d texts=%q", s.local.tab, tt.Texts())
+	}
+
+	if err := tt.Click("文件夹"); err != nil {
+		t.Fatalf("切到文件夹：%v", err)
+	}
+	tt.Frame()
+	if s.local.tab != localTabFolders || !tt.HasText("播放此目录") {
+		t.Errorf("文件夹页签未展示「播放此目录」：tab=%d texts=%q", s.local.tab, tt.Texts())
+	}
+
+	// 侧栏也有同名入口「下载管理」，按「文件夹」页签右侧坐标点中页内第 5 个胶囊页签。
+	folderTab, ok := tt.Find("文件夹")
+	if !ok {
+		t.Fatalf("找不到「文件夹」页签，文字有 %q", tt.Texts())
+	}
+	tt.ClickAt(folderTab.X+folderTab.W+36, folderTab.Y+folderTab.H/2)
+	tt.Frame()
+	if s.router.Path() != localMusicPath || s.local.tab != localTabDownloads {
+		t.Fatalf("点本地音乐内「下载管理」页签后 path=%q tab=%d，want %q / %d",
+			s.router.Path(), s.local.tab, localMusicPath, localTabDownloads)
+	}
+	for _, pill := range []string{"全部", "进行中", "已完成", "失败"} {
+		if !tt.HasText(pill) {
+			t.Errorf("嵌入下载管理缺少状态筛选 %q，文字有 %q", pill, tt.Texts())
+		}
+	}
+}

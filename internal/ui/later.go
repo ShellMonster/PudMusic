@@ -29,11 +29,8 @@
 package ui
 
 import (
-	"strconv"
-
 	"context"
 	"fmt"
-	"github.com/ShellMonster/PudMusic/internal/ui/widgets/pud"
 	"time"
 
 	"github.com/ShellMonster/PudMusic/internal/app"
@@ -41,6 +38,7 @@ import (
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/ink"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/leading"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/list"
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/pud"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/scale"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/space"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/typo"
@@ -246,34 +244,27 @@ func (s *Shell) viewLater(c *ui.Context, _ *ui.Route) {
 
 	p := &s.laterPage
 
-	s.pudPage(c, "page:"+laterPath, func(winW, listW float32) {
+	s.studioPage(c, "page:"+laterPath, func(_, _, listW float32) {
 		rows := p.rows.Rows()
-		done := 0
-		for _, m := range rows {
-			if libraryDone(m) {
-				done++
-			}
-		}
-		pud.PageHead(c, "Watch later", "稍后再看", "先存下来，等有空的时候再听。", winW, func() {
-			if len(rows) == 0 {
-				return
-			}
-			if pud.Button(c, "later:play-all", pud.Primary, pud.Std, "播放全部", "play").Clicked() {
+		studioPageHeader(c, "later:head", "稍后再看", "加入时间与投稿时间并排展示，支持一键清理已听完条目", func() {
+			if pud.ButtonDisabled(c, "later:play-all", pud.Primary, pud.Sm, "全部播放", "play", len(rows) == 0).Clicked() {
 				p.rows.playFrom(0)
 			}
-			// ⚠️ **按下不直接清**：那是一次不可恢复的批量删除（B 站那边没有撤销），
-			// 所以先弹一道确认（`viewLaterClearConfirm`）。
-			if pud.Button(c, "later:clean", pud.Ghost, pud.Std, "删除已看完的 "+strconv.Itoa(done), "check").
-				Disabled(done == 0).Clicked() {
+			// ⚠️ 按下不直接清：走二次确认弹窗（`viewLaterClearConfirm`），绝不弱化。
+			if pud.Button(c, "later:clean", pud.Ghost, pud.Sm, "清除已看完", "trash").Clicked() {
 				s.laterClearOpen = true
 			}
 		})
 
-		// 换查询不在这里（原型这一页没有筛选条，条件永远是「不筛」）：Reload 由
-		// `syncLibraryPage` 那一层和删除 / 清除之后的重拉负责。
-		ui.Box(c).Height(space.Px8)
 		if !p.rows.isGrid() {
-			pud.TrackHeadMode(c, p.rows.width, pud.AlbumModeFor(winW))
+			w := p.rows.width
+			if w <= 0 {
+				w = listW
+			}
+			studioTableHeader(c, laterHeaderKey, libraryStudioCols(w, libraryRowLater), studioHeadOpts{
+				col3Label: "投稿日期",
+				col4Label: "加入时间",
+			})
 		}
 		p.rows.View(c)
 	})
@@ -380,8 +371,8 @@ func (s *Shell) syncLater(c *ui.Context) {
 // 跟着歌名长短跳，一屏能看几首歌会变来变去。
 func (s *Shell) drawLaterRow(c *ui.Context, r ui.ListRow) ui.Element {
 	return s.drawLibraryPudRow(c, r, s.laterPage.rows, libraryRowSpec{
-		key:     "later-row:",
-		colText: laterColText,
+		key:  "later-row:",
+		mode: libraryRowLater,
 		remove: func(i int) {
 			s.laterPage.rows.Remove(i, s.app.LibraryOf().RemoveLater)
 		},

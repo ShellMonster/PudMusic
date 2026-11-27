@@ -7,7 +7,7 @@ import (
 )
 
 // TestTheLaterRowsAreSixtyHighAndShowHowFarYouGot 钉住稍后再看的行：高 60（原型 `.trow`），
-// 「专辑」那一列写「还没看 / 看到 m:ss / 已看完」。
+// 页头有「全部播放」「清除已看完」，表格并排展示「投稿日期」「加入时间」。
 func TestTheLaterRowsAreSixtyHighAndShowHowFarYouGot(t *testing.T) {
 	f := newLibFake(t).withLater(1, 2, "甲", "乙")
 	tt, s := libraryShell(t, f, laterPath)
@@ -22,31 +22,25 @@ func TestTheLaterRowsAreSixtyHighAndShowHowFarYouGot(t *testing.T) {
 	if d := b.Y - a.Y; d < 59.5 || d > 60.5 {
 		t.Errorf("两行相隔 %.1f，want 60（原型 .trow 高 60）", d)
 	}
-	if !tt.HasText("还没看") {
-		t.Errorf("「专辑」那一列没有写「还没看」，文字有 %q", tt.Texts())
-	}
-	for _, want := range []string{"稍后再看", "播放全部", "播放 / 弹幕"} {
+	for _, want := range []string{"稍后再看", "全部播放", "清除已看完", "投稿日期", "加入时间"} {
 		if !tt.HasText(want) {
-			t.Errorf("稍后再看上没有 %q", want)
+			t.Errorf("稍后再看上没有 %q，文字有 %q", want, tt.Texts())
 		}
 	}
 }
 
-// TestTheHistoryIsGroupedByDay 钉住历史记录按日分组：组头「今天」「N 首」，行里是「HH:MM 播放」，
-// 且没有曲目表头。
+// TestTheHistoryIsGroupedByDay 钉住历史记录按日分组：组头「今天」「N 首」，行里带行内进度读数与「HH:MM 播放」，
+// 页头有「记录播放历史」与「全部续播」。
 func TestTheHistoryIsGroupedByDay(t *testing.T) {
 	f := newLibFake(t).withHistory(1, 754, 2700, "甲", "乙")
 	tt, s := libraryShell(t, f, historyPath)
 	waitFrames(t, tt, "把内容拉回来", func() bool { return rowsShown(&s.historyPage) == 2 })
 	tt.Frame()
 
-	for _, want := range []string{"今天", "2 首", "21:04 播放", "全部时间"} {
+	for _, want := range []string{"最近播放", "记录播放历史", "全部续播", "上次进度", "收听时间", "今天", "2 首", "12:34 / 45:00", "21:04 播放", "全部时间"} {
 		if !tt.HasText(want) {
 			t.Errorf("历史记录上没有 %q，文字有 %q", want, tt.Texts())
 		}
-	}
-	if tt.HasText("播放 / 弹幕") {
-		t.Errorf("历史记录不该有曲目表头（原型 noHead），文字有 %q", tt.Texts())
 	}
 }
 
@@ -110,5 +104,32 @@ func TestTheDateRangePopoverListsThePresets(t *testing.T) {
 		if !tt.HasText(want) {
 			t.Errorf("弹层里没有 %q，文字有 %q", want, tt.Texts())
 		}
+	}
+}
+
+// TestLaterClearViewedRequiresConfirmation 锁定稍后再看「清除已看完」保留二次确认弹窗，
+// 未点确认前绝不向接口发出删除请求。
+func TestLaterClearViewedRequiresConfirmation(t *testing.T) {
+	f := newLibFake(t).withLater(1, 2, "甲", "乙")
+	tt, s := libraryShell(t, f, laterPath)
+	waitFrames(t, tt, "把内容拉回来", func() bool { return rowsShown(&s.laterPage) == 2 })
+	tt.Frame()
+
+	if err := tt.Click("清除已看完"); err != nil {
+		t.Fatalf("点「清除已看完」：%v，文字有 %q", err, tt.Texts())
+	}
+	tt.Frame()
+	if !tt.HasText("删除已观看完的视频？") {
+		t.Fatalf("点「清除已看完」没有弹出确认框，文字有 %q", tt.Texts())
+	}
+	if calls := f.callsOf("/x/v2/history/toview/del"); calls != 0 {
+		t.Fatalf("还没点确认就发出了 %d 次删除请求", calls)
+	}
+	if err := tt.Click("取消"); err != nil {
+		t.Fatalf("点取消：%v", err)
+	}
+	tt.Frame()
+	if tt.HasText("删除已观看完的视频？") {
+		t.Errorf("点取消后确认弹窗仍未关闭")
 	}
 }
