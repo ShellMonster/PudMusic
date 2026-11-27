@@ -80,8 +80,15 @@ const drawerEdgeRow = 500
 //
 // ⚠️ **只扫抽屉落得到的那一段**（窗口右沿往左一个抽屉宽）：侧栏右缘那道线和
 // 抽屉边线是同一个实色 `--line`（「深夜唱片行」§0′），扫满整行会撞上侧栏那一道。
+const (
+	// overlayWinW 是触发右侧浮层模式（< 1060）的测试窗口宽；宽窗下队列由内联停靠栏承载。
+	overlayWinW = 960
+	// overlayPanelW 是浮层态右侧工作栏宽度（tok.InspectorW = 320）。
+	overlayPanelW = int(tok.InspectorW)
+)
+
 func drawerEdgeX(img *image.RGBA, row int, border color.RGBA) (int, bool) {
-	minX := max(img.Rect.Min.X, img.Rect.Max.X-int(queueDrawerWidth)-2)
+	minX := max(img.Rect.Min.X, img.Rect.Max.X-overlayPanelW-2)
 	for x := img.Rect.Max.X - 1; x >= minX; x-- {
 		if img.RGBAAt(x, row) == border {
 			return x, true
@@ -90,13 +97,10 @@ func drawerEdgeX(img *image.RGBA, row int, border color.RGBA) (int, bool) {
 	return 0, false
 }
 
-// drawerTester 造一个开着抽屉的外壳：队列里摆两首，抽屉开着。
-//
-// ⚠️ **它不推钟**：动画从**第一帧**开始（那一帧面板还在窗口外面），
-// 推钟是各个测试自己按需要做的事。
+// drawerTester 造一个在窄窗浮层模式下开着队列抽屉的外壳：队列里摆两首，抽屉开着。
 func drawerTester(t *testing.T, dark bool) (*Shell, *mygoui.Tester) {
 	t.Helper()
-	b := newTestShell(t, systemIsDark(dark), at(shotWinW, shotWinH))
+	b := newTestShell(t, systemIsDark(dark), at(overlayWinW, shotWinH))
 	s, tt := b.s, b.tt
 	s.app.Queue().Reset(
 		app.Item{Source: "local", Type: "audio", Title: "第一首"},
@@ -106,10 +110,10 @@ func drawerTester(t *testing.T, dark bool) (*Shell, *mygoui.Tester) {
 	return s, tt
 }
 
-// drawerBorder 是这一档主题里抽屉面板左边那道 1 像素边线的颜色（深色下 Line 半透明，叠在面板 Surface 底上）。
+// drawerBorder 是这一档主题里右侧工作栏浮层左边那道 1 像素边线的颜色。
 func drawerBorder(s *Shell, dark bool) color.RGBA {
 	p := tok.Of(BuildTheme(s.app.SettingsSnapshot(), dark))
-	return over(p.Line, p.Surface)
+	return over(p.Line, p.Inspector)
 }
 
 // TestTheQueueDrawerSlidesInFromTheRight 断①：抽屉是**从右边**滑进来的。
@@ -140,9 +144,9 @@ func TestTheQueueDrawerSlidesInFromTheRight(t *testing.T) {
 			if !ok {
 				t.Fatalf("抽屉到位了，画面上却找不到面板左缘那道边线")
 			}
-			if want := shotWinW - queueDrawerWidth; x != want {
+			if want := overlayWinW - overlayPanelW; x != want {
 				t.Errorf("面板左缘在 x=%d，want %d（面板 %d 宽，贴住窗口右沿）",
-					x, want, queueDrawerWidth)
+					x, want, overlayPanelW)
 			}
 		})
 	}
@@ -173,7 +177,7 @@ func TestTheQueueDrawerSlidesInOnThatCurveInThatTime(t *testing.T) {
 				t.Fatalf("滑了 180ms，面板左缘那道边线还不在画面上——它没在滑")
 			}
 			// ⚠️ `Advance(180ms)` 按整帧走（一帧 16.67ms，落在第 10 帧 = 166.7ms），所以按那一刻算。
-			want := shotWinW - queueDrawerWidth*bezierY(0.2, 0.8, 0.2, 1, 10*(1000.0/60)/360)
+			want := float64(overlayWinW) - float64(overlayPanelW)*bezierY(0.2, 0.8, 0.2, 1, 10*(1000.0/60)/360)
 			if math.Abs(float64(x)-want) > 2 {
 				t.Errorf("滑到一半时面板左缘在 x=%d，want %.2f（原型曲线 cubic-bezier(.2,.8,.2,1)，360ms）",
 					x, want)
@@ -181,9 +185,9 @@ func TestTheQueueDrawerSlidesInOnThatCurveInThatTime(t *testing.T) {
 
 			tt.Advance(220 * time.Millisecond)
 			x, ok = drawerEdgeX(tt.Image(), drawerEdgeRow, border)
-			if !ok || x != shotWinW-queueDrawerWidth {
+			if !ok || x != overlayWinW-overlayPanelW {
 				t.Errorf("滑了 400ms，面板左缘在 %d（画面上找得到：%v），want %d——它该在 360ms 走完",
-					x, ok, shotWinW-queueDrawerWidth)
+					x, ok, overlayWinW-overlayPanelW)
 			}
 		})
 	}
@@ -203,7 +207,7 @@ func TestTheQueueDrawerDoesNotBounce(t *testing.T) {
 	border := drawerBorder(s, false)
 
 	tt.Frame()
-	last := shotWinW
+	last := overlayWinW
 	for i := range 24 {
 		// 每一趟正好画一帧（帧间隔 16.666666ms < 17ms，而时间只会越推越靠后）。
 		tt.Advance(17 * time.Millisecond)
@@ -215,14 +219,14 @@ func TestTheQueueDrawerDoesNotBounce(t *testing.T) {
 		if x > last {
 			t.Errorf("第 %d 帧面板左缘在 x=%d，比上一帧的 %d 更靠右——它在往回走", i, x, last)
 		}
-		final := shotWinW - queueDrawerWidth
+		final := overlayWinW - overlayPanelW
 		if x < final {
 			t.Errorf("第 %d 帧面板左缘在 x=%d，越过了终点 %d——那是回弹", i, x, final)
 		}
 		last = x
 	}
-	if last != shotWinW-queueDrawerWidth {
-		t.Errorf("滑完了，面板左缘在 x=%d，want %d", last, shotWinW-queueDrawerWidth)
+	if last != overlayWinW-overlayPanelW {
+		t.Errorf("滑完了，面板左缘在 x=%d，want %d", last, overlayWinW-overlayPanelW)
 	}
 }
 
@@ -407,9 +411,9 @@ func TestTheQueueDrawerSlidesOutOnThatCurveInThatTime(t *testing.T) {
 					s.drawerPhase, drawerOut)
 			}
 			x, ok := drawerEdgeX(tt.Image(), drawerEdgeRow, border)
-			if !ok || x != shotWinW-queueDrawerWidth {
+			if !ok || x != overlayWinW-overlayPanelW {
 				t.Fatalf("刚关时面板左缘在 %d（画面上找得到：%v），want %d",
-					x, ok, shotWinW-queueDrawerWidth)
+					x, ok, overlayWinW-overlayPanelW)
 			}
 
 			// 滑了 110ms（220ms 的一半）：退到那条曲线的半程处。
@@ -418,13 +422,7 @@ func TestTheQueueDrawerSlidesOutOnThatCurveInThatTime(t *testing.T) {
 			if !ok {
 				t.Fatalf("滑了 110ms，面板左缘那道边线还不在画面上——它没在滑")
 			}
-			// 期望：1200 - 384 + 384 × 0.954460680 = 1182.487。
-			//
-			// ⚠️ **容差是 1.5 个像素**：面板的位置是浮点数，而画面上那道 1 像素的
-			// 边线画在整数列上。
-			// 原型 `drawer-out 220ms var(--ease-in)`：`cubic-bezier(.4, 0, 1, 1)`。
-			// 同上：`Advance(110ms)` 落在第 6 帧 = 100ms。
-			want := shotWinW - queueDrawerWidth + queueDrawerWidth*bezierY(0.4, 0, 1, 1, 6*(1000.0/60)/220)
+			want := float64(overlayWinW) - float64(overlayPanelW) + float64(overlayPanelW)*bezierY(0.4, 0, 1, 1, 6*(1000.0/60)/220)
 			if math.Abs(float64(x)-want) > 2 {
 				t.Errorf("退场滑到一半时面板左缘在 x=%d，want %.2f（原型曲线 cubic-bezier(.4,0,1,1)，220ms）",
 					x, want)
@@ -577,23 +575,26 @@ func TestTheQueueDrawerBackdropStopsEatingClicksWhileItSlidesOut(t *testing.T) {
 	tt.Frame()
 	settleDrawer(t, s, tt)
 
-	// 开着的时候：底下那一页点不动（蒙版吃掉了）。
-	if err := tt.Click("本地音乐"); err != nil {
-		t.Fatalf("点不了侧栏的「本地音乐」：%v（文字：%q）", err, tt.Texts())
+	// 开着的时候：点侧栏「本地音乐」所在屏幕坐标会被蒙版吃掉，不触发路由跳转。
+	r, ok := tt.Find("本地音乐")
+	if !ok {
+		t.Fatalf("找不到侧栏的「本地音乐」：%q", tt.Texts())
 	}
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 	tt.Frame()
 	if got := s.router.Location(); got == "/local-music" {
 		t.Fatal("抽屉开着的时候底下那一页点得动——蒙版没盖住")
 	}
 
-	// 关掉：这一帧是退场的第 0 毫秒，面板还在右沿，蒙版还在树上。
+	// 退场中：重新打开并开始退场，此时蒙版应 PassThrough，底下那一页点得动。
+	s.drawerOpen = true
+	settleDrawer(t, s, tt)
 	s.drawerOpen = false
 	tt.Frame()
 	if s.drawerPhase != drawerOut {
 		t.Fatalf("关掉之后阶段是 %d，want %d", s.drawerPhase, drawerOut)
 	}
 
-	// 退场中：底下那一页要点得动。
 	if err := tt.Click("本地音乐"); err != nil {
 		t.Fatalf("退场时点不了侧栏的「本地音乐」：%v（文字：%q）", err, tt.Texts())
 	}

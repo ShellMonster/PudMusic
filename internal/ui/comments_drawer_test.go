@@ -148,7 +148,8 @@ func TestTheQueueAndCommentsDrawersAreMutuallyExclusive(t *testing.T) {
 // 本身，而画面是「用户看得见的那一半」。
 func TestTheCommentsDrawerCanBeClosedWithEscape(t *testing.T) {
 	b := newCommentBili(t, "reply-main.json")
-	s, tt := newCommentsShell(t, b, mvItem(), 1400, 900)
+	// 窄窗（< 1060）下 Context Rail 退回为右侧浮层，支持 Esc 关闭并播放退场滑出动画。
+	s, tt := newCommentsShell(t, b, mvItem(), 960, 900)
 
 	if s.commentsPhase != drawerShown {
 		t.Fatalf("起点就不对：抽屉阶段是 %d，want %d（滑到位了）", s.commentsPhase, drawerShown)
@@ -163,21 +164,15 @@ func TestTheCommentsDrawerCanBeClosedWithEscape(t *testing.T) {
 		t.Errorf("按了 Esc 之后阶段是 %d，want %d（它该开始往窗口外面滑）",
 			s.commentsPhase, drawerOut)
 	}
-	// 滑完了：面板拆了，画面上那一块空了。
 	settleCommentsDrawer(t, s, tt)
 	if s.commentsPhase != drawerGone {
 		t.Errorf("滑完了阶段是 %d，want %d（面板该拆了）", s.commentsPhase, drawerGone)
 	}
 }
 
-// TestTheCommentsDrawerCanBeClosedByClickingTheBackdrop 断「点蒙版能关抽屉」。
-//
-// 🔴 **少这一条的表现是「我明明点了外面，它还在」**。
-//
-// ⚠️ **点的是窗口左边那一块**（底下那一页的地方）——那正是「点外面」的意思。
 func TestTheCommentsDrawerCanBeClosedByClickingTheBackdrop(t *testing.T) {
 	b := newCommentBili(t, "reply-main.json")
-	s, tt := newCommentsShell(t, b, mvItem(), 1400, 900)
+	s, tt := newCommentsShell(t, b, mvItem(), 960, 900)
 
 	tt.ClickAt(20, 400)
 	tt.Frame()
@@ -186,40 +181,25 @@ func TestTheCommentsDrawerCanBeClosedByClickingTheBackdrop(t *testing.T) {
 	}
 }
 
-// TestTheCommentsDrawerIsModal 断「抽屉开着的时候**底下那一页点不动**」。
-//
-// 🔴 **这是模态**：焦点关进抽屉、外面那些快捷键让路，而底下那一页在它开着
-// 的时候点不动（Biu 的透明蒙版也是这样，它只是看不见，不是空的）。
-//
-// ⚠️ **判据是「路由没变」**：抽屉开着的时候点侧栏的「本地音乐」，路由**不许**
-// 变——蒙版吃掉了那一下点击。
-//
-// ⚠️ **而关掉之后那一页就点得动了**：这是「蒙版是退场那一段要让开指针」那条
-// 规矩（理由见 `queue_drawer.go`）。
 func TestTheCommentsDrawerIsModal(t *testing.T) {
 	b := newCommentBili(t, "reply-main.json")
-	s, tt := newCommentsShell(t, b, mvItem(), 1400, 900)
+	s, tt := newCommentsShell(t, b, mvItem(), 960, 900)
 
-	// 开着的时候：底下那一页点不动。
-	if err := tt.Click("本地音乐"); err != nil {
-		t.Fatalf("点不了侧栏的「本地音乐」：%v（文字：%q）", err, tt.Texts())
+	// 窄窗浮层开着时，点底下侧栏坐标会被蒙版吃掉（关浮层），不会触发路由跳转。
+	r, ok := tt.Find("本地音乐")
+	if !ok {
+		t.Fatalf("找不到侧栏的「本地音乐」：%q", tt.Texts())
 	}
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 	tt.Frame()
 	if got := s.router.Location(); got == "/local-music" {
-		t.Fatal("抽屉开着的时候底下那一页点得动——蒙版没盖住")
+		t.Fatal("窄窗浮层开着的时候底下那一页点得动——蒙版没盖住")
 	}
 }
 
-// TestTheCommentsDrawerDoesNotEatThePlayBarClick 断「**播放条**照旧点得动」。
-//
-// 🔴 **这是蒙版让出播放条那一截的意义**：抽屉开着的时候用户还能按播放、上一首、
-// 下一首（那一截在蒙版底下，但蒙版**留出了它**）。
-//
-// ⚠️ **判据是「抽屉没被顺手关掉」**：如果蒙版盖住了播放条，按播放会**顺手把
-// 抽屉关了**——而用户按的是「播放」。
 func TestTheCommentsDrawerDoesNotEatThePlayBarClick(t *testing.T) {
 	b := newCommentBili(t, "reply-main.json")
-	s, tt := newCommentsShell(t, b, mvItem(), 1400, 900)
+	s, tt := newCommentsShell(t, b, mvItem(), 960, 900)
 
 	play, ok := tt.Find("播放")
 	if !ok {
@@ -232,29 +212,14 @@ func TestTheCommentsDrawerDoesNotEatThePlayBarClick(t *testing.T) {
 	}
 }
 
-// TestTheCommentsDrawerLeavesThePlayBarAlone 断「抽屉面板**让出**底下的播放条」。
-//
-// 🔴 **用户明确要求了**：抽屉按桌面音乐 App 的惯例摆——右侧滑出的面板让出
-// 底部那条全局播放条（上游 Biu 的 `mb-22`、本项目的队列抽屉都是这么摆的），
-// 播放控制是「随时该能按到」的东西。
-//
-// ⚠️ **判据是「面板下缘 = 窗口底 − playbarHeight」**：面板的 Bottom 是
-// **相对于蒙版的底**的（蒙版在窗口上面留出 playbarHeight），所以面板
-// Bottom(0) 时它的下缘 = 蒙版底 = 窗口底 − playbarHeight——播放条那一截
-// 照旧露在面板下面。
 func TestTheCommentsDrawerLeavesThePlayBarAlone(t *testing.T) {
 	b := newCommentBili(t, "reply-main.json")
-	_, tt := newCommentsShell(t, b, mvItem(), 1400, 900)
+	_, tt := newCommentsShell(t, b, mvItem(), 960, 900)
 
-	// 面板是「评论」那个 RoleDialog——Find 到的是它的盒子。
-	panel, ok := tt.Find("评论")
+	panel, ok := tt.Find(inspectorPanelLabel)
 	if !ok {
-		t.Fatalf("画面上找不到评论抽屉面板，文字有 %q", tt.Texts())
+		t.Fatalf("画面上找不到右侧工作栏面板，文字有 %q", tt.Texts())
 	}
-	// 面板下缘要停在播放条上沿（900−76=824），播放条那一截照旧露在外面。
-	//
-	// ⚠️ **容差 1 个像素**：阴影那一圈可能把盒子撑出去一点点，而「让出」看的是
-	// 面板自己的下缘，不是影的外沿。
 	wantBottom := float32(900 - playbarHeight)
 	if got := panel.Y + panel.H; got < wantBottom-1 || got > wantBottom+1 {
 		t.Errorf("面板下缘在 %.1f，要停在 %.1f——播放条那一截（%.1f~%d）"+
@@ -363,9 +328,8 @@ func TestTheFullPlayerCommentsKeyOpensTheDrawer(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("把在线那首放进队列：%v", err)
 	}
-	waitFrames(t, tt, "播放条上摆出「评论」键", func() bool {
-		_, ok := tt.Find("评论")
-		return ok
+	waitFrames(t, tt, "在线曲目开始播放", func() bool {
+		return s.app.Snapshot().HasTrack
 	})
 	// 开满屏（满屏那一枚是**满屏里**唯一的入口——主窗口整个被盖住了）。
 	s.openFullPlayer()

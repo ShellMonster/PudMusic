@@ -474,10 +474,29 @@ type Shell struct {
 
 	// 侧栏这一摊。**只由 view 在主线程上读写**，不跨 goroutine。
 	//
-	// sideDrawnW 是**这一帧侧栏真正画出来的宽**（232 / 72，`viewSide` 记下）：内容区
+	// sideDrawnW 是**这一帧侧栏真正画出来的宽**（`viewSide` 记下）：内容区
 	// 就架在它右边，「内容区有多宽」= 窗口宽 − 它。0 = 这一帧侧栏压根没画（侧栏那一支
 	// 被替掉了，见 `sideBody`），那时退回设置里的目标宽（`sideDrawnWidth`）。
 	sideDrawnW float32
+	// 侧栏右缘拖拽调宽状态。只由 view 在主线程上读写。
+	sideDragging      bool
+	sideDragFromX     float32
+	sideDragFromWidth float64
+	sideWidth         float64
+
+	// 右侧上下文工作栏（Context Rail：队列 / 歌词 / 评论 / 分集）。只由 view 在主线程上读写。
+	inspectorOpen       bool
+	inspectorTab        string
+	inspectorInited     bool
+	inspectorTouched    bool
+	inspectorPhase      drawerPhase
+	inspectorDrawnW     float32
+	inspectorLyric      lyricsView
+	inspectorLyTransOff bool
+	inspectorPartScroll ui.ScrollState
+	lastDrawerOpen      bool
+	lastCommentsOpen    bool
+	wasFullOpen         bool
 
 	// sideLists 是两组收藏夹各自的列表状态。拖拽排序靠它，
 	// 两组一份是因为两组各排各的（见 sidebar_favorites.go）。

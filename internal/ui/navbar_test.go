@@ -227,11 +227,13 @@ func TestNavBarControlsStillWorkInsideTheDragArea(t *testing.T) {
 	if err := tt.Click(navBackLabel); err != nil {
 		t.Fatalf("顶栏上点不到后退：%v，文字有 %q", err, tt.Texts())
 	}
-	if err := tt.Click("动态"); err != nil {
-		t.Fatalf("顶栏上点不到「动态」：%v，文字有 %q", err, tt.Texts())
+	const paletteHint = "命令面板（⌘K）"
+	if err := tt.Click(paletteHint); err != nil {
+		t.Fatalf("顶栏上点不到「%s」：%v，文字有 %q", paletteHint, err, tt.Texts())
 	}
-	if got := s.router.Path(); got != dynamicFeedPath {
-		t.Errorf("点「动态」之后在 %q，want %q", got, dynamicFeedPath)
+	tt.Frame()
+	if !s.paletteOpen {
+		t.Errorf("点顶栏搜索框内 %q 后命令面板未打开", paletteHint)
 	}
 }
 

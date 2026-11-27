@@ -56,15 +56,16 @@ func TestTheSelectedSidebarRowIsSurface2(t *testing.T) {
 			}
 			theme := BuildTheme(app.DefaultSettings(""), dark)
 
-			want := rgbaOf(tok.Of(theme).Surface2)
+			pal := tok.Of(theme)
+			want := over(pal.ActiveBg, pal.Side)
 			got := modeOf(bandPixels(tt.Image(), cur))
 			if !nearRGBA(got, want, 3) {
-				t.Errorf("选中那一行的底色是 %v，want %v（surface-2）", got, want)
+				t.Errorf("选中那一行的底色是 %v，want %v（ActiveBg over Side）", got, want)
 			}
 			// 旁边那一格**不该**也是这个底（不然「当前在哪」没信号）。
 			sibPx := modeOf(bandPixels(tt.Image(), sib))
 			if nearRGBA(sibPx, want, 3) {
-				t.Errorf("没选中那一行也是 surface-2 底 %v——那就没有「当前」这一说了", sibPx)
+				t.Errorf("没选中那一行也是 ActiveBg 底 %v——那就没有「当前」这一说了", sibPx)
 			}
 		})
 	}

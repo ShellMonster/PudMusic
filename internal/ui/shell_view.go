@@ -248,29 +248,12 @@ func (s *Shell) viewMain(c *ui.Context) {
 	s.syncUnderlay(c)
 	s.drawUnderlay(c, st)
 
-	// 抽屉是浮在侧栏和页面**上面**的一层，不是主布局里的另一块。Biu 那边它是
-	// 右侧浮出来的 Drawer（`music-playlist-drawer/index.tsx` 的
-	// `data-[placement=right]`），底下那一层页面照旧看得见、点得着；塞进上面
-	// 那个 Row 里就成了「窗口窄一块」，页面被挤着走——那不是抽屉。
-	// ⚠️ **全屏开着的时候这一处不建**：满屏底栏上那一枚「播放列表」要开的是
-	// 同一个抽屉，而抽屉必须画在满屏**上面**（后建的浮层在上）。所以全屏那一支
-	// 在 `viewFullPlayer` 末尾自己建（`fullplayer.go`），这里让开——两处都建的话
-	// 同一个视图会在同一帧里建两遍，行 key 撞上（Tester 里当场 panic）。
+	// 右侧 Context Rail 在窄窗（winW < 1060）下退回为右侧浮层（位于播放条上方 tok.BarH，
+	// 不阻塞播放条）；宽窗下已在 drawUnderlay 中内联停靠为第三列。
+	// 满屏播放器打开时这里让开，满屏内部的队列/评论仍由 viewFullPlayer 在其上方构建。
 	if !s.full.open {
-		s.guardAt("播放列表抽屉", s.viewQueueDrawer)(c)
-	}
-
-	// 评论抽屉（票 #706）：同样是浮在侧栏和页面**上面**的一层，同样从右边滑进来。
-	//
-	// ⚠️ **它排在队列抽屉之后**：框架的浮层都挂在同一个 overlay root 上，
-	// 后建的在上。两个抽屉的打开入口会互相关闭，所以不会叠出双层蒙版；
-	// 退场阶段仍由各自的阶段机收尾。
-	//
-	// ⚠️ **满屏开着的时候这一处不建**：原型里评论抽屉直接开在满屏上面（z-index 抬到 56、
-	// bottom 归 0），所以满屏那一支在 `viewFullPlayer` 末尾自己建（后建的浮层在上）；
-	// 两处都建的话同一个视图会在同一帧里建两遍，行 key 撞上。
-	if !s.full.open {
-		s.guardAt("评论抽屉", s.viewCommentsDrawer)(c)
+		s.guardAt("右侧工作栏", func(c *ui.Context) { s.viewInspectorOverlay(c, st) })(c)
+		s.viewQueueClearConfirm(c)
 	}
 
 	// 收藏夹管理那几个弹窗（新建 / 修改 / 选封面 / 裁剪 / 选收藏夹）。

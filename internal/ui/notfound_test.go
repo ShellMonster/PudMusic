@@ -287,23 +287,23 @@ func TestNavigatingClosesTheSuggest(t *testing.T) {
 // 从 `drawerShown` 变 `drawerOut`（不是直接 `drawerGone`），面板滑出那 200ms
 // 照旧走；硬掰成 `drawerGone` 的话是「啪」地没了，不是滑出去。
 func TestNavigatingDoesNotLeaveTheDrawerPhasesStuck(t *testing.T) {
-	s, tt := newShell(t)
+	// 窄窗浮层模式下，换页关闭抽屉必须经由 drawerOut 滑出，不能硬切到 drawerGone。
+	s, tt := newShell(t, at(960, 800))
 
-	// 抽屉先开到「到位了」那一档。
-	s.commentsOpen = true
-	tt.Frame()
-	s.commentsPhase = drawerShown
-	s.drawerOpen = true
-	tt.Frame()
-	s.drawerPhase = drawerShown
-
+	s.openCommentsDrawer()
+	settleCommentsDrawer(t, s, tt)
 	s.router.Push("/history")
 	tt.Frame()
-
 	if s.commentsPhase != drawerOut {
 		t.Errorf("换页之后 commentsPhase 是 %d，want %d（它该开始往窗口外面滑，不是硬消失）",
 			s.commentsPhase, drawerOut)
 	}
+	settleCommentsDrawer(t, s, tt)
+
+	s.openQueueDrawer()
+	settleDrawer(t, s, tt)
+	s.router.Push("/local-music")
+	tt.Frame()
 	if s.drawerPhase != drawerOut {
 		t.Errorf("换页之后 drawerPhase 是 %d，want %d（同上）", s.drawerPhase, drawerOut)
 	}

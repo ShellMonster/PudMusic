@@ -38,6 +38,7 @@ import (
 	"time"
 
 	"github.com/ShellMonster/PudMusic/internal/app"
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -122,6 +123,12 @@ func (s *Shell) drawUnderlay(c *ui.Context, st app.State) {
 		// 时底层那一层压根不画）——不归零的话，内容区会拿**上一帧**的侧栏
 		// 宽去算，而那一帧的侧栏和这一帧的不是同一件事。
 		s.sideDrawnW = 0
+		winW, _ := c.Size()
+		if s.inspectorOpen && !s.full.open && inspectorDocksInline(winW) {
+			s.inspectorDrawnW = tok.InspectorW
+		} else {
+			s.inspectorDrawnW = 0
+		}
 		ui.Row(c).Grow(1).Children(func() {
 			// 侧栏是**一整块** view，外面包一层 Guard（铁律三）。它坏了的
 			// 表现是整个窗口空一大块，连报错的地方都没有。
@@ -150,6 +157,8 @@ func (s *Shell) drawUnderlay(c *ui.Context, st app.State) {
 				s.guardAt("顶栏", s.navBody)(c)
 				s.viewRoutes(c)
 			})
+			// 宽窗（winW >= 1060）下右侧 Context Rail 直接停靠为第三列，不盖遮罩、不阻塞主舞台浏览。
+			s.guardAt("右侧工作栏", func(c *ui.Context) { s.viewInspectorDocked(c, st) })(c)
 		})
 		// ⚠️ **播放条在满屏开着的时候也不建**（理由见 fullplayer.go 顶上那一段：
 		// 共享元素转场要的是「上一帧没被摆过的那个」，播放条那个封面下一帧
@@ -207,13 +216,12 @@ func (s *Shell) syncUnderlay(c *ui.Context) {
 		s.syncCurrentPage(c)
 	}
 
-	// 评论抽屉自己那一份（票 #706）。
-	//
-	// ⚠️ **它不在 `pageSyncs` 那张表里**：抽屉**不是一条路由**（它没有地址，
-	// 也不进路由表）——所以它不能按路由分派。
-	//
-	// ⚠️ **它每帧都跑**（理由同上面那一段）：抽屉关着的那 200ms（退场）里面板
-	// 还在树上，而后台的结果一直落在信箱里没人取。
+	// 右侧 Context Rail 状态先对齐（首帧读取持久化设置、兼容 drawerOpen / commentsOpen），
+	// 再决定这一帧评论是否需要拉取数据。
+	winW, _ := c.Size()
+	s.syncInspectorState(winW)
+
+	// 评论抽屉 / Context Rail 评论页签自己那一份（票 #706）。
 	s.syncComments(c)
 }
 
@@ -271,7 +279,9 @@ var pageSyncs = map[string]func(*Shell, *ui.Context){
 // ⚠️ **它每帧都跑，不管抽屉画没画**（理由同 `syncUnderlay` 顶上那一段）：抽屉
 // 关着的那 200ms（退场）里面板还在树上，而后台的结果一直落在信箱里没人取。
 func (s *Shell) syncComments(c *ui.Context) {
-	if s.commentsPhase == drawerGone && !s.commentsOpen {
+	inspectorComments := !s.full.open && (s.inspectorOpen || s.inspectorPhase != drawerGone) && s.inspectorTab == app.InspectorTabComments
+	drawerComments := s.commentsPhase != drawerGone || s.commentsOpen
+	if !inspectorComments && !drawerComments {
 		return
 	}
 	s.syncCommentsData(c)
