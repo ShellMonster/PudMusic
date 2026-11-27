@@ -113,7 +113,7 @@ func (s *Shell) viewCollectionBatchBar(c *ui.Context, p *collectionPage, padX fl
 				s.askConfirm(p, confirmDownload, chosen, true)
 			}
 			if canRemove {
-				if pillBtn("batch:del", "移除", none, true).Clicked() {
+				if pillBtn("batch:del", "移除", none, true).Label("批量删除").Clicked() {
 					s.askConfirm(p, confirmDelete, chosen, true)
 				}
 			}

@@ -267,16 +267,16 @@ func TestEveryRecorderCellActuallyDrawsItsKey(t *testing.T) {
 	for _, group := range []struct {
 		items  []shortcutItem
 		header string
+		prefix string
 	}{
-		{cur.Shortcuts, "应用内"},
-		{cur.GlobalShortcuts, "全局"},
+		{cur.Shortcuts, "应用内", "应用内快捷键："},
+		{cur.GlobalShortcuts, "全局", "全局快捷键："},
 	} {
 		for _, it := range group.items {
 			text := keycapText(accelerator(it.Shortcut))
-			// ⚠️ **先滚进来再量**：这一页在 Scroll 里，底下的几行在窗口
-			// 底边之外——框还在（Find 找得到），但那一帧根本没画，量到的
-			// 就是「一个字都没有」的假红（理由见 settingRect）。
-			r := settingRect(t, tt, s, text)
+			// ⚠️ **用录制框的唯一无障碍名定位**（避免与顶栏命令面板上的「⌘K」芯片撞名）：
+			// 先滚进可视区，再验证格内真正画出了键字墨迹。
+			r := settingRect(t, tt, s, group.prefix+it.Name)
 			if r.H <= 1 {
 				t.Errorf("%s「%s」那一格里的字塌成了 %.1f DIP 高"+
 					"（`Grow(1)` 的 Text 后面跟一个 Button 就是这个下场，见 shortcutRecorder）",
@@ -424,13 +424,22 @@ func TestEveryRecorderCellIsA32TallBoxWithItsKeyCentered(t *testing.T) {
 			if item.Shortcut == "" {
 				continue // 没设键的那一格显示「未设置」
 			}
-			// 键就是格子里的那段等宽字（默认值里两列的键各不相同，按键名找得到唯一一处）。
+			// 键就是格子里的那段等宽字；若键名与顶栏芯片重名（如「⌘K」），直接量格子内墨迹包围盒。
 			k, ok := tt.Find(keycapText(accelerator(item.Shortcut)))
-			if !ok {
-				t.Errorf("「%s%s」那一格里找不到键 %q", col.label, item.Name, item.Shortcut)
+			mid := func(r mygoui.Rect) float32 { return r.Y + r.H/2 }
+			if !ok || k.Y+k.H < cell.Y || k.Y > cell.Y+cell.H {
+				// 缩进 2px 避开格子描边，直接量格内字形墨迹的居中与越界情况。
+				inner := mygoui.Rect{X: cell.X + 2, Y: cell.Y + 2, W: cell.W - 4, H: cell.H - 4}
+				inkRect, hasInk := inkBox(tt.Image(), inner)
+				if !hasInk {
+					t.Errorf("「%s%s」那一格里找不到键 %q 的墨迹", col.label, item.Name, item.Shortcut)
+					continue
+				}
+				if d := mid(inkRect) - mid(cell); d > 3 || d < -3 {
+					t.Errorf("「%s%s」那一格里的键没有上下居中：墨迹中线 %.1f，格子中线 %.1f", col.label, item.Name, mid(inkRect), mid(cell))
+				}
 				continue
 			}
-			mid := func(r mygoui.Rect) float32 { return r.Y + r.H/2 }
 			if d := mid(k) - mid(cell); d > 2 || d < -2 {
 				t.Errorf("「%s%s」那一格里的键没有上下居中：键中线 %.1f，格子中线 %.1f", col.label, item.Name, mid(k), mid(cell))
 			}

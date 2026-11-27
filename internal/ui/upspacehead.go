@@ -94,7 +94,7 @@ func (s *Shell) viewSpaceHeader(c *ui.Context, sp *upSpace, h app.SpaceHeader) {
 			})
 
 			// ② 头部信息区：76px 圆形头像带 4px Surface 环向上压住头图带 36px。
-			ui.Row(c).Key("space-head-info").FillWidth().AlignItems(ui.End).Gap(space.Px16).Wrap().
+			ui.Row(c).Key("space-head-info").FillWidth().AlignItems(ui.End).Gap(space.Px12).Wrap().
 				Padding(space.None, space.Px20, space.Px16, space.Px20).
 				Margin(-upAvatarOverlap, space.None, space.None, space.None).
 				Children(func() {
@@ -107,7 +107,7 @@ func (s *Shell) viewSpaceHeader(c *ui.Context, sp *upSpace, h app.SpaceHeader) {
 					})
 
 					// 名字 + LV + 简介 + 认证徽章（顶对齐，落在头图带下沿下方）。
-					ui.Column(c).Grow(1).Shrink(1).MinWidth(220).AlignSelf(ui.Start).
+					ui.Column(c).Grow(1).Shrink(1).MinWidth(140).AlignSelf(ui.Start).
 						Margin(upAvatarOverlap+space.Px8, space.None, space.None, space.None).
 						Children(func() {
 							ui.Row(c).Gap(space.Px8).AlignItems(ui.Center).Children(func() {

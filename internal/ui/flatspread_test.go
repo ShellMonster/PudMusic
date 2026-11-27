@@ -282,10 +282,10 @@ func TestTheDynamicCardKeysAreFlat(t *testing.T) {
 			noPointer(tt)
 
 			// 作者名：`uiDynamic` 里叫「作者v1」。
-			//
-			// ⚠️ **键压着的是**页面底色**：动态条目是**通栏**的（上游那一档：透明底、
-			// 只有一条下边框、直角，票 #416），卡片自己不再有底色。
-			assertTextKeysFlat(t, tt, flatPageBG(s, dark), "动态卡片",
+			// 动态卡片（Acoustic Studio `.post`）承载在抬升的 `Surface` 卡片底色上，
+			// 上面的文字键（作者名 / 点赞数）保持扁平，不带按钮壳底色。
+			cardBG := rgbaOf(tok.Of(BuildTheme(s.app.SettingsSnapshot(), dark)).Surface)
+			assertTextKeysFlat(t, tt, cardBG, "动态卡片",
 				"作者v1", "点赞 12")
 			// ⚠️ **「下一首播放」「下载音频」不在这一列里**：它们收在右上角那个
 			// 「⋯」菜单里（票 #268，照上游的 `MoreMenu`），而「赞」留在外面。

@@ -5,7 +5,11 @@
 package ui
 
 import (
+	"strconv"
+
 	"github.com/ShellMonster/PudMusic/internal/service/download"
+	"github.com/ShellMonster/PudMusic/internal/ui/rowkey"
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/leading"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/list"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/scale"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/space"
@@ -16,12 +20,35 @@ import (
 
 const downloadListPath = "/download-list"
 
-type downloadsPage struct {
-	scroll ui.ScrollState
-	filter downloadFilter
+// dlRowCache 缓存在 `sync` 时算好的单行键与格式化文本，避免下载管理页每帧每行重复拼串。
+type dlRowCache struct {
+	rowKey      string
+	titleKey    string
+	biliKey     string
+	barKey      string
+	barLabel    string
+	opRetryKey  string
+	opPlayKey   string
+	opOpenKey   string
+	opResumeKey string
+	opPauseKey  string
+	opDelKey    string
+	sizeText    string
+	timeText    string
+	pctText     string
+	statusLabel string
+}
 
-	all  []download.Snapshot
-	rows []download.Snapshot
+type downloadsPage struct {
+	scroll    ui.ScrollState
+	listState ui.ListState
+	rowKeys   rowkey.Memo[string, any]
+	filter    downloadFilter
+
+	all          []download.Snapshot
+	rows         []download.Snapshot
+	cache        []dlRowCache
+	filterCounts [dlFilterCount]string
 
 	rowsFn              func() []download.Snapshot
 	snapshotListFn      func() download.SnapshotList
@@ -45,8 +72,91 @@ func newDownloadsPage(rows func() []download.Snapshot, openDir func(string) erro
 
 func (d *downloadsPage) sync(all []download.Snapshot) {
 	d.all = all
-	d.rows = filterDownloads(all, d.filter)
+	var counts [dlFilterCount]int
+	for _, r := range all {
+		counts[dlFilterAll]++
+		if dlFilterRunning.matches(r) {
+			counts[dlFilterRunning]++
+		}
+		if dlFilterDone.matches(r) {
+			counts[dlFilterDone]++
+		}
+		if dlFilterFailed.matches(r) {
+			counts[dlFilterFailed]++
+		}
+	}
+	for i := range counts {
+		d.filterCounts[i] = strconv.Itoa(counts[i])
+	}
+	d.applyFilter()
 }
+
+func (d *downloadsPage) applyFilter() {
+	d.rows = filterDownloads(d.all, d.filter)
+	if cap(d.cache) < len(d.rows) {
+		d.cache = make([]dlRowCache, len(d.rows))
+	} else {
+		d.cache = d.cache[:len(d.rows)]
+	}
+	for i, r := range d.rows {
+		d.cache[i] = buildDLRowCache(r)
+	}
+}
+
+func buildDLRowCache(r download.Snapshot) dlRowCache {
+	opPrefix := "dl:" + r.ID + ":"
+	pct := ""
+	statusLabel := ""
+	switch r.Status {
+	case download.StatusDone:
+		statusLabel = "下载完成"
+		pct = "100%"
+	case download.StatusRunning:
+		if r.Percent >= 0 {
+			statusLabel = "下载中"
+			pct = strconv.Itoa(r.Percent) + "%"
+		} else {
+			statusLabel = "准备中"
+		}
+	case download.StatusQueued:
+		statusLabel = "排队中"
+	case download.StatusPaused:
+		statusLabel = "下载暂停"
+		if r.Percent >= 0 {
+			pct = strconv.Itoa(r.Percent) + "%"
+		}
+	case download.StatusMuxing:
+		statusLabel = "交织中"
+	default:
+		if r.Err != "" {
+			statusLabel = "失败 · " + r.Err
+		} else {
+			statusLabel = "失败"
+		}
+		if r.Percent >= 0 {
+			pct = strconv.Itoa(r.Percent) + "%"
+		}
+	}
+	return dlRowCache{
+		rowKey:      "dl:" + r.ID,
+		titleKey:    "dl:title:" + r.ID,
+		biliKey:     "dl:bili:" + r.ID,
+		barKey:      "dl:bar:" + r.ID,
+		barLabel:    r.Title + " 下载进度",
+		opRetryKey:  opPrefix + "retry",
+		opPlayKey:   opPrefix + "play",
+		opOpenKey:   opPrefix + "open",
+		opResumeKey: opPrefix + "resume",
+		opPauseKey:  opPrefix + "pause",
+		opDelKey:    opPrefix + "del",
+		sizeText:    fileSize(r.Total),
+		timeText:    addedOn(r.AddedAt),
+		pctText:     pct,
+		statusLabel: statusLabel,
+	}
+}
+
+func boxDLRowKey(id string) any { return id }
 
 func filterDownloads(all []download.Snapshot, f downloadFilter) []download.Snapshot {
 	if f == dlFilterAll || f < 0 || int(f) >= dlFilterCount {
@@ -86,8 +196,8 @@ func (s *Shell) viewDownloadList(c *ui.Context, _ *ui.Route) {
 					dirBtn = dirBtn.Background(pl.Hover)
 				}
 				dirBtn.Children(func() {
-					typo.Mono(ui.Text(c, dir)).FontSize(scale.Font(c, scale.Size12)).TextColor(pl.Text2).
-						SingleLine().Ellipsis("…")
+					typo.Mono(ui.Text(c, dir).LineHeight(leading.Copy)).FontSize(scale.Font(c, scale.Size12)).
+						TextColor(pl.Text2).SingleLine().Ellipsis("…")
 				})
 				if dirBtn.Clicked() {
 					s.goToDownloadDirSetting()
@@ -110,20 +220,29 @@ func (d *downloadsPage) viewDownloadsBody(c *ui.Context, s *Shell, winW, listW f
 	if embedded {
 		scrollKey = "local:downloads:scroll"
 	}
-	ui.Scroll(c).Key(scrollKey).Grow(1).FillWidth().TrackScroll(&d.scroll).Children(func() {
-		ui.Column(c).FillWidth().Padding(space.None, space.None, space.PageBottom, space.None).Children(func() {
-			if len(d.rows) == 0 {
+	if len(d.rows) == 0 {
+		ui.Scroll(c).Key(scrollKey).Grow(1).FillWidth().TrackScroll(&d.scroll).Children(func() {
+			ui.Column(c).FillWidth().Padding(space.None, space.None, space.PageBottom, space.None).Children(func() {
 				pudEmptyState(c, s.downloadsEmptyState(d))
-				return
-			}
-			// 原型 `.panel-box` 容器承载全部下载任务行。
-			ui.Column(c).Key("downloads:panel").FillWidth().Padding(space.Px6, space.Px10).
-				Radius(tok.R14).Background(p.Surface).Border(1, p.Line).Children(func() {
-				for _, r := range d.rows {
-					d.viewRow(c, s, r, max(listW-2*space.Px10, 260), winW)
-				}
 			})
 		})
+		return
+	}
+	// 原型 `.panel-box` 容器内采用虚拟列表，确保多行下载任务只建可见行且分配封顶。
+	rowW := max(listW-2*space.Px10, 260)
+	d.listState.Key = func(i int) any {
+		return d.rowKeys.At(i, d.rows[i].ID, boxDLRowKey)
+	}
+	ui.Column(c).Key("downloads:panel").Grow(1).FillWidth().Padding(space.Px6, space.Px10).
+		Margin(space.None, space.None, space.Px16, space.None).
+		Radius(tok.R14).Background(p.Surface).Border(1, p.Line).Children(func() {
+		c.Key(scrollKey)
+		ui.List(c, &d.listState, len(d.rows)).Grow(1).FillWidth().
+			TrackScroll(&d.scroll).
+			Rows(func(row ui.ListRow) {
+				i := row.Index
+				d.viewRow(row.Context, s, d.rows[i], &d.cache[i], rowW, winW)
+			})
 	})
 }
 
@@ -148,7 +267,10 @@ func (s *Shell) syncDownloads(c *ui.Context) {
 	}
 }
 
-func (d *downloadsPage) scrollTop() { d.scroll.Y = 0 }
+func (d *downloadsPage) scrollTop() {
+	d.scroll.Y = 0
+	d.listState.ScrollTo(0, ui.Start)
+}
 
 func (s *Shell) downloadsEmptyState(d *downloadsPage) emptyState {
 	if d.filter != dlFilterAll && len(d.all) > 0 {

@@ -23,6 +23,7 @@ import (
 	"github.com/ShellMonster/PudMusic/internal/app"
 	"github.com/ShellMonster/PudMusic/internal/service/bili"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/ink"
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -1199,14 +1200,11 @@ func TestTheCollectionCreatorNameLooksLikeALink(t *testing.T) {
 	}
 }
 
-// TestThePlayAllButtonIsFortyHigh 操作条那枚主按钮是 40 高（上游 `Button` 的 md）。
-//
-// 判据是**像素**：主按钮是实心主色，字上面 / 下面各 8 像素必须还是主色。
-// 28 高那一版（`ui.Button` 的默认内边距）算出来上下只有 6 像素，8 就落在
-// 按钮外面了——那是这一条能红的地方。
+// TestThePlayAllButtonIsFortyHigh 操作条那枚主按钮按声学工作台紧凑 Hero 规格是 32 高（`collectionOpsButtonH`），
+// 实心主控色（`PrimaryBg`），字上面 / 下面各 5 像素必须还是主控色。
 func TestThePlayAllButtonIsFortyHigh(t *testing.T) {
-	if collectionOpsButtonH != 40 {
-		t.Errorf("collectionOpsButtonH = %d，want 40（上游 md = h-10）", collectionOpsButtonH)
+	if collectionOpsButtonH != 32 {
+		t.Errorf("collectionOpsButtonH = %d，want 32（声学工作台紧凑 Hero 主按钮高）", collectionOpsButtonH)
 	}
 	for _, dark := range []bool{false, true} {
 		name := "浅色"
@@ -1230,14 +1228,14 @@ func TestThePlayAllButtonIsFortyHigh(t *testing.T) {
 			if !ok {
 				t.Fatalf("找不到「播放全部」，文字有 %q", tt.Texts())
 			}
-			accent := rgbaOf(BuildTheme(s.app.SettingsSnapshot(), dark).Accent)
+			primary := rgbaOf(tok.Of(BuildTheme(s.app.SettingsSnapshot(), dark)).PrimaryBg)
 			x := round32(text.X + text.W/2)
 			img := tt.Image()
-			for _, y := range []int{round32(text.Y) - 8, round32(text.Y+text.H) + 8} {
+			for _, y := range []int{round32(text.Y) - 5, round32(text.Y+text.H) + 5} {
 				got := img.RGBAAt(clampX(img, x), clampY(img, y))
-				if maxDiff(got, accent) > probeTolerance {
-					t.Errorf("主按钮字上下各 8 像素处是 %v，不是主色 %v——按钮没有 40 高"+
-						"（字在 %.1f…%.1f）", got, accent, text.Y, text.Y+text.H)
+				if maxDiff(got, primary) > probeTolerance {
+					t.Errorf("主按钮字上下各 5 像素处是 %v，不是主控色 %v——按钮没有 32 高"+
+						"（字在 %.1f…%.1f）", got, primary, text.Y, text.Y+text.H)
 				}
 			}
 		})

@@ -637,7 +637,7 @@ func (h *homePage) viewRecCard(c *ui.Context, s *Shell, card *homeCardData, w fl
 						SingleLine().Absolute().Left(7).Bottom(7)
 				}
 				if hot || cur {
-					ui.Box(c).Key(card.playKey).Size(34, 34).Radius(17).
+					ui.Box(c).Key(card.playKey).Size(34, 34).Radius(tok.Pill).
 						Background(p.PrimaryBg).AlignItems(ui.Center).Justify(ui.Center).
 						Absolute().Right(8).Bottom(8).Children(func() {
 						ui.Icon(c, pud.Icon("play")).FontSize(14).TextColor(p.PrimaryFg)

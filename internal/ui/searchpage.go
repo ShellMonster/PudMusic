@@ -209,7 +209,7 @@ func (s *Shell) viewSearchHeader(c *ui.Context, keyword string, listW float32, l
 
 	titleBlock := func() {
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			ui.Text(c, "「"+keyword+"」的搜索结果").FontSize(scale.Font(c, scale.Size20)).FontWeight(800).
+			ui.Text(c, "「"+keyword+"」的搜索结果").FontSize(scale.Font(c, scale.Size20)).FontWeight(700).
 				LineHeight(leading.Compact).TextColor(p.Text).SingleLine().Ellipsis("…")
 			ui.Text(c, "同时检索本地无损库、已收藏歌单与 B 站在线内容").FontSize(scale.Font(c, scale.Size12)).
 				TextColor(p.Text3).SingleLine().Ellipsis("…").
@@ -239,7 +239,7 @@ func (s *Shell) viewSearchHeader(c *ui.Context, keyword string, listW float32, l
 func (s *Shell) viewSearchPillTabs(c *ui.Context, keyword string, localTotal int) {
 	p := tok.Of(c.Theme())
 	st := &s.search
-	ui.Row(c).Key("search:tabs:" + keyword).Background(p.Surface2).Radius(9).Padding(space.Px3).
+	ui.Row(c).Key("search:tabs:" + keyword).Background(p.Surface2).Radius(pillTabsTrackRadius).Padding(space.Px3).
 		Gap(space.Px4).AlignItems(ui.Center).Shrink(0).FocusGroup(ui.Horizontal).Children(func() {
 		for idx, tab := range searchTabOrder {
 			on := st.tab == tab
@@ -247,7 +247,7 @@ func (s *Shell) viewSearchPillTabs(c *ui.Context, keyword string, localTotal int
 			cnt := s.searchTabCountText(tab, localTotal)
 
 			b := ui.ButtonBase(c).Key("search:tab:"+strconv.Itoa(tab)).Label(label).
-				Height(28).PaddingX(space.Px12).Radius(7).Gap(space.Px5).
+				Height(28).PaddingX(space.Px12).Radius(pillTabsItemRadius).Gap(space.Px5).
 				AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
 				Role(ui.RoleTab).AccessSelected(on).PositionInSet(idx+1, searchTabCount)
 
@@ -299,7 +299,7 @@ func (s *Shell) viewSearchAllTab(c *ui.Context, keyword string, winW, listW floa
 		// 离线/本地已有命中：不因 B 站失败吞掉本地搜索结果。
 		ui.Scroll(c).Key("search:all:offline-scroll").Grow(1).TrackScroll(&s.search.localScroll).Children(func() {
 			ui.Column(c).FillWidth().Padding(space.None, space.None, space.Px32, space.None).Children(func() {
-				s.viewSearchSummaryDual(c, listW, nil, localHits, false)
+				s.viewSearchSummaryDual(c, listW, nil, localHits, false, s.pageDisplayView() == list.ViewCompact)
 				s.viewSearchLocalPreview(c, localHits, favHits)
 				s.viewSearchInlineOnlineError(c, keyword, pg.Err, func() { t.list.Reload() })
 			})
@@ -317,7 +317,7 @@ func (s *Shell) viewSearchAllTab(c *ui.Context, keyword string, winW, listW floa
 		}
 		ui.Scroll(c).Key("search:all:mixed-empty-scroll").Grow(1).TrackScroll(&s.search.localScroll).Children(func() {
 			ui.Column(c).FillWidth().Padding(space.None, space.None, space.Px32, space.None).Children(func() {
-				s.viewSearchSummaryDual(c, listW, nil, localHits, false)
+				s.viewSearchSummaryDual(c, listW, nil, localHits, false, s.pageDisplayView() == list.ViewCompact)
 				s.viewSearchCreatorSection(c, keyword)
 				s.viewSearchLocalPreview(c, localHits, favHits)
 				p := tok.Of(c.Theme())
@@ -333,13 +333,18 @@ func (s *Shell) viewSearchAllTab(c *ui.Context, keyword string, winW, listW floa
 	}
 
 	// 3. 在线有结果或正在加载：把「综合」上方的摘要区块装入 Lead，与下方全量分页列表同轴滚动。
+	// 切到网格卡片视图（ViewCard）时跳过纵向 Top 4 摘要双栏，直接由主分页网格展示卡片。
+	view := s.pageDisplayView()
 	items := t.list.Items()
 	lead := &list.Lead{
 		Label: "综合搜索摘要",
 		Height: func() float32 {
-			h := float32(188)
-			if listW < 520 {
-				h = 370
+			var h float32
+			if view != list.ViewCard {
+				h = 188
+				if listW < 520 {
+					h = 370
+				}
 			}
 			if p := &s.search.creators; p.keyword == keyword && (len(p.items) > 0 || p.result != nil || creatorRetryAvailable(p.err)) {
 				h += 110
@@ -351,7 +356,7 @@ func (s *Shell) viewSearchAllTab(c *ui.Context, keyword string, winW, listW floa
 			return h
 		},
 		Draw: func(c *ui.Context) {
-			s.viewSearchAllLead(c, keyword, winW, listW, items, localHits, favHits, pg.Loading && pg.Loaded == 0)
+			s.viewSearchAllLead(c, keyword, winW, listW, items, localHits, favHits, pg.Loading && pg.Loaded == 0, view)
 		},
 	}
 	t.list.SetLead(lead)
@@ -359,12 +364,14 @@ func (s *Shell) viewSearchAllTab(c *ui.Context, keyword string, winW, listW floa
 }
 
 // viewSearchAllLead 画「综合」标签页顶部的可随列表滚动的摘要区块。
-func (s *Shell) viewSearchAllLead(c *ui.Context, keyword string, winW, listW float32, online []list.Music, localHits []localmusic.Track, favHits []homeFolder, loadingOnline bool) {
+func (s *Shell) viewSearchAllLead(c *ui.Context, keyword string, winW, listW float32, online []list.Music, localHits []localmusic.Track, favHits []homeFolder, loadingOnline bool, view list.View) {
 	p := tok.Of(c.Theme())
 	t := &s.search.lists[searchTabSong]
 
-	// 1. 顶部双栏：左「最佳匹配」卡 + 右「相关单曲 Top 4」。
-	s.viewSearchSummaryDual(c, listW, online, localHits, loadingOnline)
+	// 1. 顶部双栏：左「最佳匹配」卡 + 右「相关单曲 Top 4」（网格卡片视图下直接由下方网格展示）。
+	if view != list.ViewCard {
+		s.viewSearchSummaryDual(c, listW, online, localHits, loadingOnline, view == list.ViewCompact)
+	}
 
 	// 2. 相关 UP 主横向条。
 	s.viewSearchCreatorSection(c, keyword)
@@ -404,7 +411,7 @@ func (s *Shell) viewSearchAllLead(c *ui.Context, keyword string, winW, listW flo
 }
 
 // viewSearchSummaryDual 画综合页顶部双栏：左「最佳匹配」、右「相关单曲 Top 4」。
-func (s *Shell) viewSearchSummaryDual(c *ui.Context, listW float32, online []list.Music, localHits []localmusic.Track, loading bool) {
+func (s *Shell) viewSearchSummaryDual(c *ui.Context, listW float32, online []list.Music, localHits []localmusic.Track, loading, compact bool) {
 	stacked := listW < 520
 	panelW := listW
 	if !stacked {
@@ -435,13 +442,13 @@ func (s *Shell) viewSearchSummaryDual(c *ui.Context, listW float32, online []lis
 	if stacked {
 		ui.Column(c).Key("search:dual").FillWidth().Gap(space.Px12).Children(func() {
 			s.viewSearchBestMatchCard(c, panelW, best, online, hasBest, loading)
-			s.viewSearchTopFourPanel(c, panelW, topTracks, loading)
+			s.viewSearchTopFourPanel(c, panelW, topTracks, loading, compact)
 		})
 		return
 	}
 	ui.Row(c).Key("search:dual").FillWidth().Gap(space.Px12).AlignItems(ui.Stretch).Children(func() {
 		s.viewSearchBestMatchCard(c, panelW, best, online, hasBest, loading)
-		s.viewSearchTopFourPanel(c, panelW, topTracks, loading)
+		s.viewSearchTopFourPanel(c, panelW, topTracks, loading, compact)
 	})
 }
 
@@ -536,7 +543,7 @@ func (s *Shell) viewSearchBestMatchCard(c *ui.Context, w float32, best list.Musi
 					}
 				})
 				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-					ui.Text(c, name).FontSize(scale.Font(c, scale.Size16)).FontWeight(800).
+					ui.Text(c, name).FontSize(scale.Font(c, scale.Size16)).FontWeight(700).
 						LineHeight(leading.Compact).TextColor(p.Text).SingleLine().Ellipsis("…")
 					if best.Owner != "" {
 						if best.Item.ArtistMid > 0 {
@@ -599,7 +606,7 @@ func (s *Shell) viewSearchBestMatchCard(c *ui.Context, w float32, best list.Musi
 }
 
 // viewSearchTopFourPanel 画右侧「相关单曲 Top 4」Surface 面板。
-func (s *Shell) viewSearchTopFourPanel(c *ui.Context, w float32, tracks []list.Music, loading bool) {
+func (s *Shell) viewSearchTopFourPanel(c *ui.Context, w float32, tracks []list.Music, loading, compact bool) {
 	p := tok.Of(c.Theme())
 	ui.Column(c).Key("search:top4").Width(w).Radius(tok.R14).Background(p.Surface).
 		Border(1, p.Line).Padding(space.Px12, space.Px14).Children(func() {
@@ -627,20 +634,26 @@ func (s *Shell) viewSearchTopFourPanel(c *ui.Context, w float32, tracks []list.M
 		}
 
 		acts := s.listActions()
+		rowPadY := float32(space.Px6)
+		coverSz := float32(36)
+		if compact {
+			rowPadY = space.Px2
+			coverSz = 22
+		}
 		for i, m := range tracks {
 			name := title.Clean(m.Title).Title
 			if name == "" {
 				name = m.Title
 			}
 			row := ui.ButtonBase(c).Key("search:top4:row:"+m.ID).Label("播放 "+name).FillWidth().
-				Padding(space.Px4, space.Px6).Gap(space.Px8).Radius(tok.R6).AlignItems(ui.Center)
+				Padding(rowPadY, space.Px6).Gap(space.Px8).Radius(tok.R6).AlignItems(ui.Center)
 			if row.Hovered() {
 				row = row.Background(p.Hover)
 			}
 			row.Children(func() {
-				ui.Box(c).Size(32, 32).Radius(tok.R4).Background(p.Surface2).Clip().Shrink(0).Children(func() {
+				ui.Box(c).Size(coverSz, coverSz).Radius(tok.R4).Background(p.Surface2).Clip().Shrink(0).Children(func() {
 					if m.Cover != "" {
-						imgcache.ViewRadius(c, s.pageImages(), imgcache.FormatURLProtocol(m.Cover), 32, 32, tok.R4)
+						imgcache.ViewRadius(c, s.pageImages(), imgcache.FormatURLProtocol(m.Cover), coverSz, coverSz, tok.R4)
 					} else {
 						ui.Box(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 							ui.Icon(c, pud.Icon("disc")).FontSize(14).TextColor(p.Text3)
@@ -650,7 +663,7 @@ func (s *Shell) viewSearchTopFourPanel(c *ui.Context, w float32, tracks []list.M
 				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 					ui.Text(c, name).FontSize(scale.Font(c, scale.Size13)).FontWeight(500).
 						LineHeight(leading.Compact).TextColor(p.Text).SingleLine().Ellipsis("…")
-					if m.Owner != "" {
+					if !compact && m.Owner != "" {
 						ui.Text(c, m.Owner).FontSize(scale.Font(c, scale.Size11)).
 							LineHeight(leading.Compact).TextColor(p.Text3).SingleLine().Ellipsis("…").
 							Margin(space.Px2, space.None, space.None, space.None)

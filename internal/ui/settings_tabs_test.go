@@ -60,6 +60,11 @@ func TestTheFontListHidesTheBundledTitleFont(t *testing.T) {
 // 为每一条另起一个无头窗口，只画那一行字、写死它该用的那一族，再拿它的墨迹和列表里那一行比。
 func TestEveryFontOptionIsDrawnInItsOwnFont(t *testing.T) {
 	tt, s, _, _ := shellOnAppearance(t, app.DefaultSettings(""))
+	// 宽窗下给字体列表留足宽度，避免右侧停靠工作栏把较长字体名（如 Academy Engraved LET）截出省略号。
+	tt.SetSize(1600, 900)
+	for range 3 {
+		tt.Frame()
+	}
 	options := fontOptionList()
 	if len(options) < 4 {
 		t.Fatalf("系统只报了 %d 条字体，这条测试没有可比的三条", len(options)-1)

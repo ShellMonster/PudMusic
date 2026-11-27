@@ -29,7 +29,7 @@ func (s *Shell) viewSpaceTabs(c *ui.Context, sp *upSpace) {
 	pad := s.upPadFor(c)
 	pl := tok.Of(c.Theme())
 	ui.Row(c).Key("space-tabs").FillWidth().AlignItems(ui.Center).Gap(space.Px12).Wrap().
-		Padding(space.Px20, pad, space.Px4, pad).Children(func() {
+		Padding(space.Px12, pad, space.Px4, pad).Children(func() {
 		ui.Row(c).Key("space-tabs:bar").Radius(tok.R10).Background(pl.Surface2).
 			Padding(space.Px3).Gap(space.Px2).AlignItems(ui.Center).FocusGroup(ui.Horizontal).Children(func() {
 			for i := range upTabCount {
@@ -223,7 +223,7 @@ func (s *Shell) viewSpaceVideos(c *ui.Context, sp *upSpace) {
 				// 工具条（原型 `.toolbar`：离 Tab 24，排序图标 16 + 下拉，缝 12）。
 				// 「播放全部」已经是头部那一排的「播放投稿」。
 				ui.Row(c).Key("upspace:toolbar").FillWidth().Gap(space.Px12).AlignItems(ui.Center).
-					Padding(space.Px24, s.upPadFor(c), space.Px16, s.upPadFor(c)).Children(func() {
+					Padding(space.Px12, s.upPadFor(c), space.Px10, s.upPadFor(c)).Children(func() {
 					ui.Icon(c, pud.Icon("sort")).FontSize(16).TextColor(tok.Of(c.Theme()).Text3)
 					if toolbarSortSelect(c, &sp.videoSort, []int{0, 1, 2}, func(i int) string { return upVideoSorts[i].label }, 112) {
 						sp.videoOrder.Store(upVideoSorts[sp.videoSort].order)

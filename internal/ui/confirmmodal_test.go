@@ -95,10 +95,10 @@ func TestTheConfirmButtonTakesTheToneColor(t *testing.T) {
 		if err := chooseMore(t, tt, "从侧栏移除"); err != nil {
 			t.Fatal(err)
 		}
-		// 主色那一档跟着当前方案走（默认是暖纸的主色）。
-		accent := pal.Accent
+		// 主色那一档跟着当前方案走（Acoustic Studio 高对比主控按钮底色 PrimaryBg）。
+		primary := pal.PrimaryBg
 		assertConfirmButton(t, tt, "确认移除", color.RGBA{
-			R: accent.R, G: accent.G, B: accent.B, A: accent.A,
+			R: primary.R, G: primary.G, B: primary.B, A: primary.A,
 		})
 	})
 }

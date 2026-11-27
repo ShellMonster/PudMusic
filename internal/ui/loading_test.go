@@ -107,12 +107,12 @@ func TestEveryFirstScreenIsACenteredSpinner(t *testing.T) {
 			if !page.centered {
 				return
 			}
-			// 居中：转圈的中心在**内容区**的正中（侧栏右边到窗口右边那一段）。
+			// 居中：转圈的中心在**内容区**的正中（侧栏右边到右侧停靠工作栏左边那一段）。
 			side := sideTargetWidth(s.app.SettingsSnapshot())
-			want := (float32(1200) + float32(side)) / 2
+			want := (float32(1200) - s.inspectorDrawnW + float32(side)) / 2
 			if got := r.X + r.W/2; math.Abs(float64(got-want)) > 2 {
-				t.Errorf("%s 的转圈中心在 %.1f，want %.1f（内容区的正中，侧栏 %.0f 宽）",
-					page.name, got, want, side)
+				t.Errorf("%s 的转圈中心在 %.1f，want %.1f（内容区的正中，侧栏 %.0f 宽，右侧工作栏 %.0f 宽）",
+					page.name, got, want, side, s.inspectorDrawnW)
 			}
 		})
 	}

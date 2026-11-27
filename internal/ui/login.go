@@ -169,22 +169,39 @@ func (s *Shell) viewLogin(c *ui.Context, _ *ui.Route) {
 		// 整页垂直居中（`.login { min-height: 100%; display: grid; place-items: center }`）：滚动容器不给子元素
 		// 定高，所以最小高度自己算——窗口高减顶栏、减播放条。
 		winW, winH := c.Size()
+		stageW := s.stageContentWidth(c)
+		if stageW <= 0 {
+			stageW = winW
+		}
 		// 原型 index.html:943-944：窗口 ≤ 1024 时 `.login-card` 变单列、居中、文字居中、缝 32；
-		// 宽窗口两栏、缝 48。
+		// 宽窗口两栏、缝 48。宽窗口下若右侧停靠工作栏把主舞台压窄（如 1100×600 时 stageW=544），
+		// 适当收紧内外留白与右列宽，避免 240×240 二维码卡被裁边或退登按钮掉出视口。
 		narrow := loginNarrow(winW)
+		tight := !narrow && (stageW < 660 || winH <= 640)
+		outerPadY, outerPadX := float32(space.Px48), float32(space.Px24)
+		cardPad, cardGap := float32(space.Px32), float32(space.Px48)
+		textW := float32(loginTextW)
+		if tight {
+			outerPadY, outerPadX = space.Px16, space.Px12
+			cardPad = space.Px20
+			if stageW < 660 {
+				cardGap = space.Px20
+				textW = min(float32(loginTextW), max(stageW-2*outerPadX-2*cardPad-loginQRSide-cardGap, 180))
+			}
+		}
 		p := tok.Of(c.Theme())
-		ui.Column(c).Key("page:"+loginPath).FillWidth().MinHeight(winH-tok.TopH-tok.BarH).Padding(space.Px48, space.Px24).
+		ui.Column(c).Key("page:"+loginPath).FillWidth().MinHeight(winH-tok.TopH-tok.BarH).Padding(outerPadY, outerPadX).
 			Justify(ui.Center).AlignItems(ui.Center).Transition(motion.PageIn).Children(func() {
 			var card ui.Element
 			if narrow {
 				card = ui.Column(c).Key("login-card").Gap(space.Px32).AlignItems(ui.Center)
 			} else {
-				card = ui.Row(c).Key("login-card").Gap(space.Px48).AlignItems(ui.Center)
+				card = ui.Row(c).Key("login-card").Gap(cardGap).AlignItems(ui.Center)
 			}
-			card = card.Padding(space.Px32).Radius(tok.R18).Background(p.Surface).Border(1, p.Line)
+			card = card.Padding(cardPad).Radius(tok.R18).Background(p.Surface).Border(1, p.Line)
 			shadow.Pop(card, c.Theme()).Children(func() {
 				s.viewLoginQR(c, st)
-				s.viewLoginText(c, st, narrow)
+				s.viewLoginText(c, st, narrow, tight, textW)
 			})
 		})
 	})
@@ -247,13 +264,19 @@ func (s *Shell) viewLoginQR(c *ui.Context, st app.LoginState) {
 // viewLoginText 是右边那一列：标题、说明、三个步骤、按钮、状态。narrow（窗口 ≤ 1024）时整列
 // 居中、文字居中（原型 index.html:943-944 `.login-card { justify-items: center; text-align: center }`、
 // `.steps li { justify-content: center }`）。
-func (s *Shell) viewLoginText(c *ui.Context, st app.LoginState, narrow bool) {
+func (s *Shell) viewLoginText(c *ui.Context, st app.LoginState, narrow, tight bool, textW float32) {
 	p := tok.Of(c.Theme())
 	step := loginStep(st)
-	col := ui.Column(c).Key("login-text").Width(loginTextW).Shrink(1)
+	col := ui.Column(c).Key("login-text").Width(textW).Shrink(1)
 	align := ui.Start
 	if narrow {
 		col, align = col.AlignItems(ui.Center), ui.Center
+	}
+	stepsGapY := float32(space.Px24)
+	statusTop := float32(space.Px20)
+	if tight {
+		stepsGapY = space.Px12
+		statusTop = space.Px10
 	}
 	col.Children(func() {
 		typo.Eyebrow(c, "Sign in")
@@ -273,13 +296,13 @@ func (s *Shell) viewLoginText(c *ui.Context, st app.LoginState, narrow bool) {
 		if narrow {
 			scan = "扫描上方二维码"
 		}
-		ui.Column(c).Key("login-steps").FillWidth().Gap(space.Px12).Margin(space.Px24, space.None, space.Px24, space.None).Children(func() {
+		ui.Column(c).Key("login-steps").FillWidth().Gap(space.Px12).Margin(stepsGapY, space.None, stepsGapY, space.None).Children(func() {
 			for i, label := range []string{"打开手机上的 B 站 App", scan, "在手机上确认登录"} {
 				s.loginStepRow(c, p, i+1, label, i == 0 || step >= i, narrow)
 			}
 		})
 
-		ui.Row(c).Key("qr-actions").Gap(space.Px12).AlignItems(ui.Center).Children(func() { s.qrActions(c, st) })
+		ui.Row(c).Key("qr-actions").Wrap().Gap(space.Px12).AlignItems(ui.Center).Children(func() { s.qrActions(c, st) })
 		statusCol := p.Text3
 		switch st.Phase {
 		case app.LoginScanned:
@@ -290,8 +313,8 @@ func (s *Shell) viewLoginText(c *ui.Context, st app.LoginState, narrow bool) {
 			statusCol = p.Err
 		}
 		ui.Text(c, loginStatusLine(st)).FontSize(scale.Font(c, scale.Size12)).LineHeight(leading.Body).TextColor(statusCol).Wrap().
-			FillWidth().TextAlign(align).Margin(space.Px20, space.None, space.None, space.None)
-		s.viewAccountFooter(c, st)
+			FillWidth().TextAlign(align).Margin(statusTop, space.None, space.None, space.None)
+		s.viewAccountFooter(c, st, tight)
 	})
 }
 
@@ -498,14 +521,18 @@ func (s *Shell) qrActions(c *ui.Context, st app.LoginState) {
 }
 
 // viewAccountFooter 是已登录时多出来的一行：UID + 凭据后端提示 + 退出登录。
-func (s *Shell) viewAccountFooter(c *ui.Context, st app.LoginState) {
+func (s *Shell) viewAccountFooter(c *ui.Context, st app.LoginState, tight bool) {
 	if !st.LoggedIn {
 		return
 	}
 	p := tok.Of(c.Theme())
 	sess := s.app.Session()
-	ui.Row(c).Key("account-footer").Gap(space.Px12).AlignItems(ui.Center).
-		Margin(space.Px16, space.None, space.None, space.None).Children(func() {
+	top := float32(space.Px16)
+	if tight {
+		top = space.Px8
+	}
+	ui.Row(c).Key("account-footer").Wrap().Gap(space.Px8).AlignItems(ui.Center).
+		Margin(top, space.None, space.None, space.None).Children(func() {
 		who := "已登录"
 		if uid := sess.DedeUserID; uid != "" {
 			who = "已登录（UID " + uid + "）"

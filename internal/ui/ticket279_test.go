@@ -176,8 +176,8 @@ func TestTheSelectionAndThePlayingMarkAreDifferentThings(t *testing.T) {
 	if !ok {
 		t.Fatalf("正在放的那一行没有那个波形：%q", tt.Texts())
 	}
-	// 选中那一行的序号还是数字（没被波形换掉）。
-	num, ok := tt.Find("2")
+	// 选中那一行的序号还是数字（没被波形换掉；声学工作台序号固定两位等宽 "02"）。
+	num, ok := tt.Find("02")
 	if !ok {
 		t.Fatalf("选中的那一行没有序号数字：%q", tt.Texts())
 	}

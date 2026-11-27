@@ -35,15 +35,15 @@ import (
 func TestTheLaterHeaderHasAClearViewedButton(t *testing.T) {
 	f := newLibFake(t)
 	f.later[1] = shotLaterBody()
-	tt, _ := libraryShell(t, f, laterPath)
-	const label = "删除已看完的 1" // 原型：「删除已看完的 N」，N 是已看完的条数
+	tt, s := libraryShell(t, f, laterPath)
+	const label = "清除已看完"
 	waitFrames(t, tt, "页头画出来了", func() bool { return tt.HasText(label) })
 
 	btn, ok := tt.Find(label)
 	if !ok {
 		t.Fatalf("稍后再看页头右侧没有「%s」，文字有 %q", label, tt.Texts())
 	}
-	right := float32(tt.Image().Rect.Max.X) - 32 // 内容区右页边距（窗口 1200、内容区 968 → 32）
+	right := float32(tt.Image().Rect.Max.X) - s.inspectorDrawnW - studioPadWide
 	if d := right - (btn.X + btn.W); d > 30 {
 		t.Errorf("「清除已看完」的右沿离内容区右缘 %.0f 像素（want ≤30）——"+
 			"它没有落在页头的右端", d)
@@ -65,9 +65,9 @@ func TestTheClearViewedButtonAsksBeforeItDeletes(t *testing.T) {
 	f := newLibFake(t)
 	f.later[1] = shotLaterBody()
 	tt, _ := libraryShell(t, f, laterPath)
-	waitFrames(t, tt, "页头画出来了", func() bool { return tt.HasText("删除已看完的 1") })
+	waitFrames(t, tt, "页头画出来了", func() bool { return tt.HasText("清除已看完") })
 
-	if err := tt.Click("删除已看完的 1"); err != nil {
+	if err := tt.Click("清除已看完"); err != nil {
 		t.Fatalf("点不了「清除已看完」：%v，文字有 %q", err, tt.Texts())
 	}
 	tt.Frame()
