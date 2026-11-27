@@ -818,8 +818,9 @@ func TestSyncingTwiceLeavesNoDuplicate(t *testing.T) {
 	s.syncGlobalShortcuts()
 	s.syncGlobalShortcuts()
 
-	if len(hot.registered) != 11 {
-		t.Errorf("同步两次之后登记着 %d 条，want 11 条", len(hot.registered))
+	want := len(defaultShortcutSettings().GlobalShortcuts)
+	if len(hot.registered) != want {
+		t.Errorf("同步两次之后登记着 %d 条，want %d 条", len(hot.registered), want)
 	}
 }
 
