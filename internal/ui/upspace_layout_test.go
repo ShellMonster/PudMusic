@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
 	mygoui "github.com/egoist/mygo/ui"
 )
 
@@ -90,11 +91,12 @@ func TestTheFollowButtonIsPrimaryUntilFollowed(t *testing.T) {
 	if !ok {
 		t.Fatalf("画面上找不到「关注」那一枚，文字有 %q", tt.Texts())
 	}
-	// 没关注：键的左缘内侧是主色实心（浅色朱砂 #D2391B）。
+	// 没关注：键的左缘内侧是当前主题的主色实心（Acoustic Studio PrimaryBg）。
 	img := tt.Image()
 	px := img.RGBAAt(int(follow.X)-10, int(follow.Y+follow.H/2))
-	if !(px.R > 150 && px.G < 120 && px.B < 120) {
-		t.Errorf("还没关注的「关注」键底色是 %v——该是主色实心", px)
+	want := rgbaOf(tok.Of(BuildTheme(s.app.SettingsSnapshot(), false)).PrimaryBg)
+	if absDiff(px.R, want.R)+absDiff(px.G, want.G)+absDiff(px.B, want.B) > 20 {
+		t.Errorf("还没关注的「关注」键底色是 %v，want 接近主色实心 %v", px, want)
 	}
 }
 

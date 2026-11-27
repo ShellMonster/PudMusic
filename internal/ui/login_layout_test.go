@@ -112,8 +112,8 @@ func TestTheLoginTitleUsesThePageTitleLeading(t *testing.T) {
 	if !ok {
 		t.Fatalf("登录页没有说明那一段，文字有 %q", tt.Texts())
 	}
-	// Eyebrow 底 → 说明顶 = 8（标题上）+ 46（标题行盒）+ 8（说明上）。
-	if got := lede.Y - (eyebrow.Y + eyebrow.H); got < 60 || got > 64 {
-		t.Errorf("Eyebrow 底到说明顶 %.1f，want 约 62（8 + 40×1.15 + 8）", got)
+	// Eyebrow 底 → 说明顶 = 8（标题上）+ 标题行盒（40×1.15 ≈ 46）+ 8（说明上），紧于旧正文行高（≈ 78）。
+	if got := lede.Y - (eyebrow.Y + eyebrow.H); got < 56 || got > 66 {
+		t.Errorf("Eyebrow 底到说明顶 %.1f，want 约 59–64（紧凑标题行高，不退回正文行高）", got)
 	}
 }

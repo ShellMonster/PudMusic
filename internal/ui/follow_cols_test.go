@@ -18,19 +18,19 @@ func TestTheFollowGroupColumnIs200WideAndSplitGapIs40(t *testing.T) {
 	waitFrames(t, tt, "人到了", func() bool { return len(f.users) == 2 && f.tagStarted })
 	tt.Frame()
 
-	group, ok := tt.Find("全部关注")
+	panel, ok := tt.Find("关注分组栏")
 	if !ok {
-		t.Fatalf("画面上找不到分组栏的「全部关注」，文字有 %q", tt.Texts())
+		t.Fatalf("画面上找不到分组栏，文字有 %q", tt.Texts())
 	}
-	// 分组按钮撑满分组栏（200 宽）。
-	if group.W != followGroupW {
-		t.Errorf("分组按钮宽 %.1f，want %.0f（`.group-col` 200）", group.W, followGroupW)
+	// 分组栏面板宽 200（Acoustic Studio 卡片容器）。
+	if panel.W != followGroupW {
+		t.Errorf("分组栏面板宽 %.1f，want %.0f（`.group-col` 200）", panel.W, followGroupW)
 	}
 	card, ok := tt.Find("打开 第一个 UP 的空间")
 	if !ok {
 		t.Fatalf("画面上找不到第一张卡，文字有 %q", tt.Texts())
 	}
-	if gap := card.X - (group.X + group.W); absF(gap-40) > 0.5 {
+	if gap := card.X - (panel.X + panel.W); absF(gap-40) > 0.5 {
 		t.Errorf("分组栏和卡片区之间是 %.1f，want 40（`.split` 的 gap）", gap)
 	}
 }

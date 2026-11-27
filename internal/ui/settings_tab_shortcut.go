@@ -21,6 +21,14 @@ const enableGlobalLabel = "启用全局快捷键"
 
 // settingsShortcuts 是快捷键那一页。
 func (s *Shell) settingsShortcuts(c *ui.Context) {
+	s.settingsShortcutsFiltered(c, "")
+}
+
+// settingsShortcutsFiltered 渲染快捷键设置（支持关键词实时筛选）。
+func (s *Shell) settingsShortcutsFiltered(c *ui.Context, kw string) bool {
+	if !settingsMatch(kw, "快捷键", "全局快捷键", "应用内快捷键", "热键", "shortcut") {
+		return false
+	}
 	p := tok.Of(c.Theme())
 	cur := s.keys.snapshot()
 	ro := s.keys.readOnly()
@@ -67,6 +75,7 @@ func (s *Shell) settingsShortcuts(c *ui.Context) {
 			FontSize(scale.Font(c, scale.Size12)).TextColor(p.Text3).
 			Margin(space.Px8, space.None, space.None, space.None)
 	})
+	return true
 }
 
 // shortcutRow 是「命令 + 两个录制格」那一行（`.keys td`：上下 14、左右 20、行间 1px line）。

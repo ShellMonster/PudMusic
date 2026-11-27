@@ -210,8 +210,8 @@ func TestLoginFromTheDynamicPageComesBackToTheDynamicPage(t *testing.T) {
 	for range 3 {
 		tt.Frame()
 	}
-	if err := tt.Click("扫码登录"); err != nil {
-		t.Fatalf("动态页上点不到「扫码登录」：%v，文字有 %q", err, tt.Texts())
+	if err := tt.Click("前往扫码登录"); err != nil {
+		t.Fatalf("动态页上点不到「前往扫码登录」：%v，文字有 %q", err, tt.Texts())
 	}
 	tt.Frame()
 	tt.Frame()

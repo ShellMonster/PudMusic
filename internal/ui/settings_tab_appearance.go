@@ -8,6 +8,8 @@
 package ui
 
 import (
+	"runtime"
+
 	"github.com/ShellMonster/PudMusic/internal/app"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/leading"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/motion"
@@ -61,62 +63,111 @@ const (
 
 // settingsAppearance 是外观那一页。
 func (s *Shell) settingsAppearance(c *ui.Context, st app.Settings, ro bool) {
-	s.setGroup(c, "mode", "深浅模式", func() {
-		ui.Row(c).Key("set-theme-cards").Label("深浅模式").FillWidth().Gap(space.Px16).AlignItems(ui.Start).Children(func() {
-			for _, m := range themeModes {
-				mode := m.mode
-				if s.themeCard(c, m.label, mode, mode == st.ThemeMode, ro).Clicked() {
-					s.applySetting("主题", func(cur *app.Settings) { cur.ThemeMode = mode })
-				}
-			}
-		})
-	})
+	s.settingsAppearanceFiltered(c, st, ro, "")
+}
 
-	s.setGroup(c, "color", "颜色与字体", func() {
-		s.card(c, "color", ro, func(cd *setCard) {
-			if !st.CoverAccentOn() {
-				cd.row("accent", "强调色", "用在正在播放、选中和主要按钮上", func() { s.accentSwatches(c, st, ro) })
-			}
-			cd.switchRow("coverAccent", "封面取色", "强调色跟着当前歌曲的封面变", st.CoverAccentOn(),
-				func(cur *app.Settings, on bool) {
-					cur.CoverAccent = on
-					if on {
-						cur.Accent = app.AccentDynamic
-					} else if cur.Accent == app.AccentDynamic {
-						cur.Accent = app.DefaultAccent
+// settingsAppearanceFiltered 渲染外观与歌词设置（支持关键词实时筛选）。
+func (s *Shell) settingsAppearanceFiltered(c *ui.Context, st app.Settings, ro bool, kw string) bool {
+	shown := false
+
+	if settingsMatch(kw, "深浅模式", "主题", "浅色", "深色", "跟随系统", "外观", "theme") {
+		shown = true
+		s.setGroup(c, "mode", "深浅模式", func() {
+			ui.Row(c).Key("set-theme-cards").Label("深浅模式").FillWidth().Gap(space.Px16).AlignItems(ui.Start).Children(func() {
+				for _, m := range themeModes {
+					mode := m.mode
+					if s.themeCard(c, m.label, mode, mode == st.ThemeMode, ro).Clicked() {
+						s.applySetting("主题", func(cur *app.Settings) { cur.ThemeMode = mode })
+					}
+				}
+			})
+		})
+	}
+
+	showAccent := !st.CoverAccentOn() && settingsMatch(kw, "强调色", "墨黑极简", "声学钴蓝", "玫瑰红", "跟随封面", "主题", "颜色", "accent")
+	showCoverAccent := settingsMatch(kw, "封面取色", "动态取色", "强调色", "主题", "颜色")
+	showFontScale := settingsMatch(kw, "界面字号", "字体大小", "字号", "紧凑", "标准", "大")
+	showCollapsed := settingsMatch(kw, "收起侧栏", "侧栏", "折叠", "外观")
+	showFonts := settingsMatch(kw, "字体", "font", "排版")
+	if showAccent || showCoverAccent || showFontScale || showCollapsed || showFonts {
+		shown = true
+		s.setGroup(c, "color", "颜色与字体", func() {
+			s.card(c, "color", ro, func(cd *setCard) {
+				if showAccent {
+					cd.row("accent", "强调色", "用在正在播放、选中和主要按钮上", func() { s.accentSwatches(c, st, ro) })
+				}
+				if showCoverAccent {
+					cd.switchRow("coverAccent", "封面取色", "强调色跟着当前歌曲的封面变", st.CoverAccentOn(),
+						func(cur *app.Settings, on bool) {
+							cur.CoverAccent = on
+							if on {
+								cur.Accent = app.AccentDynamic
+							} else if cur.Accent == app.AccentDynamic {
+								cur.Accent = app.DefaultAccent
+							}
+						})
+				}
+				if showFontScale {
+					selectRow(cd, "fontScale", "界面字号", "", st.FontScale, []enumItem[app.FontScale]{
+						{app.FontScaleSmall, "紧凑"}, {app.FontScaleStd, "标准"}, {app.FontScaleLarge, "大"},
+					}, func(v app.FontScale) { s.applySetting("界面字号", func(cur *app.Settings) { cur.FontScale = v }) })
+				}
+				if showCollapsed {
+					cd.switchRow("collapsed", "收起侧栏", "只显示图标，给内容区更多空间", st.SideMenuCollapsed,
+						func(cur *app.Settings, on bool) { cur.SideMenuCollapsed = on })
+				}
+				if showFonts {
+					cd.divider()
+					ui.Column(c).Key("set-font-head").FillWidth().Gap(space.Px4).
+						Padding(setRowPadY, setRowPadX, space.Px4, setRowPadX).Children(func() {
+						rowTitle(c, "字体")
+						rowHelp(c, "每一项都用它自己的字体显示；这台电脑上没有的字体会显示成回退后的样子")
+					})
+					s.fontList(c, st, ro)
+				}
+			})
+		})
+	}
+
+	showDesktopLyrics := settingsMatch(kw, "桌面悬浮歌词窗", "桌面歌词", "悬浮歌词", "歌词", "lyrics")
+	showMacNotch := runtime.GOOS == "darwin" && settingsMatch(kw, "macOS 刘海播放器", "刘海播放器", "刘海", "notch", "桌面")
+	if showDesktopLyrics || showMacNotch {
+		shown = true
+		s.setGroup(c, "lyrics-widget", "歌词与桌面控制", func() {
+			s.card(c, "lyrics-widget", ro, func(cd *setCard) {
+				if showDesktopLyrics {
+					cd.switchRow("desktopLyrics", "桌面悬浮歌词窗", "在桌面顶层显示独立悬浮歌词窗口", st.DesktopLyricsOpen,
+						func(cur *app.Settings, on bool) { cur.DesktopLyricsOpen = on })
+				}
+				if showMacNotch {
+					cd.switchRow("appearanceNotch", "macOS 刘海播放器", "指针移到屏幕顶部中央，即可暂停、切歌", st.NotchPlayerOn(),
+						func(cur *app.Settings, on bool) { v := on; cur.NotchPlayer = &v })
+				}
+			})
+		})
+	}
+
+	if settingsMatch(kw, "数据显示样式", "视频列表", "显示密度", "卡片", "列表", "紧凑", "网格", "外观") {
+		shown = true
+		s.setGroup(c, "display", "数据显示样式", func() {
+			s.card(c, "display", ro, func(cd *setCard) {
+				cd.row("displayHead", "视频列表的显示方式", "搜索结果的「视频」、UP 主投稿都会跟着变", nil)
+				cd.divider()
+				p := tok.Of(c.Theme())
+				ui.Row(c).Key("set-disp-cards").Label("数据显示样式").FillWidth().Gap(space.Px12).AlignItems(ui.Start).
+					Padding(space.Px16, setRowPadX).Children(func() {
+					for _, m := range displayStyleCards {
+						mode := m.mode
+						if s.dispCard(c, p, m.label, mode, mode == st.DisplayMode, ro).Clicked() {
+							s.applySetting("数据显示样式", func(cur *app.Settings) { cur.DisplayMode = mode })
+						}
 					}
 				})
-			selectRow(cd, "fontScale", "界面字号", "", st.FontScale, []enumItem[app.FontScale]{
-				{app.FontScaleSmall, "紧凑"}, {app.FontScaleStd, "标准"}, {app.FontScaleLarge, "大"},
-			}, func(v app.FontScale) { s.applySetting("界面字号", func(cur *app.Settings) { cur.FontScale = v }) })
-			cd.switchRow("collapsed", "收起侧栏", "只显示图标，给内容区更多空间", st.SideMenuCollapsed,
-				func(cur *app.Settings, on bool) { cur.SideMenuCollapsed = on })
-			cd.divider()
-			ui.Column(c).Key("set-font-head").FillWidth().Gap(space.Px16).
-				Padding(setRowPadY, setRowPadX, space.Px4, setRowPadX).Children(func() {
-				rowTitle(c, "字体")
-				rowHelp(c, "每一项都用它自己的字体显示；这台电脑上没有的字体会显示成回退后的样子")
 			})
-			s.fontList(c, st, ro)
 		})
-	})
+	}
 
-	s.setGroup(c, "display", "数据显示样式", func() {
-		s.card(c, "display", ro, func(cd *setCard) {
-			cd.row("displayHead", "视频列表的显示方式", "搜索结果的「视频」、UP 主投稿都会跟着变", nil)
-			cd.divider()
-			p := tok.Of(c.Theme())
-			ui.Row(c).Key("set-disp-cards").Label("数据显示样式").FillWidth().Gap(space.Px12).AlignItems(ui.Start).
-				Padding(space.Px16, setRowPadX).Children(func() {
-				for _, m := range displayStyleCards {
-					mode := m.mode
-					if s.dispCard(c, p, m.label, mode, mode == st.DisplayMode, ro).Clicked() {
-						s.applySetting("数据显示样式", func(cur *app.Settings) { cur.DisplayMode = mode })
-					}
-				}
-			})
-		})
-	})
+	return shown
 }
 
 // accentSwatches 是强调色那一排：四枚 36 的圆圈（选中时 2px 正文色描边），里面 26 的色点，缝 12。

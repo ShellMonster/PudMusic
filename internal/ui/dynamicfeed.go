@@ -33,19 +33,32 @@ import (
 
 	"github.com/ShellMonster/PudMusic/internal/ui/rowkey"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/list"
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/motion"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/pud"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/scale"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/space"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/typo"
 	"github.com/egoist/mygo/ui"
 )
 
 // 这一页的路由常量（`dynamicFeedPath`）在 navbar_feed.go：顶栏那个「动态」
 // 按钮也是往同一个地址跳，两边共用一份才是「点顶栏和点侧栏到的是同一页」。
 
-// authorPaneW 是左边那一栏的宽度。上游是 `w-64`（`author-list.tsx:106`），
-// Tailwind 的 64 = 256。
-const authorPaneW = 256
+// feedLeftPanelW 是动态页左侧关注 UP 列表卡片的宽度（原型 `.follow-list` 236px）。
+const (
+	feedLeftPanelW float32 = 236
+	feedSplitGap   float32 = space.Px20
+	feedMinRightW  float32 = 380
+)
+
+// feedSplitStacked 报动态页是否收成单列（窄窗或右侧栏停靠后空间不足时）。
+func feedSplitStacked(winW, pad, bodyW float32) bool {
+	if winW <= 1024 {
+		return true
+	}
+	return bodyW-2*pad < feedLeftPanelW+feedSplitGap+feedMinRightW
+}
 
 // authorAvatarS 是左边那一栏每行头像的边长。上游是 `h-9 w-9`（`user.tsx:46`），
 // 9 × 4 = 36。
@@ -87,8 +100,9 @@ type dynamicFeed struct {
 
 	// state 是右边那一栏的列表状态，authState 是左边的。**不能共用**：
 	// MyGo 会在「同一个 ListState 被两个 List 显示」时 panic。
-	state     ui.ListState
-	authState ui.ListState
+	state         ui.ListState
+	authState     ui.ListState
+	authorsScroll ui.ScrollState
 	// itemRowKeys / authRowKeys 记着两栏每一行的身份（**预先装箱好的那一份**）。
 	//
 	// ⚠️ 装箱那一步是要分配的（`runtime.convTstring`），现算的话每帧每行一次
@@ -222,16 +236,236 @@ func (s *Shell) viewDynamicFeed(c *ui.Context, _ *ui.Route) {
 	if !s.app.LoggedIn() {
 		// 没登录不假装有内容：作者列的是「我关注的人」，没有登录态就没有这个列表。
 		// 「登录完回这一页」是票 #277 点名的那个例外（别的入口回首页）。
-		s.viewLoggedOutPage(c, "page:"+dynamicFeedPath, "Feed", "用户动态",
+		s.viewStudioLoginPrompt(c, "page:"+dynamicFeedPath, "Feed", "关注与动态",
 			"关注的 UP 主最近分享了什么。", "动态", dynamicFeedPath)
 		return
 	}
+	pad := space.PageHorizontalForWindow(w)
+	bodyW := s.pageBodyW(c)
+	stacked := feedSplitStacked(w, pad, bodyW)
+
 	ui.Column(c).Key("page:" + dynamicFeedPath).Grow(1).FillHeight().AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).FillHeight().Width(s.pageBodyW(c)).
-			Padding(space.PageTop, space.PageHorizontalForWindow(w), space.None, space.PageHorizontalForWindow(w)).Children(func() {
-			ui.Column(c).Key("feed-items").Grow(1).FillHeight().Children(func() {
-				s.viewFeedItems(c, f)
+		ui.Column(c).Grow(1).FillHeight().Width(bodyW).
+			Padding(space.PageTop, pad, space.None, pad).Children(func() {
+			pud.PageHead(c, "Feed", "关注与动态", "关注的 UP 主最近分享了什么。", w, nil)
+			var split ui.Element
+			if stacked {
+				split = ui.Column(c).Key("feed-split").Grow(1).FillHeight().Gap(space.Px16)
+			} else {
+				split = ui.Row(c).Key("feed-split").Grow(1).FillHeight().Gap(feedSplitGap).AlignItems(ui.Stretch)
+			}
+			split.Margin(space.Px20, space.None, space.None, space.None).Children(func() {
+				s.viewFeedAuthorsPanel(c, f, stacked)
+				ui.Column(c).Key("feed-items").Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
+					s.viewFeedItems(c, f)
+				})
 			})
+		})
+	})
+}
+
+// feedAuthorItemCount 统计当前已加载动态中属于 mid 的条数（只用真实数据，不编数）。
+func feedAuthorItemCount(items []app.Dynamic, mid int64) int {
+	n := 0
+	for _, d := range items {
+		if d.Author.Mid == mid {
+			n++
+		}
+	}
+	return n
+}
+
+// feedSelectedAuthor 找到当前筛选选中的 UP 主信息（先查作者表，再兜底查动态作者）。
+func feedSelectedAuthor(f *dynamicFeed) (name, face string) {
+	for _, a := range f.authors {
+		if a.Mid == f.filterMid {
+			if a.Name != "" {
+				return a.Name, a.Face
+			}
+			return "这个 UP 主", a.Face
+		}
+	}
+	for _, d := range f.items {
+		if d.Author.Mid == f.filterMid {
+			if d.Author.Name != "" {
+				return d.Author.Name, d.Author.Face
+			}
+			return "这个 UP 主", d.Author.Face
+		}
+	}
+	return "这个 UP 主", ""
+}
+
+// viewFeedAuthorsPanel 画动态页左侧（窄窗为顶部）的关注 UP 主列表卡片（原型 `.follow-list`：236px Surface 圆角卡）。
+func (s *Shell) viewFeedAuthorsPanel(c *ui.Context, f *dynamicFeed, stacked bool) {
+	pl := tok.Of(c.Theme())
+	authors := f.authors
+	if len(authors) > feedChipLimit {
+		authors = authors[:feedChipLimit]
+	}
+
+	retryFooter := func() {
+		switch {
+		case f.auth.err != nil:
+			ui.Column(c).Key("feed:auth-err").FillWidth().Gap(space.Px6).
+				Padding(space.Px8, space.Px8, space.Px4, space.Px8).Children(func() {
+				ui.Text(c, "关注列表没拉出来").FontSize(scale.Font(c, scale.Size12)).TextColor(pl.Text3).SingleLine()
+				if pud.Button(c, "feed:auth-retry", pud.Quiet, pud.Sm, "重试加载关注的人", "refresh").Clicked() {
+					f.auth.err = nil
+					if ctx := f.auth.begin(); ctx != nil {
+						go s.fetchFeed(ctx, f, feedAuthors, f.auth.cursor, f.auth.page)
+					}
+				}
+			})
+		case !f.auth.started && f.auth.loading:
+			ui.Text(c, loadingAuthorsText).FontSize(scale.Font(c, scale.Size12)).TextColor(pl.Text3).
+				Padding(space.Px8, space.Px10).SingleLine()
+		}
+	}
+
+	if stacked {
+		ui.Column(c).Key("feed-authors").FillWidth().Shrink(0).Gap(space.Px8).
+			Padding(space.Px10).Radius(tok.R14).Background(pl.Surface).Border(1, pl.Line).Children(func() {
+			ui.Row(c).FillWidth().Wrap().Gap(space.Px6).AlignItems(ui.Center).Children(func() {
+				s.viewFeedAuthorCompactBtn(c, f, 0, "全部关注动态", "", len(f.items))
+				for _, a := range authors {
+					name := a.Name
+					if name == "" {
+						name = "这个 UP 主"
+					}
+					s.viewFeedAuthorCompactBtn(c, f, a.Mid, name, a.Face, feedAuthorItemCount(f.items, a.Mid))
+				}
+			})
+			retryFooter()
+		})
+		return
+	}
+
+	ui.Column(c).Key("feed-authors").Width(feedLeftPanelW).Shrink(0).FillHeight().
+		Padding(space.Px10).Radius(tok.R14).Background(pl.Surface).Border(1, pl.Line).
+		Margin(space.None, space.None, space.Px16, space.None).Children(func() {
+		s.viewFeedAuthorRowBtn(c, f, 0, "全部关注动态", "", len(f.items), true)
+		ui.Box(c).Key("feed:auth-div").FillWidth().Height(1).Background(pl.LineSoft).
+			Margin(space.Px6, space.Px4, space.Px6, space.Px4)
+		ui.Scroll(c).Key("feed:authors-scroll").Grow(1).FillWidth().TrackScroll(&f.authorsScroll).Children(func() {
+			ui.Column(c).FillWidth().Gap(space.Px2).Children(func() {
+				for _, a := range authors {
+					name := a.Name
+					if name == "" {
+						name = "这个 UP 主"
+					}
+					s.viewFeedAuthorRowBtn(c, f, a.Mid, name, a.Face, feedAuthorItemCount(f.items, a.Mid), false)
+				}
+				retryFooter()
+			})
+		})
+	})
+}
+
+func (s *Shell) viewFeedAuthorRowBtn(c *ui.Context, f *dynamicFeed, mid int64, name, face string, count int, isAll bool) {
+	pl := tok.Of(c.Theme())
+	on := f.filterMid == mid
+	key := "feed:author:" + strconv.FormatInt(mid, 10)
+	b := ui.ButtonBase(c).Key(key).Label(name).FillWidth().
+		Padding(space.Px8, space.Px10).Radius(tok.R10).Gap(space.Px10).AlignItems(ui.Center)
+	fg := pl.Text
+	switch {
+	case on:
+		b, fg = b.Background(pl.AccentSoft), pl.AccentText
+	case b.Hovered():
+		b, fg = b.Background(pl.Hover), pl.Text
+	}
+	b = b.Transition(motion.Fade)
+	b.Children(func() {
+		if isAll {
+			ui.Box(c).Size(28, 28).Radius(14).Background(pl.PrimaryBg).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
+				ui.Text(c, "全").FontSize(scale.Font(c, scale.Size12)).FontWeight(600).TextColor(pl.PrimaryFg).SingleLine()
+			})
+		} else {
+			pud.Avatar(c, name, 28, faceTint(mid), s.upFaceDraw(face))
+		}
+		t := ui.Text(c, name).FontSize(scale.Font(c, scale.Size13)).TextColor(fg).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		if on {
+			t.FontWeight(600)
+		}
+		if count > 0 {
+			pillBg, pillFg := pl.Surface2, pl.Text3
+			if on {
+				pillBg, pillFg = pl.Surface, pl.AccentText
+			}
+			ui.Box(c).Padding(space.Px2, space.Px6).Radius(tok.Pill).Background(pillBg).Shrink(0).Children(func() {
+				typo.Mono(ui.Text(c, strconv.Itoa(count))).FontSize(scale.Font(c, scale.Size11)).TextColor(pillFg).SingleLine()
+			})
+		}
+	})
+	if b.Clicked() {
+		f.filterMid = mid
+	}
+}
+
+func (s *Shell) viewFeedAuthorCompactBtn(c *ui.Context, f *dynamicFeed, mid int64, name, face string, count int) {
+	pl := tok.Of(c.Theme())
+	on := f.filterMid == mid
+	key := "feed:author:" + strconv.FormatInt(mid, 10)
+	b := ui.ButtonBase(c).Key(key).Label(name).Height(tok.ChipH).
+		Padding(space.None, space.Px10, space.None, space.Px6).Radius(tok.Pill).Gap(space.Px6).
+		AlignItems(ui.Center).Shrink(0).MaxWidth(feedAuthorChipMaxW)
+	bg, fg := pl.Surface2, pl.Text2
+	switch {
+	case on:
+		bg, fg = pl.AccentSoft, pl.AccentText
+	case b.Hovered():
+		bg, fg = pl.Hover, pl.Text
+	}
+	b = b.Background(bg).Transition(motion.Fade)
+	b.Children(func() {
+		if mid == 0 {
+			ui.Box(c).Size(20, 20).Radius(10).Background(pl.PrimaryBg).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
+				ui.Text(c, "全").FontSize(scale.Font(c, scale.Size11)).FontWeight(600).TextColor(pl.PrimaryFg).SingleLine()
+			})
+		} else {
+			pud.Avatar(c, name, 20, faceTint(mid), s.upFaceDraw(face))
+		}
+		t := ui.Text(c, name).FontSize(scale.Font(c, scale.Size12)).TextColor(fg).SingleLine().Ellipsis("…")
+		if on {
+			t.FontWeight(600)
+		}
+		if count > 0 {
+			typo.Mono(ui.Text(c, strconv.Itoa(count))).FontSize(scale.Font(c, scale.Size11)).TextColor(pl.Text3).SingleLine()
+		}
+	})
+	if b.Clicked() {
+		f.filterMid = mid
+	}
+}
+
+// viewSelectedAuthorBanner 在选中某位 UP 主时画在动态列表顶部的预览条，带「进入空间 →」直达链接。
+func (s *Shell) viewSelectedAuthorBanner(c *ui.Context, f *dynamicFeed, count int) {
+	if f.filterMid == 0 {
+		return
+	}
+	pl := tok.Of(c.Theme())
+	name, face := feedSelectedAuthor(f)
+	ui.Row(c).Key("feed:selected-up:"+strconv.FormatInt(f.filterMid, 10)).FillWidth().
+		Padding(space.Px12, space.Px16).Gap(space.Px12).AlignItems(ui.Center).
+		Radius(tok.R14).Background(pl.Surface).Border(1, pl.Line).
+		Margin(space.None, space.None, space.Px12, space.None).Children(func() {
+		pud.Avatar(c, name, 40, faceTint(f.filterMid), s.upFaceDraw(face))
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(space.Px2).Children(func() {
+			ui.Text(c, name).FontSize(scale.Font(c, scale.Size15)).FontWeight(600).TextColor(pl.Text).SingleLine().Ellipsis("…")
+			sub := "已筛选该 UP 主的近期动态"
+			if count > 0 {
+				sub = fmt.Sprintf("近期动态 · %d 条", count)
+			}
+			ui.Text(c, sub).FontSize(scale.Font(c, scale.Size12)).TextColor(pl.Text3).SingleLine()
+		})
+		ui.Row(c).Gap(space.Px8).Shrink(0).AlignItems(ui.Center).Children(func() {
+			if pud.Button(c, "feed:goto-space", pud.Primary, pud.Sm, "进入空间 →", "").Clicked() {
+				s.navigate(upPathOf(f.filterMid))
+			}
+			if pud.Button(c, "feed:clear-filter", pud.Quiet, pud.Sm, "全部动态", "").Clicked() {
+				f.filterMid = 0
+			}
 		})
 	})
 }
@@ -283,12 +517,13 @@ func (s *Shell) viewFeedItems(c *ui.Context, f *dynamicFeed) {
 	feed := &f.feed
 	items := f.visible()
 
+	s.viewSelectedAuthorBanner(c, f, len(items))
+
 	// ⚠️ **「拉失败了」必须排在「空」前面**：反过来的话第一页拉失败时
 	// 界面上是「暂无动态」——一句话都不提失败，而 `started` 仍是 false、
 	// `err` 非 nil，切走再切回来也不会重拉，用户看到的是「关注的人
 	// 真的什么都没发」。
 	if !f.started && feed.err != nil {
-		s.viewFeedHeader(c, f)
 		s.viewLoadError(c, "feed-err:items", "动态列表", "重试加载动态", feed.err, func() {
 			feed.err = nil
 			if ctx := feed.begin(); ctx != nil {
@@ -300,7 +535,6 @@ func (s *Shell) viewFeedItems(c *ui.Context, f *dynamicFeed) {
 	if !f.started && feed.loading {
 		// 一条都都没有：第一页在途。
 		s.applyFrameTheme(c)
-		s.viewFeedHeader(c, f)
 		drawPostSkeletons(c, "feed:loading", "正在加载动态…")
 		return
 	}
@@ -311,12 +545,11 @@ func (s *Shell) viewFeedItems(c *ui.Context, f *dynamicFeed) {
 	// 永远不再加载。
 	keepLooking := f.started && feed.hasMore
 	if len(items) == 0 && !keepLooking {
-		s.viewFeedHeader(c, f)
 		if f.filterMid != 0 {
 			// 原型：筛了某位 UP 主却一条都没有。
 			s.viewEmpty(c, "feed:filtered", emptyState{
 				Title:  "这里没有能显示的动态",
-				Hint:   "这位 UP 主最近没有发布动态。",
+				Hint:   "这位 UP 主最近没有发布动态，可以直接进入空间查看全部投稿。",
 				Info:   true,
 				Icon:   iconEmptyFeed,
 				Action: &emptyAction{Label: "查看全部动态", Do: func() { f.filterMid = 0 }},
@@ -331,8 +564,7 @@ func (s *Shell) viewFeedItems(c *ui.Context, f *dynamicFeed) {
 	// **它占了行高**，所以「还在不在画面里」这件事才问得出来（Biu 的
 	// `count = hasMore ? items.length + 1 : items.length`）。
 	sentinel := f.started && (feed.hasMore || feed.err != nil)
-	const headerRows = 1
-	rows := headerRows + len(items)
+	rows := len(items)
 	if sentinel {
 		rows++
 	}
@@ -347,10 +579,6 @@ func (s *Shell) viewFeedItems(c *ui.Context, f *dynamicFeed) {
 	// 而刷新时新动态会插到**前面**——拿序号当身份的话，用户盯着的那一条
 	// 会整个换成旁边那一条，而界面上看不出任何异样。
 	st.Key = func(i int) any {
-		if i == 0 {
-			return "feed:header"
-		}
-		i -= headerRows
 		if i >= len(items) {
 			return upSentinelKey{}
 		}
@@ -358,25 +586,10 @@ func (s *Shell) viewFeedItems(c *ui.Context, f *dynamicFeed) {
 		return f.itemRowKeys.At(i, items[i].ID, rowkey.Identity)
 	}
 	st.Label = func(i int) string {
-		if i == 0 {
-			return "用户动态"
-		}
-		i -= headerRows
 		if i >= len(items) {
 			return "加载更多动态"
 		}
 		return feedRowLabel(items[i])
-	}
-
-	// 第 0 行是页头，不是一条动态。`TakeFocus` 先把游标摆到 0，这里挪到第一条；
-	// 否则选中态会给标题换 `AccentText`，而页头自己盖了页面底色（同 `upspace_tabs.go`）。
-	if f.keys.started && f.keys.sel >= 0 && f.keys.sel < headerRows {
-		if len(items) > 0 {
-			f.keys.sel = headerRows
-			st.ScrollIntoView(f.keys.sel)
-		} else {
-			f.keys.sel = -1
-		}
 	}
 
 	// ⚠️ Key 挂在外面的 Column 上，理由见上面那一处。
@@ -397,7 +610,7 @@ func (s *Shell) viewFeedItems(c *ui.Context, f *dynamicFeed) {
 		// 键盘接线：游标 + 「↑ 到顶回侧栏」（票 #245 的 E4）。
 		f.keys.wire(c, st, s.focusSide)
 		ui.List(c, st, rows).
-			Grow(1).FillHeight().FillWidth().
+			Grow(1).FillHeight().FillWidth().GapY(space.Px12).
 			// ⚠️ **听一听输入**：为了知道「键盘往回走到顶上了」。
 			// 这里只处理列表自身的目标事件；行内控件的 keyup 不能被当成列表导航。
 			HandleInput(func(ev ui.InputEvent) bool { f.keys.keys.Input(ev); return false }).
@@ -409,16 +622,7 @@ func (s *Shell) viewFeedItems(c *ui.Context, f *dynamicFeed) {
 						log.Printf("pudmusic: 动态那一行画崩了：%v\n%s", rec, debug.Stack())
 					}
 				}()
-				if r.Index == 0 {
-					// 页头是布局，不是一条动态。框架会给指针所在行铺
-					// `SurfaceHover`，不盖回页面底色的话鼠标碰到 chip 时整块
-					// 页头（展开作者后很高）都会变灰。
-					row := ui.Column(r.Context).Key("feed:header-row").FillWidth()
-					row = list.LayoutRow(row, r.Context.Theme())
-					row.Children(func() { s.viewFeedHeader(r.Context, f) })
-					return
-				}
-				itemIndex := r.Index - headerRows
+				itemIndex := r.Index
 				if itemIndex >= len(items) {
 					if endRow {
 						feedEndNote(r.Context)
@@ -433,9 +637,8 @@ func (s *Shell) viewFeedItems(c *ui.Context, f *dynamicFeed) {
 					return
 				}
 				s.viewDynamicCard(r.Context, items[itemIndex],
-					f.keys.selected(itemIndex+headerRows), f.keys.ring(r.Context))
+					f.keys.selected(itemIndex), f.keys.ring(r.Context))
 			})
-		// 原型 `.post` 自己带上下 24 和底线，行间不再留缝。
 	})
 
 	// 滚到底就拉下一页；容器没填满也拉（首屏那一拉在 view 开头已经发过了）。

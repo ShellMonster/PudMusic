@@ -13,6 +13,7 @@ package ui
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/ShellMonster/PudMusic/internal/app"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/leading"
@@ -28,17 +29,30 @@ import (
 
 const (
 	// setGroupMaxW 是 `.set-group` 的最大宽。
-	setGroupMaxW = 720
+	setGroupMaxW = 760
 	// setGroupGap 是分组之间的距离（`.set-group` 的 margin-bottom）。
 	setGroupGap = space.Px40
 	// setRowMinH / setRowPadY / setRowPadX 是 `.set-row` 的最小高和内边距。
-	setRowMinH = 64
-	setRowPadY = space.Px16
+	setRowMinH = 60
+	setRowPadY = space.Px14
 	setRowPadX = space.Px20
-	// setNavW / setLayoutGap 是 `.set-layout` 的两列：180 的分类导航 + 缝 48。
+	// setNavW / setLayoutGap 是 `.set-layout` 的两列：180 的分类导航 + 缝 24。
 	setNavW      = 180
-	setLayoutGap = 48
+	setLayoutGap = space.Px24
 )
+
+// settingsMatch 判断当前设置项搜索关键词 kw（已小写去空白）是否命中任一词条。
+func settingsMatch(kw string, terms ...string) bool {
+	if kw == "" {
+		return true
+	}
+	for _, term := range terms {
+		if term != "" && strings.Contains(strings.ToLower(term), kw) {
+			return true
+		}
+	}
+	return false
+}
 
 // setGroup 是一个设置分组：宋体 20 的小标题（title 可以空）+ body。
 func (s *Shell) setGroup(c *ui.Context, key, title string, body func()) {
@@ -46,13 +60,13 @@ func (s *Shell) setGroup(c *ui.Context, key, title string, body func()) {
 		Margin(space.None, space.None, setGroupGap, space.None).Children(func() {
 		if title != "" {
 			typo.Display(ui.Text(c, title), scale.Font(c, scale.Subhead)).LineHeight(leading.Body).
-				Margin(space.None, space.None, space.Px12, space.None)
+				Margin(space.None, space.None, space.Px10, space.None)
 		}
 		body()
 	})
 }
 
-// setCard 是一张分组卡（`.set-card`）。
+// setCard 是一张分组卡（Acoustic Studio `.set-card`：Surface 底 + 1px Line 描边 + 14px 圆角）。
 type setCard struct {
 	s   *Shell
 	c   *ui.Context
@@ -65,15 +79,15 @@ type setCard struct {
 func (s *Shell) card(c *ui.Context, key string, ro bool, body func(cd *setCard)) {
 	p := tok.Of(c.Theme())
 	cd := &setCard{s: s, c: c, key: key, ro: ro}
-	ui.Column(c).Key("set-card:"+key).FillWidth().Radius(tok.R12).Background(p.Surface).
+	ui.Column(c).Key("set-card:"+key).FillWidth().Radius(tok.R14).Background(p.Surface).
 		Border(1, p.Line).Clip().Children(func() { body(cd) })
 }
 
-// divider 画行与行之间那条 1px 的 line（第一行前面不画）。
+// divider 画行与行之间那条 1px 的 LineSoft 分隔线（第一行前面不画）。
 func (cd *setCard) divider() {
 	if cd.n > 0 {
 		ui.Box(cd.c).Key(fmt.Sprintf("set-div:%s:%d", cd.key, cd.n)).FillWidth().Height(1).
-			Background(tok.Of(cd.c.Theme()).Line)
+			Background(tok.Of(cd.c.Theme()).LineSoft)
 	}
 	cd.n++
 }
@@ -86,7 +100,7 @@ func (cd *setCard) row(key, title, help string, ctrl func()) {
 	cd.divider()
 	ui.Row(c).Key("set-row:"+key).FillWidth().MinHeight(setRowMinH).
 		Padding(setRowPadY, setRowPadX).Gap(space.Px16).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).Gap(space.Px16).Children(func() {
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(space.Px4).Children(func() {
 			ui.Text(c, title).FontSize(scale.Font(c, scale.Size14)).LineHeight(leading.Body).FontWeight(500).TextColor(p.Text)
 			if help != "" {
 				ui.Text(c, help).FontSize(scale.Font(c, scale.Size13)).LineHeight(leading.Body).TextColor(p.Text2).Wrap()
@@ -114,7 +128,7 @@ func (cd *setCard) rowFocus(key string, focused bool, left func(), ctrl func()) 
 		row.ScrollIntoView()
 	}
 	row.Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).Gap(space.Px16).Children(left)
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(space.Px4).Children(left)
 		if ctrl != nil {
 			ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(ctrl)
 		}

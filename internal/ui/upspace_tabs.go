@@ -9,11 +9,13 @@ import (
 	"strconv"
 
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/list"
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/motion"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/pud"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/scale"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/skeleton"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/space"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/typo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,20 +24,46 @@ import (
 // 头图和状态在 upspace.go，卡片在 dynamiccard.go，取数在 upspace_fetch.go。
 // 这里只管「哪一张 Tab、这一张画什么」。
 
-// viewSpaceTabs 是那一条 Tab。
-//
-// 用的是 MyGo 自带的 `ui.Tabs`（`selected` 绑的是 sp.tab 那个地址）——点击、
-// 左右方向键、Home/End 全是框架给的，我们不去重写。
+// viewSpaceTabs 画分段药丸 Tab 条（投稿 / 动态 / 收藏夹 / 合集）+ 右侧主色「播放全部投稿」按钮。
 func (s *Shell) viewSpaceTabs(c *ui.Context, sp *upSpace) {
 	pad := s.upPadFor(c)
-	// 原型 `.tabs`：离头部 32，下划线 Tab，每项带一个小计数（等宽 12 号 text-3）。
-	// 计数只在数得清的时候写（见 `upTabCountText`）。
-	ui.Column(c).Key("space-tabs").Padding(space.Px32, pad, space.None, pad).Children(func() {
-		tabs := make([]pud.Tab, upTabCount)
-		for i := range tabs {
-			tabs[i] = pud.Tab{Label: upTabNames[i], Count: upTabCountText(sp, i)}
+	pl := tok.Of(c.Theme())
+	ui.Row(c).Key("space-tabs").FillWidth().AlignItems(ui.Center).Gap(space.Px12).Wrap().
+		Padding(space.Px20, pad, space.Px4, pad).Children(func() {
+		ui.Row(c).Key("space-tabs:bar").Radius(tok.R10).Background(pl.Surface2).
+			Padding(space.Px3).Gap(space.Px2).AlignItems(ui.Center).FocusGroup(ui.Horizontal).Children(func() {
+			for i := range upTabCount {
+				on := sp.tab == i
+				count := upTabCountText(sp, i)
+				b := ui.ButtonBase(c).Key("space-tab:"+upTabNames[i]).Label(upTabNames[i]).
+					Role(ui.RoleTab).AccessSelected(on).PositionInSet(i+1, upTabCount).
+					Padding(space.Px6, space.Px14).Radius(tok.R8).Gap(space.Px6).AlignItems(ui.Center)
+				fg := pl.Text2
+				switch {
+				case on:
+					b, fg = b.Background(pl.ActiveBg).Border(1, pl.Line), pl.Text
+				case b.Hovered():
+					b, fg = b.Background(pl.Hover), pl.Text
+				}
+				b = b.Transition(motion.Fade)
+				b.Children(func() {
+					t := ui.Text(c, upTabNames[i]).FontSize(scale.Font(c, scale.Size13)).TextColor(fg).SingleLine()
+					if on {
+						t.FontWeight(600)
+					}
+					if count != "" {
+						typo.Mono(ui.Text(c, count)).FontSize(scale.Font(c, scale.Size11)).TextColor(pl.Text3).SingleLine()
+					}
+				})
+				if b.Clicked() && !on {
+					sp.tab = i
+				}
+			}
+		})
+		ui.Spacer(c)
+		if pud.Button(c, "space:play", pud.Primary, pud.Sm, "播放全部投稿", "play").Label("播放投稿").Clicked() {
+			s.playAllSongs(sp.videos.Items())
 		}
-		pud.Tabs(c, "space-tabs:bar", &sp.tab, tabs)
 	})
 }
 
@@ -107,7 +135,7 @@ func (s *Shell) viewUpLead(c *ui.Context, sp *upSpace, tab int) {
 	// 和第一张卡片之间多出一段 8——下外边距取 -8 抵掉，画面与头部在列表外面时一样。
 	var bottom float32
 	if tab == upTabDynamic {
-		bottom = -space.Px8
+		bottom = -space.Px12
 	}
 	pad := s.upPadFor(c)
 	ui.Column(c).Key("space-lead").AlignSelf(ui.Stretch).Background(tok.Of(c.Theme()).Bg).
@@ -386,7 +414,7 @@ func (s *Shell) viewSpaceList(c *ui.Context, sp *upSpace, tab int) {
 		// ⚠️ **收藏夹 / 合集那两张 Tab 不给**：它们那一行是**卡片**（自己的底色、
 		// 圆角、描边），行间距还是它自己的下外边距 8（画面不变）。
 		if tab == upTabDynamic {
-			spaceList = spaceList.GapY(space.Px8)
+			spaceList = spaceList.GapY(space.Px12)
 		}
 	})
 

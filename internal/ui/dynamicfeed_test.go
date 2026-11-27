@@ -4,7 +4,6 @@
 package ui
 
 import (
-	"github.com/ShellMonster/PudMusic/internal/ui/widgets/space"
 	"image"
 	"image/color"
 	"net/http"
@@ -123,7 +122,7 @@ func TestTheAuthorListPagesAndEachRowGoesToThatSpace(t *testing.T) {
 	if got := s.router.Path(); got != dynamicFeedPath {
 		t.Errorf("点 chip 不该跳页，路径变成了 %q", got)
 	}
-	if err := tt.Click("全部"); err != nil {
+	if err := tt.Click("全部关注动态"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -461,8 +460,8 @@ func TestTheAuthorRetryWhilePendingDoesNotSendASecondRequest(t *testing.T) {
 	}
 }
 
-// TestTheDynamicFeedMatchesThePrototypeLayout 钉住动态流这一页的结构尺寸（原型 `PAGES.feed`）：
-// 页边距按窗口宽、`.feed` 最宽 760、头像 44、嵌入卡封面 72，每条动态一条下边框。
+// TestTheDynamicFeedMatchesThePrototypeLayout 钉住动态流这一页的 Acoustic Studio 主从双栏结构：
+// 宽屏左栏关注 UP 列表 + 右栏抬升动态卡片（带 72×72 封面、播放 + 下一首），选中 UP 可在原地预览并直达空间。
 func TestTheDynamicFeedMatchesThePrototypeLayout(t *testing.T) {
 	b := newUIExplore(t)
 	uiSpaceData(b, "我自己", 0, 1)
@@ -479,30 +478,27 @@ func TestTheDynamicFeedMatchesThePrototypeLayout(t *testing.T) {
 		}})
 	})
 
-	s, tt, _ := newSpaceShell(t, b, true, "77")
+	s, tt, _ := newSpaceShell(t, b, true, "77", at(1440, 900))
 	s.navigate(dynamicFeedPath)
 	tt.Frame()
 	f := s.dynamicFeedOf()
 	waitFrames(t, tt, "动态到了", func() bool { return len(f.items) == 2 && len(f.authors) == 2 })
 	tt.Frame()
 
-	pageLeft := float32(sideTargetWidth(s.app.SettingsSnapshot()))
-	winW := float32(tt.Image().Bounds().Dx())
-	img := tt.Image()
-
-	// ① 这一行的无障碍盒子（`st.Label` 挂在整行上）左缘 = 页边距，右缘 = 窗口右边减页边距。
+	// ① 宽屏主从双栏：左侧「全部关注动态」面板在右侧动态卡片左侧。
+	allBtn, ok := tt.Find("全部关注动态")
+	if !ok {
+		t.Fatalf("画面上找不到「全部关注动态」，文字有 %q", tt.Texts())
+	}
 	card, ok := tt.Find("第一条正文")
 	if !ok {
 		t.Fatalf("画面上找不到第一条动态，文字有 %q", tt.Texts())
 	}
-	if want := pageLeft + space.PageHorizontalForWindow(winW); card.X != want {
-		t.Errorf("动态那一行左缘在 %.1f，want %.1f（页边距 %.0f）", card.X, want, space.PageHorizontalForWindow(winW))
-	}
-	if got := winW - (card.X + card.W); got != space.PageHorizontalForWindow(winW) {
-		t.Errorf("动态那一行离页面右缘 %.1f，want %.0f", got, space.PageHorizontalForWindow(winW))
+	if card.X <= allBtn.X+allBtn.W {
+		t.Errorf("1440 宽屏未呈左右双栏：左侧项右缘 %.1f，右侧动态左缘 %.1f", allBtn.X+allBtn.W, card.X)
 	}
 
-	// ③ 嵌入卡封面 72 见方。
+	// ② 嵌入媒体条封面 72 见方，并带「播放」和「下一首」按钮。
 	cover, ok := tt.Find("https://f/c.jpg")
 	if !ok {
 		t.Fatalf("嵌入卡封面没画出来，文字有 %q", tt.Texts())
@@ -510,22 +506,27 @@ func TestTheDynamicFeedMatchesThePrototypeLayout(t *testing.T) {
 	if cover.W != 72 || cover.H != 72 {
 		t.Errorf("嵌入卡封面量出来是 %.1f×%.1f，want 72×72", cover.W, cover.H)
 	}
-
-	// ④ 两条动态之间那条下边框：扫两行之间，找一行贯穿卡片整宽的线。
-	_, ok = tt.Find("投稿 BV1xx")
-	if !ok {
-		t.Fatalf("画面上找不到第二条动态，文字有 %q", tt.Texts())
+	if !tt.HasText("播放") || !tt.HasText("下一首") {
+		t.Errorf("嵌入媒体条缺少「播放」或「下一首」按钮，文字有 %q", tt.Texts())
 	}
-	// `.feed` 最宽 760，下边框就铺这 760。边框是第一条自己的下边（两条之间没有缝，第二条的上沿就是它的
-	// 下沿），所以扫到第一条的下沿那一行为止（含）。
-	//
-	// ⚠️ **卡片在行里居中**：行比 760 宽时，卡片左缘不是行左缘而是行中心
-	// 往回退一半（`Justify(ui.Center)`），下边框从那里起铺 760。
-	ref := img.RGBAAt(int(card.X)+4, int(card.Y)+4)
-	cardLeft := card.X + max(0, (card.W-feedMaxW)/2)
-	if _, ok := fullWidthRule(img, int(cardLeft), int(cardLeft)+feedMaxW,
-		int(card.Y), int(card.Y+card.H)+1, ref); !ok {
-		t.Errorf("两条动态之间没有贯穿 760 宽的一条下边框（`.post` 的 border-bottom 没画）")
+
+	// ③ 点击左侧 UP 主：原地筛选并在右侧展示「进入空间 →」快捷跳转。
+	if err := tt.Click("第一个 UP"); err != nil {
+		t.Fatalf("点不到左侧 UP 主：%v", err)
+	}
+	tt.Frame()
+	if f.filterMid != 11 {
+		t.Fatalf("点击后 filterMid=%d，want 11", f.filterMid)
+	}
+	if !tt.HasText("进入空间 →") {
+		t.Fatalf("筛选后右侧缺少「进入空间 →」按钮，文字有 %q", tt.Texts())
+	}
+	if err := tt.Click("进入空间 →"); err != nil {
+		t.Fatalf("点不到「进入空间 →」：%v", err)
+	}
+	tt.Frame()
+	if got := s.router.Path(); got != upPathOf(11) {
+		t.Errorf("点「进入空间 →」后跳到 %q，want %q", got, upPathOf(11))
 	}
 }
 
@@ -602,8 +603,8 @@ func TestTheFeedHeaderIsNotTheKeyboardCursor(t *testing.T) {
 	f.keys.TakeFocus()
 	tt.Frame()
 	tt.Frame()
-	if f.keys.sel == 0 {
-		t.Errorf("键盘焦点进来后游标停在页头（sel=0），want 第一条动态")
+	if f.keys.sel != 0 {
+		t.Errorf("键盘焦点进来后游标在 %d，want 0（页头独立在列表外，第 0 项即第一条动态）", f.keys.sel)
 	}
 
 	lede, ok := tt.Find("关注的 UP 主最近分享了什么。")

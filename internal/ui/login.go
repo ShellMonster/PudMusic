@@ -40,6 +40,7 @@ import (
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/motion"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/pud"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/scale"
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/shadow"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/space"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/typo"
@@ -171,6 +172,7 @@ func (s *Shell) viewLogin(c *ui.Context, _ *ui.Route) {
 		// 原型 index.html:943-944：窗口 ≤ 1024 时 `.login-card` 变单列、居中、文字居中、缝 32；
 		// 宽窗口两栏、缝 48。
 		narrow := loginNarrow(winW)
+		p := tok.Of(c.Theme())
 		ui.Column(c).Key("page:"+loginPath).FillWidth().MinHeight(winH-tok.TopH-tok.BarH).Padding(space.Px48, space.Px24).
 			Justify(ui.Center).AlignItems(ui.Center).Transition(motion.PageIn).Children(func() {
 			var card ui.Element
@@ -179,7 +181,8 @@ func (s *Shell) viewLogin(c *ui.Context, _ *ui.Route) {
 			} else {
 				card = ui.Row(c).Key("login-card").Gap(space.Px48).AlignItems(ui.Center)
 			}
-			card.Children(func() {
+			card = card.Padding(space.Px32).Radius(tok.R18).Background(p.Surface).Border(1, p.Line)
+			shadow.Pop(card, c.Theme()).Children(func() {
 				s.viewLoginQR(c, st)
 				s.viewLoginText(c, st, narrow)
 			})
@@ -214,8 +217,9 @@ func loginStep(st app.LoginState) int {
 
 // viewLoginQR 是左边的二维码卡。没有二维码（还没开始 / 失败）时只有白底的空卡。
 func (s *Shell) viewLoginQR(c *ui.Context, st app.LoginState) {
+	p := tok.Of(c.Theme())
 	card := ui.Box(c).Key("login-qr").Width(loginQRSide).Height(loginQRSide).Shrink(0).
-		Padding(loginQRPad).Radius(tok.R12).Background(ui.RGB(255, 255, 255)).
+		Padding(loginQRPad).Radius(tok.R12).Background(ui.RGB(255, 255, 255)).Border(1, p.Line).
 		Justify(ui.Center).AlignItems(ui.Center).Label("登录二维码")
 	card.Children(func() {
 		s.qrImage(c, st.QR, st.Phase == app.LoginExpired)
@@ -276,8 +280,17 @@ func (s *Shell) viewLoginText(c *ui.Context, st app.LoginState, narrow bool) {
 		})
 
 		ui.Row(c).Key("qr-actions").Gap(space.Px12).AlignItems(ui.Center).Children(func() { s.qrActions(c, st) })
-		ui.Text(c, loginStatusLine(st)).FontSize(scale.Font(c, scale.Size12)).LineHeight(leading.Body).TextColor(p.Text3).Wrap().
-			FillWidth().TextAlign(align).Margin(space.Px24, space.None, space.None, space.None)
+		statusCol := p.Text3
+		switch st.Phase {
+		case app.LoginScanned:
+			statusCol = p.AccentText
+		case app.LoginDone:
+			statusCol = p.Ok
+		case app.LoginExpired, app.LoginFailed:
+			statusCol = p.Err
+		}
+		ui.Text(c, loginStatusLine(st)).FontSize(scale.Font(c, scale.Size12)).LineHeight(leading.Body).TextColor(statusCol).Wrap().
+			FillWidth().TextAlign(align).Margin(space.Px20, space.None, space.None, space.None)
 		s.viewAccountFooter(c, st)
 	})
 }

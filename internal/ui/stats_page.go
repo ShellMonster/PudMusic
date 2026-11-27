@@ -34,22 +34,23 @@ import (
 // 同一个理由）。
 const statsPath = "/stats"
 
-// statsTab 是四档的那四档。
+// statsTab 是统计周期四档（原型：`近 7 天` | `近 30 天` | `今年` | `全部`）。
 type statsTab int
 
 const (
-	// statsTabDay 是「日」：今天。
-	statsTabDay statsTab = iota
-	// statsTabWeek 是「周」：本周（从周一开始）。
-	statsTabWeek
-	// statsTabMonth 是「月」：本月。
-	statsTabMonth
-	// statsTabAll 是「全部」：所有时间。
+	// statsTab7d 是「近 7 天」（含今天）。
+	statsTab7d statsTab = iota
+	// statsTab30d 是「近 30 天」（含今天）。
+	statsTab30d
+	// statsTabYear 是「今年」（1 月 1 日至今）。
+	statsTabYear
+	// statsTabAll 是「全部」（所有本机记录）。
 	statsTabAll
+	statsTabCount
 )
 
-// statsTabNames 是四档上面的字。
-var statsTabNames = []string{"日", "周", "月", "全部"}
+// statsTabNames 是四档药丸上的字。
+var statsTabNames = []string{"近 7 天", "近 30 天", "今年", "全部"}
 
 // statsPageState 是这一页自己的状态。
 //
@@ -269,39 +270,107 @@ type statsDayPoint struct {
 	Ms int64
 }
 
-// statsRangeOf 算出某一档对应的那一段。
-//
-// ⚠️ **周从周一开始**（不是从「七天前」开始）——那是日历上的一周，
-// 而「最近七天」是另一个意思。
+// statsRangeOf 算出四档周期（近 7 天 / 近 30 天 / 今年 / 全部）对应的起止日期与柱状图数据点。
+// 所有数字均来自本机真实 `app.ListeningStats`，不编造数据。
 func statsRangeOf(tab statsTab, now time.Time, data app.ListeningStats) statsRange {
+	todayDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	today := todayDay.Format("2006-01-02")
 	switch tab {
-	case statsTabDay:
-		d := now.Format("2006-01-02")
-		return statsRange{From: d, To: d, Label: "今天",
-			Days: []statsDayPoint{{Key: d, Label: statsDayLabel(now), Ms: data.DayMs(d)}}}
-	case statsTabWeek:
-		start := statsWeekStart(now)
-		end := start.AddDate(0, 0, 6)
-		return statsRange{
-			From: start.Format("2006-01-02"), To: end.Format("2006-01-02"),
-			Label: "本周", Days: statsDayPoints(start, end, data),
+	case statsTab7d:
+		start := todayDay.AddDate(0, 0, -6)
+		pts := statsDayPoints(start, todayDay, data)
+		for i := range pts {
+			t, _ := time.ParseInLocation("2006-01-02", pts[i].Key, now.Location())
+			pts[i].Label = statsWeekdayLabel(t, i == len(pts)-1)
 		}
-	case statsTabMonth:
-		start := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
-		end := start.AddDate(0, 1, -1)
 		return statsRange{
-			From: start.Format("2006-01-02"), To: end.Format("2006-01-02"),
-			Label: "本月", Days: statsDayPoints(start, end, data),
+			From: start.Format("2006-01-02"), To: today,
+			Label: "近 7 天", Days: pts,
+		}
+	case statsTab30d:
+		start := todayDay.AddDate(0, 0, -29)
+		return statsRange{
+			From: start.Format("2006-01-02"), To: today,
+			Label: "近 30 天", Days: statsSpanBuckets(start, todayDay, 5, data),
+		}
+	case statsTabYear:
+		start := time.Date(now.Year(), 1, 1, 0, 0, 0, 0, now.Location())
+		return statsRange{
+			From: start.Format("2006-01-02"), To: today,
+			Label: "今年", Days: statsMonthBuckets(start, todayDay, data),
 		}
 	default:
-		// 「全部」：从最早的那一天到今天。
 		first := data.FirstDay()
-		today := now.Format("2006-01-02")
 		if first == "" {
 			first = today
 		}
-		return statsRange{From: first, To: today, Label: "全部"}
+		start, err := time.ParseInLocation("2006-01-02", first, now.Location())
+		if err != nil {
+			start = todayDay
+		}
+		// 全部周期超过 12 个月时，柱状图展示最近 12 个月趋势，统计卡片与榜单仍统计全量 [first, today]。
+		chartStart := time.Date(start.Year(), start.Month(), 1, 0, 0, 0, 0, now.Location())
+		earliest12 := time.Date(todayDay.Year(), todayDay.Month(), 1, 0, 0, 0, 0, now.Location()).AddDate(0, -11, 0)
+		if chartStart.Before(earliest12) {
+			chartStart = earliest12
+		}
+		return statsRange{
+			From: first, To: today,
+			Label: "全部", Days: statsMonthBuckets(chartStart, todayDay, data),
+		}
 	}
+}
+
+// statsSpanBuckets 按每 span 天合并成一组柱子（用于「近 30 天」6 根 5 日柱）。
+func statsSpanBuckets(start, end time.Time, span int, data app.ListeningStats) []statsDayPoint {
+	var out []statsDayPoint
+	for cur := start; !cur.After(end); cur = cur.AddDate(0, 0, span) {
+		segEnd := cur.AddDate(0, 0, span-1)
+		if segEnd.After(end) {
+			segEnd = end
+		}
+		ms := data.DayRangeMs(cur.Format("2006-01-02"), segEnd.Format("2006-01-02"))
+		out = append(out, statsDayPoint{
+			Key:   cur.Format("2006-01-02"),
+			Label: statsDayLabel(segEnd),
+			Ms:    ms,
+		})
+	}
+	return out
+}
+
+// statsMonthBuckets 按自然月汇总柱子（用于「今年」和「全部」）。
+func statsMonthBuckets(start, end time.Time, data app.ListeningStats) []statsDayPoint {
+	var out []statsDayPoint
+	cur := time.Date(start.Year(), start.Month(), 1, 0, 0, 0, 0, start.Location())
+	for !cur.After(end) {
+		mEnd := cur.AddDate(0, 1, -1)
+		if mEnd.After(end) {
+			mEnd = end
+		}
+		ms := data.DayRangeMs(cur.Format("2006-01-02"), mEnd.Format("2006-01-02"))
+		out = append(out, statsDayPoint{
+			Key:   cur.Format("2006-01"),
+			Label: fmt.Sprintf("%d月", int(cur.Month())),
+			Ms:    ms,
+		})
+		cur = cur.AddDate(0, 1, 0)
+	}
+	return out
+}
+
+// statActiveDays 统计区间内实际有收听时长（Ms > 0）的天数。
+func statActiveDays(data app.ListeningStats, from, to string) int {
+	n := 0
+	for day, d := range data.Days {
+		if day < from || day > to {
+			continue
+		}
+		if d != nil && d.Ms > 0 {
+			n++
+		}
+	}
+	return n
 }
 
 // statsChartDays 是柱状图画的那一段天。

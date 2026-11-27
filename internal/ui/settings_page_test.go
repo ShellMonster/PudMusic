@@ -421,3 +421,57 @@ func TestSettingsTabSwitchKeepsScrollPosition(t *testing.T) {
 		t.Fatalf("切换设置分类后滚动位置从 %v 变为 %v", before, got)
 	}
 }
+
+// TestSettingsLiveSearchFiltersAcrossTabsAndKeepsFocus 锁定设置页顶部实时搜索框跨分类过滤设置项、
+// 输入过程中不丢焦点，且过滤结果里的控件可直接生效。
+func TestSettingsLiveSearchFiltersAcrossTabsAndKeepsFocus(t *testing.T) {
+	tt, s, a, _ := shellOnSettings(t, app.DefaultSettings(""))
+
+	// 点击搜索框并输入 "EQ"：不丢焦点、跨分类展示十段均衡器，并隐藏不相关项。
+	if err := tt.Click(settingsSearchLabel); err != nil {
+		t.Fatalf("点不到设置搜索框：%v", err)
+	}
+	tt.Frame()
+	if !tt.Focused(settingsSearchLabel) {
+		t.Fatal("点击搜索框后未获得焦点")
+	}
+	tt.Type("EQ")
+	tt.Frame()
+	if !tt.Focused(settingsSearchLabel) {
+		t.Error("输入 EQ 触发重渲染后搜索框丢了焦点")
+	}
+	if !tt.HasText("十段均衡器（EQ）") {
+		t.Errorf("搜索 EQ 未显示均衡器设置，文字有 %q", tt.Texts())
+	}
+	if tt.HasText("下载目录") {
+		t.Errorf("搜索 EQ 时不该显示不相关的下载目录")
+	}
+
+	// 改搜「歌词」：命中外观里的「桌面悬浮歌词窗」并可直接拨开落盘。
+	s.settings.searchQuery = "歌词"
+	tt.Frame()
+	if !tt.HasText("桌面悬浮歌词窗") {
+		t.Fatalf("搜索「歌词」未命中桌面悬浮歌词窗，文字有 %q", tt.Texts())
+	}
+	clickSetting(t, tt, s, "开关：桌面悬浮歌词窗")
+	tt.Frame()
+	if !a.SettingsSnapshot().DesktopLyricsOpen {
+		t.Errorf("拨开桌面悬浮歌词窗后设置未保存为 true")
+	}
+
+	// 搜不到时显示空态提示。
+	s.settings.searchQuery = "不存在的设置项XYZ"
+	tt.Frame()
+	if !tt.HasText("没有找到匹配的设置项") {
+		t.Errorf("无匹配时未显示空态提示，文字有 %q", tt.Texts())
+	}
+
+	// 点分类导航清空搜索并切到对应 Tab。
+	openSettingsTab(t, tt, "代理")
+	if s.settings.searchQuery != "" {
+		t.Errorf("点击分类导航后搜索词应清空，got %q", s.settings.searchQuery)
+	}
+	if !tt.HasText("代理设置") {
+		t.Errorf("切回代理 Tab 后未显示代理设置，文字有 %q", tt.Texts())
+	}
+}
