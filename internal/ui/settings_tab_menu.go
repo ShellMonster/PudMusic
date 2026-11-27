@@ -22,20 +22,36 @@ import (
 
 // settingsMenu 是菜单那一页。
 func (s *Shell) settingsMenu(c *ui.Context, st app.Settings, ro bool) {
+	s.settingsMenuFiltered(c, st, ro, "")
+}
+
+// settingsMenuFiltered 渲染菜单设置（支持关键词实时筛选）。
+func (s *Shell) settingsMenuFiltered(c *ui.Context, st app.Settings, ro bool, kw string) bool {
 	p := tok.Of(c.Theme())
-	s.setGroup(c, "menus", "侧栏菜单显示", func() {
-		// 原型 `.muted` 一句说明，上收 4、下留 12（和 h3 下面的 12 叠起来是 12 + 12 - 4）。
-		ui.Text(c, "关掉的入口不会出现在侧栏里，页面本身和数据都还在。").
-			FontSize(scale.Font(c, scale.Size14)).TextColor(p.Text2).Wrap().
-			Margin(space.Px4*-1, space.None, space.Px12, space.None)
-		s.card(c, "menus", ro, func(cd *setCard) { s.pickMenuVisibility(cd, st) })
-	})
-	s.setGroup(c, "folders", "收藏夹显示", func() {
-		s.card(c, "folders", ro, func(cd *setCard) { s.pickFavoriteVisibility(cd, st) })
-	})
-	s.setGroup(c, "liked", "喜欢歌单", func() {
-		s.card(c, "liked", ro, func(cd *setCard) { s.pickLikedFolder(cd, st) })
-	})
+	shown := false
+	if settingsMatch(kw, "侧栏菜单显示", "侧栏", "菜单", "导航") {
+		shown = true
+		s.setGroup(c, "menus", "侧栏菜单显示", func() {
+			// 原型 `.muted` 一句说明，上收 4、下留 12（和 h3 下面的 12 叠起来是 12 + 12 - 4）。
+			ui.Text(c, "关掉的入口不会出现在侧栏里，页面本身和数据都还在。").
+				FontSize(scale.Font(c, scale.Size14)).TextColor(p.Text2).Wrap().
+				Margin(space.Px4*-1, space.None, space.Px12, space.None)
+			s.card(c, "menus", ro, func(cd *setCard) { s.pickMenuVisibility(cd, st) })
+		})
+	}
+	if settingsMatch(kw, "收藏夹显示", "收藏夹", "歌单", "菜单") {
+		shown = true
+		s.setGroup(c, "folders", "收藏夹显示", func() {
+			s.card(c, "folders", ro, func(cd *setCard) { s.pickFavoriteVisibility(cd, st) })
+		})
+	}
+	if settingsMatch(kw, "喜欢歌单", "喜欢", "红心", "绑定", "菜单") {
+		shown = true
+		s.setGroup(c, "liked", "喜欢歌单", func() {
+			s.card(c, "liked", ro, func(cd *setCard) { s.pickLikedFolder(cd, st) })
+		})
+	}
+	return shown
 }
 
 // pickLikedFolder 是「喜欢默认放进哪个收藏夹」那一行：绑定状态 + 「更换」

@@ -24,8 +24,12 @@
 package ui
 
 import (
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/leading"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/pud"
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/scale"
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/shadow"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/space"
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -87,8 +91,62 @@ var loginPageHead = map[string]pageHead{
 	"page:" + followPath:  {"Following", "我的关注", ""},
 }
 
-// viewNeedsLogin 画「登录后查看」：原型 `loginPrompt`，也就是 T0 的 `pud.LoginPrompt`（虚线框 + 锁的
-// 插画 + 「登录后查看{what}」+ 主色「扫码登录」键）；整页那几处先画页头（`loginPageHead`）。
+// studioLoginPromptCard 画居中抬升的 Acoustic Studio 登录提示卡（原型 `viewNeedsLogin`）：
+// Surface 圆角卡片 + 56×56 AccentSoft 锁形徽章 + 「登录后查看{what}」+ 主色「前往扫码登录」+ 次要「先去探索首页」。
+func (s *Shell) studioLoginPromptCard(c *ui.Context, key, what string) (loginClicked, homeClicked bool) {
+	p := tok.Of(c.Theme())
+	ui.Column(c).Key(key).FillWidth().AlignItems(ui.Center).
+		Padding(space.Px32, space.None, space.Px32, space.None).Children(func() {
+		card := ui.Column(c).Key(key+":card").FillWidth().MaxWidth(440).
+			Background(p.Surface).Border(1, p.Line).Radius(tok.R18).
+			Padding(space.Px32, space.Px24).AlignItems(ui.Center)
+		shadow.Pop(card, c.Theme()).Children(func() {
+			ui.Box(c).Key(key+":icon").Size(56, 56).Radius(tok.R14).
+				Background(p.AccentSoft).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				ui.Icon(c, pud.Icon("lock")).FontSize(24).TextColor(p.AccentText)
+			})
+			ui.Text(c, "登录后查看"+what).
+				FontSize(scale.Font(c, scale.Subhead)).FontWeight(600).LineHeight(leading.Body).
+				TextColor(p.Text).TextAlign(ui.Center).
+				Margin(space.Px16, space.None, space.None, space.None)
+			ui.Text(c, "登录后即可同步你的 B 站收藏夹、关注动态与播放历史，并解锁 Hi-Res 无损音质。").
+				FontSize(scale.Font(c, scale.Size13)).LineHeight(leading.Body).
+				TextColor(p.Text2).TextAlign(ui.Center).Wrap().MaxWidth(340).
+				Margin(space.Px8, space.None, space.Px24, space.None)
+			ui.Row(c).Key(key + ":actions").Gap(space.Px10).AlignItems(ui.Center).Justify(ui.Center).Wrap().Children(func() {
+				if pud.Button(c, key+":go", pud.Primary, pud.Std, "前往扫码登录", "user").Clicked() {
+					loginClicked = true
+				}
+				if pud.Button(c, key+":home", pud.Ghost, pud.Std, "先去探索首页", "").Clicked() {
+					homeClicked = true
+				}
+			})
+		})
+	})
+	return loginClicked, homeClicked
+}
+
+// viewStudioLoginPrompt 画整页「页头 + 居中抬升登录提示卡」，back 是登录完成后返回的路由。
+func (s *Shell) viewStudioLoginPrompt(c *ui.Context, key, eyebrow, title, lede, what, back string) {
+	w := windowW(c)
+	ui.Scroll(c).Key(key).Grow(1).FillHeight().Children(func() {
+		ui.Column(c).FillWidth().AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Width(s.pageBodyW(c)).
+				Padding(space.PageTop, space.PageHorizontalForWindow(w), space.PageBottomForWindow(w), space.PageHorizontalForWindow(w)).Children(func() {
+				pud.PageHead(c, eyebrow, title, lede, w, nil)
+				goLogin, goHome := s.studioLoginPromptCard(c, key+":login", what)
+				switch {
+				case goLogin:
+					s.goLogin(back)
+				case goHome:
+					s.navigate(homePath)
+				}
+			})
+		})
+	})
+}
+
+// viewNeedsLogin 画「登录后查看」：居中抬升的 Acoustic Studio 登录提示卡；整页那几处先画页头（`loginPageHead`）。
 // 点登录键去登录页，登录完回首页。
 //
 // e 是各页原来给的空状态文案（保留签名，免得别的页同时改）；这里只用 key 查出 what。
@@ -104,8 +162,12 @@ func (s *Shell) viewNeedsLogin(c *ui.Context, key string, _ emptyState) {
 		hp = &head
 	}
 	s.viewHeadedPage(c, key, hp, func() {
-		if pud.LoginPrompt(c, key+":prompt", what) {
+		goLogin, goHome := s.studioLoginPromptCard(c, key+":prompt", what)
+		switch {
+		case goLogin:
 			s.goLogin(homePath)
+		case goHome:
+			s.navigate(homePath)
 		}
 	})
 }

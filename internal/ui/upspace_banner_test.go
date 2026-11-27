@@ -28,6 +28,8 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/space"
 	"net/http"
 	"strings"
 	"sync"
@@ -482,21 +484,19 @@ func TestTheSpaceBannerCoversTheWholeSlot(t *testing.T) {
 // 那种摆布问题，而「有没有图」由上一条断。
 func TestTheSpaceBannerFillsTheWholeWidth(t *testing.T) {
 	pics := &bannerPicServer{}
-	_, tt := bannerSpaceShell(t, pics, "https://i0.hdslb.com/bfs/archive/banner.png")
+	s, tt := bannerSpaceShell(t, pics, "https://i0.hdslb.com/bfs/archive/banner.png")
 
 	box := bannerBox(t, tt)
 	if box.W <= 0 {
 		t.Fatalf("横幅那一格的宽是 %.1f——它压根没占地方", box.W)
 	}
-	// 顶栏那一列的左沿就是内容区的左沿（侧栏右边）。而横幅那一格的右沿
-	// 应当和内容区的右沿齐——用「窗口右边减去右边距」来比。
-	//
-	// ⚠️ **为什么拿窗口宽减而不是拿某个具体数字**：内容区的右沿跟着侧栏宽
-	// 和窗口宽走，写死一个数会在别的窗口宽度下假红。
+	// 横幅装在圆角头部卡片内，右缘应紧贴内容区右缘（减去右侧工作栏与页边距 + 1px 边框）。
 	winW := float32(tt.Image().Rect.Max.X)
-	gap := winW - (box.X + box.W)
-	if gap > 1 {
-		t.Errorf("横幅那一格的右沿离窗口右边还有 %.1f 像素——它没铺满内容区", gap)
+	pad := space.PageHorizontalForWindow(winW)
+	contentRight := winW - s.inspectorDrawnW - pad
+	gap := contentRight - (box.X + box.W)
+	if gap < -2 || gap > 3 {
+		t.Errorf("横幅那一格的右沿 %.1f 偏离头部卡片右缘 %.1f（差 %.1f）", box.X+box.W, contentRight, gap)
 	}
 }
 

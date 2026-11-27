@@ -78,6 +78,9 @@ type settingsPageState struct {
 
 	// fontList 是外观 Tab 里字体列表（虚拟列表）的状态。
 	fontList ui.ListState
+
+	// searchQuery 是设置页顶部实时筛选框的关键词（跨分类筛选设置项，空串显示当前 Tab）。
+	searchQuery string
 }
 
 // settingsFocus 是「从别处跳过来时要指的那一项」的身份。
@@ -126,7 +129,9 @@ func (s *Shell) viewSettings(c *ui.Context, _ *ui.Route) {
 			ui.Column(c).FillWidth().MaxWidth(pageMaxW).
 				Padding(space.PageTop, padX, space.PageBottomForWindow(winW), padX).
 				Transition(motion.PageIn).Children(func() {
-				pud.PageHead(c, "Preferences", "设置", "", winW, nil)
+				pud.PageHead(c, "Preferences", "设置", "", winW, func() {
+					s.viewSettingsSearch(c, p)
+				})
 
 				if ro {
 					// 设置来自更新的版本时一个字都不许写回去：控件全关，并说清为什么。
@@ -135,17 +140,52 @@ func (s *Shell) viewSettings(c *ui.Context, _ *ui.Route) {
 						Margin(space.Px8, space.None, space.None, space.None)
 				}
 
-				// 原型 `.set-layout`：两列（180 + 缝 48）；窗口 ≤ 1024 时一列、缝 24，分类导航横排（gap 8）。
+				kw := strings.ToLower(strings.TrimSpace(s.settings.searchQuery))
+				// 原型 `.set-layout`：两列（180 + 缝 24）；窗口 ≤ 1024 时一列、缝 20，分类导航横排（gap 8）。
 				stacked := winW <= 1024
 				var layout ui.Element
 				if stacked {
-					layout = ui.Column(c).Key("set-layout").FillWidth().Gap(space.Px24)
+					layout = ui.Column(c).Key("set-layout").FillWidth().Gap(space.Px20)
 				} else {
 					layout = ui.Row(c).Key("set-layout").FillWidth().Gap(setLayoutGap).AlignItems(ui.Start)
 				}
 				layout.Margin(space.Px24, space.None, space.None, space.None).Children(func() {
-					s.settingsNav(c, p, stacked)
+					s.settingsNav(c, p, stacked, kw != "")
 					ui.Column(c).Key("set-body").Grow(1).Shrink(1).MinWidth(0).Children(func() {
+						if kw != "" {
+							matched := 0
+							if s.settingsGeneralFiltered(c, st, ro, kw) {
+								matched++
+							}
+							if s.settingsAppearanceFiltered(c, st, ro, kw) {
+								matched++
+							}
+							if s.settingsMenuFiltered(c, st, ro, kw) {
+								matched++
+							}
+							if s.settingsShortcutsFiltered(c, kw) {
+								matched++
+							}
+							if s.settingsProxyFiltered(c, st, ro, kw) {
+								matched++
+							}
+							if s.settingsAboutFiltered(c, st, ro, kw) {
+								matched++
+							}
+							if matched == 0 {
+								ui.Column(c).Key("set-search-empty").FillWidth().MaxWidth(setGroupMaxW).
+									Padding(space.Px32, space.Px24).Gap(space.Px10).AlignItems(ui.Center).
+									Radius(tok.R14).Background(p.Surface).Border(1, p.Line).Children(func() {
+									ui.Text(c, "没有找到匹配的设置项").FontSize(scale.Font(c, scale.Size15)).FontWeight(600).TextColor(p.Text)
+									ui.Text(c, "试试搜索「EQ」「主题」「歌词」「音质」「快捷键」「代理」").
+										FontSize(scale.Font(c, scale.Size13)).TextColor(p.Text2)
+									if pud.Button(c, "set-search-clear-empty", pud.Ghost, pud.Sm, "清空搜索", "").Clicked() {
+										s.settings.searchQuery = ""
+									}
+								})
+							}
+							return
+						}
 						switch s.settings.tab {
 						case settingsTabGeneral:
 							s.settingsGeneral(c, st, ro)
@@ -171,12 +211,42 @@ func (s *Shell) viewSettings(c *ui.Context, _ *ui.Route) {
 	list.BackToTop(c, s.settings.scroll.Y, func() { s.settings.scroll.Y = 0 })
 }
 
-// settingsNav 是左边的分类导航（`.set-nav`）：宽 180、项间缝 2；每项上下 10 左右 12、
-// 圆角 8、次要色字、图标 16 隔 10；悬停 hover 底 + 正文色；当前项 surface-2 底 + 正文色 600。
+// settingsSearchLabel 是设置页实时搜索框的无障碍名称。
+const settingsSearchLabel = "搜索设置项"
+
+// viewSettingsSearch 是设置页头右上角的实时关键词筛选框：固定在页头里不随结果重挂，输入时不丢焦点。
+func (s *Shell) viewSettingsSearch(c *ui.Context, p tok.Palette) {
+	ui.Row(c).Key("set-search-wrap").Width(268).Height(36).
+		Padding(space.None, space.Px10).Gap(space.Px8).AlignItems(ui.Center).
+		Radius(tok.R10).Background(p.Surface).Border(1, p.Line).Children(func() {
+		ui.Icon(c, pud.Icon("search")).FontSize(14).TextColor(p.Text3)
+		// 不给 TextInput 挂 Key，避免每次筛选结果变化影响输入焦点。
+		ui.TextInput(c, &s.settings.searchQuery).
+			Grow(1).Shrink(1).MinWidth(0).Height(32).
+			FontSize(scale.Font(c, scale.Size13)).TextColor(p.Text).
+			Placeholder("搜索设置项（如：EQ、主题、歌词）…").
+			Label(settingsSearchLabel)
+		if s.settings.searchQuery != "" {
+			clearBtn := ui.ButtonBase(c).Key("set-search-clear").Label("清空设置搜索").
+				Size(20, 20).Radius(10).AlignItems(ui.Center).Justify(ui.Center)
+			if clearBtn.Hovered() {
+				clearBtn = clearBtn.Background(p.Hover)
+			}
+			clearBtn.Children(func() {
+				ui.Icon(c, pud.Icon("x")).FontSize(12).TextColor(p.Text3)
+			})
+			if clearBtn.Clicked() {
+				s.settings.searchQuery = ""
+			}
+		}
+	})
+}
+
+// settingsNav 是左边的分类导航（`.set-nav`）：宽 180 的 Surface 圆角卡片；当前项 AccentSoft 底 + AccentText 600。
 //
 // 窗口 ≤ 1024（stacked）时照原型 index.html:931-933：横排、能横向滚、项间缝 8、项内图标隔 8、
 // 每项按内容宽（不换行、不撑满）。
-func (s *Shell) settingsNav(c *ui.Context, p tok.Palette, stacked bool) {
+func (s *Shell) settingsNav(c *ui.Context, p tok.Palette, stacked, searching bool) {
 	var nav ui.Element
 	iconGap := float32(space.Px10)
 	if stacked {
@@ -185,18 +255,19 @@ func (s *Shell) settingsNav(c *ui.Context, p tok.Palette, stacked bool) {
 			ScrollbarStyle(horizontalRailScrollbarStyle())
 		iconGap = space.Px8
 	} else {
-		nav = ui.Column(c).Key("set-nav").Width(setNavW).Shrink(0).Gap(space.Px2)
+		nav = ui.Column(c).Key("set-nav").Width(setNavW).Shrink(0).Gap(space.Px2).
+			Padding(space.Px8).Radius(tok.R14).Background(p.Surface).Border(1, p.Line)
 	}
 	nav.Children(func() {
 		for i, tb := range settingsTabs {
-			on := s.settings.tab == i
+			on := !searching && s.settings.tab == i
 			b := ui.ButtonBase(c).Key("set-tab:"+tb.label).Label(tb.label).
-				Padding(space.Px10, space.Px12).Gap(iconGap).AlignItems(ui.Center).Justify(ui.Start).Radius(tok.R8).
+				Padding(space.Px10, space.Px12).Gap(iconGap).AlignItems(ui.Center).Justify(ui.Start).Radius(tok.R10).
 				Role(ui.RoleTab).AccessSelected(on).PositionInSet(i+1, len(settingsTabs))
 			fg := p.Text2
 			switch {
 			case on:
-				b, fg = b.Background(p.Surface2), p.Text
+				b, fg = b.Background(p.AccentSoft), p.AccentText
 			case b.Hovered():
 				b, fg = b.Background(p.Hover), p.Text
 			}
@@ -214,6 +285,7 @@ func (s *Shell) settingsNav(c *ui.Context, p tok.Palette, stacked bool) {
 				}
 			})
 			if b.Clicked() {
+				s.settings.searchQuery = ""
 				s.settings.tab = i
 			}
 		}

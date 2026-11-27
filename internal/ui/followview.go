@@ -83,37 +83,45 @@ func (s *Shell) viewFollowGroups(c *ui.Context, f *followPage, narrow bool) {
 	pl := tok.Of(c.Theme())
 	var box ui.Element
 	if narrow {
-		box = ui.Row(c).Key("follow:groups").FillWidth().Wrap().Gap(space.Px8).AlignItems(ui.Center)
+		box = ui.Row(c).Key("follow:groups").Label("关注分组栏").FillWidth().Wrap().Gap(space.Px8).AlignItems(ui.Center).
+			Padding(space.Px10).Radius(tok.R14).Background(pl.Surface).Border(1, pl.Line)
 	} else {
-		box = ui.Column(c).Key("follow:groups").Width(followGroupW).Shrink(0).Gap(space.Px2)
+		box = ui.Column(c).Key("follow:groups").Label("关注分组栏").Width(followGroupW).Shrink(0).Gap(space.Px2).
+			Padding(space.Px10).Radius(tok.R14).Background(pl.Surface).Border(1, pl.Line)
 	}
 	box.Children(func() {
 		if !narrow {
-			ui.Text(c, "分组").FontSize(scale.Font(c, scale.Size12)).FontWeight(500).TextColor(pl.Text3).
-				Padding(space.None, space.Px12, space.Px8, space.Px12)
+			ui.Text(c, "关注分组").FontSize(scale.Font(c, scale.Size11)).FontWeight(600).TextColor(pl.Text3).
+				Padding(space.Px4, space.Px10, space.Px6, space.Px10)
 		}
 		item := func(tab, label string, n int) {
 			on := f.tab == tab
 			b := ui.ButtonBase(c).Key("follow:group:"+tab).Label(label).
-				Padding(space.Px8, space.Px12).Radius(tok.R8).AlignItems(ui.Center).Gap(space.Px8)
+				Padding(space.Px8, space.Px10).Radius(tok.R10).AlignItems(ui.Center).Gap(space.Px8)
 			if !narrow {
 				b = b.FillWidth()
 			}
 			fg := pl.Text2
 			switch {
 			case on:
-				b, fg = b.Background(pl.Surface2), pl.Text
+				b, fg = b.Background(pl.AccentSoft), pl.AccentText
 			case b.Hovered():
 				b, fg = b.Background(pl.Hover), pl.Text
 			}
 			b = b.Transition(motion.Fade)
 			b.Children(func() {
-				t := ui.Text(c, label).FontSize(scale.Font(c, scale.Size14)).TextColor(fg).SingleLine().Ellipsis("…").Grow(1)
+				t := ui.Text(c, label).FontSize(scale.Font(c, scale.Size13)).TextColor(fg).SingleLine().Ellipsis("…").Grow(1)
 				if on {
 					t.FontWeight(600)
 				}
 				if n > 0 {
-					typo.Mono(ui.Text(c, fmt.Sprint(n))).FontSize(scale.Font(c, scale.Size12)).TextColor(pl.Text3).SingleLine()
+					pillBg, pillFg := pl.Surface2, pl.Text3
+					if on {
+						pillBg, pillFg = pl.Surface, pl.AccentText
+					}
+					ui.Box(c).Padding(space.Px2, space.Px6).Radius(tok.Pill).Background(pillBg).Children(func() {
+						typo.Mono(ui.Text(c, fmt.Sprint(n))).FontSize(scale.Font(c, scale.Size11)).TextColor(pillFg).SingleLine()
+					})
 				}
 			})
 			if b.Clicked() && !on {
@@ -123,7 +131,7 @@ func (s *Shell) viewFollowGroups(c *ui.Context, f *followPage, narrow bool) {
 		}
 		note := func(txt string) {
 			ui.Text(c, txt).FontSize(scale.Font(c, scale.Size12)).TextColor(pl.Text3).
-				Padding(space.Px4, space.Px12).MaxLines(2).Ellipsis("…")
+				Padding(space.Px4, space.Px10).MaxLines(2).Ellipsis("…")
 		}
 		item(followTabAll, "全部关注", f.total)
 		switch {
@@ -139,7 +147,7 @@ func (s *Shell) viewFollowGroups(c *ui.Context, f *followPage, narrow bool) {
 			return
 		}
 		if !narrow {
-			ui.Box(c).FillWidth().Height(1).Background(pl.Line).Margin(space.Px8, space.Px12, space.Px8, space.Px12)
+			ui.Box(c).FillWidth().Height(1).Background(pl.LineSoft).Margin(space.Px6, space.Px4, space.Px6, space.Px4)
 		}
 		for _, tg := range f.tags {
 			name := tg.Name

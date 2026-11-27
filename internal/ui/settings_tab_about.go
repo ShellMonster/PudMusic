@@ -32,6 +32,14 @@ const (
 
 // settingsAbout 是关于那一页。
 func (s *Shell) settingsAbout(c *ui.Context, st app.Settings, ro bool) {
+	s.settingsAboutFiltered(c, st, ro, "")
+}
+
+// settingsAboutFiltered 渲染关于设置（支持关键词实时筛选）。
+func (s *Shell) settingsAboutFiltered(c *ui.Context, st app.Settings, ro bool, kw string) bool {
+	if !settingsMatch(kw, "关于", "版本", "检查更新", "开源许可", "诊断信息", "pudmusic", "about") {
+		return false
+	}
 	p := tok.Of(c.Theme())
 	us := s.app.UpdateSnapshot()
 
@@ -73,6 +81,7 @@ func (s *Shell) settingsAbout(c *ui.Context, st app.Settings, ro bool) {
 	if s.app.UpdateMounted() {
 		s.viewUpdateDialog(c, us)
 	}
+	return true
 }
 
 // aboutVersionLine 是名称底下那行等宽小字：当前版本 + 更新状态（`updateHint` 的话照搬）。

@@ -21,6 +21,7 @@ import (
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/imgcache"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/leading"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/list"
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/motion"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/pud"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/scale"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/space"
@@ -41,7 +42,7 @@ const (
 	statsChartH   = 220
 	statsBarW     = 48
 	statsBarR     = 4
-	statsChartBox = 240
+	statsChartBox = 196
 	statsAxisW    = 40
 )
 
@@ -54,7 +55,7 @@ func statsLast7(now time.Time, data app.ListeningStats) statsRange {
 	}
 }
 
-// viewStats 是这一页的入口。
+// viewStats 是这一页的入口（Acoustic Studio：四档周期药丸 + 四张指标卡 + 双栏图表 + 单曲循环 Top 5）。
 func (s *Shell) viewStats(c *ui.Context, _ *ui.Route) {
 	// 🔴 铁律二：页面 view 的头一件正事就是装主题。
 	s.applyFrameTheme(c)
@@ -66,7 +67,7 @@ func (s *Shell) viewStats(c *ui.Context, _ *ui.Route) {
 		st.loaded = true
 	}
 	now := s.now()
-	rng := statsLast7(now, st.data)
+	rng := statsRangeOf(st.tab, now, st.data)
 
 	s.pudPage(c, "page:"+statsPath, func(winW, listW float32) {
 		// ⚠️ **整页滚起来，滚动位置记在页面状态里**（`statsPageState.scroll`）。
@@ -74,17 +75,51 @@ func (s *Shell) viewStats(c *ui.Context, _ *ui.Route) {
 		scroll.Children(func() {
 			ui.Column(c).FillWidth().AlignItems(ui.Stretch).Padding(space.None, space.None, space.PageBottom, space.None).
 				Children(func() {
-					pud.PageHead(c, "Listening", "听歌统计", "最近 7 天 · 只统计在本机的收听", winW, nil)
+					pud.PageHead(c, "Listening", "听歌统计", rng.Label+" · 所有收听数据仅保存于本机", winW, func() {
+						s.viewStatsPeriodTabs(c, st)
+					})
 					if !st.have {
 						pud.Empty(c, pud.ArtPlain, "还没有听歌记录",
 							"听几首歌，这里就会有你的听歌时长、最常听的歌手和单曲循环。", nil)
 						return
 					}
-					s.viewStatStrip(c, st, rng, now, winW)
+					s.viewStatStrip(c, st, rng, now, winW, listW)
 					s.viewStatsTwoCol(c, st, rng, winW, listW)
 					s.viewStatsLoop(c, st, rng, winW, listW)
 				})
 		})
+	})
+}
+
+// viewStatsPeriodTabs 画四档周期药丸切换器（近 7 天 | 近 30 天 | 今年 | 全部）。
+func (s *Shell) viewStatsPeriodTabs(c *ui.Context, st *statsPageState) {
+	p := tok.Of(c.Theme())
+	ui.Row(c).Key("stats-period-tabs").Radius(tok.R10).Background(p.Surface2).
+		Padding(space.Px3).Gap(space.Px2).AlignItems(ui.Center).FocusGroup(ui.Horizontal).Children(func() {
+		for i, name := range statsTabNames {
+			tab := statsTab(i)
+			on := st.tab == tab
+			b := ui.ButtonBase(c).Key("stats-tab:"+name).Label(name).
+				Role(ui.RoleTab).AccessSelected(on).PositionInSet(i+1, len(statsTabNames)).
+				Padding(space.Px6, space.Px12).Radius(tok.R8).AlignItems(ui.Center)
+			fg := p.Text2
+			switch {
+			case on:
+				b, fg = b.Background(p.ActiveBg).Border(1, p.Line), p.Text
+			case b.Hovered():
+				b, fg = b.Background(p.Hover), p.Text
+			}
+			b = b.Transition(motion.Fade)
+			b.Children(func() {
+				t := ui.Text(c, name).FontSize(scale.Font(c, scale.Size12)).TextColor(fg).SingleLine()
+				if on {
+					t.FontWeight(600)
+				}
+			})
+			if b.Clicked() && !on {
+				st.setTab(tab)
+			}
+		}
 	})
 }
 
@@ -93,11 +128,11 @@ func (s *Shell) viewStats(c *ui.Context, _ *ui.Route) {
 // 路由按它分派每页的副作用（见 underlay.go）。
 func (s *Shell) syncStats(c *ui.Context) {}
 
-// statStripCell 是 `stat-strip` 的一格：大数字（可带小单位）和下面一句说明。
+// statStripCell 是指标卡的一格：标题、大数字（数字与单位交替）与真实数据副说明。
 type statStripCell struct {
-	// parts 是大数字：数字和单位交替（"12" "小时" "40" "分"）；奇数位是单位。
+	label string
 	parts []string
-	cap   string
+	sub   string
 }
 
 // statUniqueSongs 是这一段里听过多少首不同的歌。
@@ -152,106 +187,129 @@ func statWeekDelta(cur, prev int64) string {
 	return " · 和上周一样"
 }
 
-// viewStatStrip 是原型 `.stat-strip`：上下各一条 line，四格等宽，格内 24 / 24 / 24 / 0，第二格起
-// 左边一条 line 加 24 的左内边距；窄内容区变 2×2。
-func (s *Shell) viewStatStrip(c *ui.Context, st *statsPageState, rng statsRange, now time.Time, winW float32) { // winW 是窗口宽
+// viewStatStrip 是四张 Acoustic Studio 指标卡（`.stat-grid`）：全部取自本机真实统计数据。
+func (s *Shell) viewStatStrip(c *ui.Context, st *statsPageState, rng statsRange, now time.Time, winW, listW float32) {
 	p := tok.Of(c.Theme())
-	prevStart := now.AddDate(0, 0, -(2*statsDays - 1))
-	prevEnd := now.AddDate(0, 0, -statsDays)
 	cur := st.data.DayRangeMs(rng.From, rng.To)
-	prev := st.data.DayRangeMs(prevStart.Format("2006-01-02"), prevEnd.Format("2006-01-02"))
-	cells := []statStripCell{
-		{statHM(cur), "收听总时长" + statWeekDelta(cur, prev)},
-		{[]string{strconv.Itoa(statUniqueSongs(st.data, rng.From, rng.To)), "首"}, "播放过的歌曲"},
-		{[]string{strconv.Itoa(statNewArtists(st.data, rng.From, rng.To)), "位"}, "新认识的歌手"},
-		{[]string{strconv.Itoa(st.data.Streak(now)), "天"}, "连续听歌"},
+	plays := st.data.DayRangePlays(rng.From, rng.To)
+	completed := st.data.DayRangeCompleted(rng.From, rng.To)
+	uniqueSongs := statUniqueSongs(st.data, rng.From, rng.To)
+	activeDays := statActiveDays(st.data, rng.From, rng.To)
+
+	durSub := rng.Label + "累计收听"
+	switch st.tab {
+	case statsTab7d:
+		prevStart := now.AddDate(0, 0, -(2*statsDays - 1))
+		prevEnd := now.AddDate(0, 0, -statsDays)
+		prev := st.data.DayRangeMs(prevStart.Format("2006-01-02"), prevEnd.Format("2006-01-02"))
+		if delta := statWeekDelta(cur, prev); delta != "" {
+			durSub = rng.Label + delta
+		}
+	case statsTab30d:
+		prevStart := now.AddDate(0, 0, -59)
+		prevEnd := now.AddDate(0, 0, -30)
+		prev := st.data.DayRangeMs(prevStart.Format("2006-01-02"), prevEnd.Format("2006-01-02"))
+		if prev > 0 {
+			if d := cur - prev; d > 0 {
+				durSub = "较上周期多 " + statsDurationText(d)
+			} else if d < 0 {
+				durSub = "较上周期少 " + statsDurationText(-d)
+			}
+		}
 	}
-	// 大数字按窗口宽流动（`clamp(32, 3.6vw, 48)`）；格数按窗口宽：≤1024 两列、≤760 一列。
-	size := scale.BigNumFluid(winW)
+
+	cells := []statStripCell{
+		{label: "累计收听时长", parts: statHM(cur), sub: durSub},
+		{label: "听过曲目数", parts: []string{strconv.Itoa(uniqueSongs), "首"}, sub: fmt.Sprintf("累计播放 %d 次", plays)},
+		{label: "连续听歌", parts: []string{strconv.Itoa(st.data.Streak(now)), "天"}, sub: "截至今日的连续收听"},
+		{label: "活跃天数", parts: []string{strconv.Itoa(activeDays), "天"}, sub: fmt.Sprintf("完整播完 %d 次", completed)},
+	}
+
 	perRow := 4
 	switch {
-	case winW <= 760:
+	case winW <= 680 || listW < 420:
 		perRow = 1
-	case winW <= 1024:
+	case winW <= 1024 || listW < 560:
 		perRow = 2
 	}
-	line := func(pp *ui.Painter, r ui.Rect, top, bottom bool) {
-		if top {
-			pp.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: 1}, p.Line, 0)
-		}
-		if bottom {
-			pp.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 1, W: r.W, H: 1}, p.Line, 0)
-		}
+	numSize := scale.Font(c, scale.Size24)
+	if perRow == 4 && listW >= 820 {
+		numSize = scale.Font(c, scale.Size28)
 	}
-	ui.Column(c).Key("stats-strip").FillWidth().Margin(space.Px32, space.None, space.None, space.None).
+
+	ui.Column(c).Key("stats-strip").FillWidth().Gap(space.Px12).
+		Margin(space.Px16, space.None, space.None, space.None).
 		Children(func() {
 			for start := 0; start < len(cells); start += perRow {
 				end := min(start+perRow, len(cells))
-				first := start == 0
-				ui.Row(c).FillWidth().AlignItems(ui.Stretch).
-					Draw(func(pp *ui.Painter, r ui.Rect) { line(pp, r, first, true) }).
+				ui.Row(c).Key("stats-strip-row:" + strconv.Itoa(start)).FillWidth().Gap(space.Px12).AlignItems(ui.Stretch).
 					Children(func() {
 						for i := start; i < end; i++ {
 							cell := cells[i]
-							leftEdge := i == start
-							padL := float32(24)
-							if leftEdge {
-								padL = 0
-							}
-							ui.Column(c).Key("stats-cell:"+strconv.Itoa(i)).Grow(1).Basis(0).Gap(space.Px2).
-								Padding(space.Px24, space.Px24, space.Px24, padL).
-								Draw(func(pp *ui.Painter, r ui.Rect) {
-									if !leftEdge {
-										pp.Fill(ui.Rect{X: r.X, Y: r.Y, W: 1, H: r.H}, p.Line, 0)
-									}
-								}).Children(func() {
-								ui.Row(c).AlignItems(ui.End).Children(func() {
-									for k, part := range cell.parts {
-										if k%2 == 0 {
-											typo.Display(ui.Text(c, part), scale.Font(c, size)).SingleLine()
-											continue
+							ui.Column(c).Key("stats-cell:"+strconv.Itoa(i)).Grow(1).Basis(0).Gap(space.Px6).
+								Padding(space.Px16).Radius(tok.R14).Background(p.Surface).Border(1, p.Line).
+								Children(func() {
+									ui.Text(c, cell.label).FontSize(scale.Font(c, scale.Size12)).FontWeight(500).
+										TextColor(p.Text3).SingleLine()
+									ui.Row(c).AlignItems(ui.Baseline).Wrap().Children(func() {
+										for k, part := range cell.parts {
+											if k%2 == 0 {
+												typo.Mono(ui.Text(c, part)).FontSize(numSize).FontWeight(700).
+													TextColor(p.Text).SingleLine()
+												continue
+											}
+											ui.Text(c, part).FontSize(scale.Font(c, scale.Size13)).FontWeight(500).
+												TextColor(p.Text2).Margin(space.None, space.Px6, space.None, space.Px4).SingleLine()
 										}
-										ui.Text(c, part).FontSize(scale.Font(c, size*0.45)).FontWeight(500).
-											TextColor(p.Text2).Margin(space.None, space.None, space.None, space.Px4).SingleLine()
-									}
+									})
+									ui.Text(c, cell.sub).FontSize(scale.Font(c, scale.Size12)).TextColor(p.Text3).
+										LineHeight(leading.Body).SingleLine().Ellipsis("…")
 								})
-								ui.Text(c, cell.cap).FontSize(scale.Font(c, scale.Size13)).TextColor(p.Text2).
-									LineHeight(leading.Body)
-							})
 						}
 					})
 			}
 		})
 }
 
-// viewStatsTwoCol 是两栏：左 1.4fr 每天收听，右 1fr 最常听的歌手，缝 48，上 48；窄内容区叠成一栏。
+// viewStatsTwoCol 是双栏卡片（左：收听时长柱状图，右：最常听的歌手 / UP 主）；窄内容区叠成一栏。
 func (s *Shell) viewStatsTwoCol(c *ui.Context, st *statsPageState, rng statsRange, winW, listW float32) {
-	stack := winW <= 1180 // 原型 `@media (max-width: 1180px)`，按窗口宽
+	p := tok.Of(c.Theme())
+	stack := winW <= 1024 || listW < 520
 	artists := st.statsPeriodArtists(rng)
 	if len(artists) > statsTopLimit {
 		artists = artists[:statsTopLimit]
 	}
+	const colGap = float32(space.Px16)
+	const cardPad = float32(space.Px16)
 	leftW, rightW := listW, listW
 	if !stack {
-		leftW = (listW - space.Px48) * 1.4 / 2.4
-		rightW = listW - space.Px48 - leftW
+		leftW = (listW - colGap) * 1.2 / 2.2
+		rightW = listW - colGap - leftW
 	}
 	body := func() {
-		ui.Column(c).Key("stats-chart").Width(leftW).Shrink(0).Children(func() {
-			pud.SecHead(c, "stats:chart-head", "每天收听", "单位：分钟", "")
-			s.viewStatsBars(c, rng, leftW)
+		ui.Column(c).Key("stats-chart").Width(leftW).Shrink(0).
+			Padding(cardPad).Radius(tok.R14).Background(p.Surface).Border(1, p.Line).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Margin(space.None, space.None, space.Px10, space.None).Children(func() {
+				ui.Text(c, "收听时长分布").FontSize(scale.Font(c, scale.Size15)).FontWeight(600).TextColor(p.Text).Grow(1)
+				ui.Text(c, "单位：分钟").FontSize(scale.Font(c, scale.Size12)).TextColor(p.Text3).SingleLine()
+			})
+			s.viewStatsBars(c, rng, max(leftW-2*cardPad-2, 180))
 		})
-		ui.Column(c).Key("stats-artists").Width(rightW).Shrink(0).Children(func() {
-			pud.SecHead(c, "stats:artists-head", "最常听的歌手", "", "")
+		ui.Column(c).Key("stats-artists").Width(rightW).Shrink(0).
+			Padding(cardPad).Radius(tok.R14).Background(p.Surface).Border(1, p.Line).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Margin(space.None, space.None, space.Px10, space.None).Children(func() {
+				ui.Text(c, "最常听的歌手").FontSize(scale.Font(c, scale.Size15)).FontWeight(600).TextColor(p.Text).Grow(1)
+				ui.Text(c, rng.Label).FontSize(scale.Font(c, scale.Size12)).TextColor(p.Text3).SingleLine()
+			})
 			s.viewStatsArtistBars(c, artists)
 		})
 	}
 	if stack {
-		ui.Column(c).FillWidth().Gap(space.Px48).Margin(space.Px48, space.None, space.None, space.None).Children(body)
+		ui.Column(c).FillWidth().Gap(colGap).Margin(space.Px16, space.None, space.None, space.None).Children(body)
 		return
 	}
-	ui.Row(c).FillWidth().Gap(space.Px48).AlignItems(ui.Start).
-		Margin(space.Px48, space.None, space.None, space.None).Children(body)
+	ui.Row(c).FillWidth().Gap(colGap).AlignItems(ui.Stretch).
+		Margin(space.Px16, space.None, space.None, space.None).Children(body)
 }
 
 // statsWeekdayLabel 是柱子下面的字（原型：周四…周一、最后一根「今天」）。
@@ -262,13 +320,13 @@ func statsWeekdayLabel(d time.Time, today bool) string {
 	return [...]string{"周日", "周一", "周二", "周三", "周四", "周五", "周六"}[d.Weekday()]
 }
 
-// viewStatsBars 是「每天收听」柱状图（原型 `.chart-svg`）：640×220 的 viewBox 等比缩到容器宽、
-// 高 240，水平居中；四条横向参考线（line）、7 根柱（今天主色、其余 line-strong，圆角 4）、柱上写
-// 分钟数（text-2）、柱下写星期（text-3），都是 11 号等宽。
+// viewStatsBars 是收听时长柱状图：支持任意周期桶数（近 7 天 / 近 30 天 / 今年 / 全部），
+// 保持等比缩放、顶部真实分钟数值与底部日期/月份标签。
 func (s *Shell) viewStatsBars(c *ui.Context, rng statsRange, w float32) {
 	p := tok.Of(c.Theme())
 	n := len(rng.Days)
 	if n == 0 {
+		ui.Text(c, "这一段时间还没有收听记录").FontSize(scale.Font(c, scale.Size13)).TextColor(p.Text3)
 		return
 	}
 	mins := make([]float64, n)
@@ -279,54 +337,69 @@ func (s *Shell) viewStatsBars(c *ui.Context, rng statsRange, w float32) {
 			maxMin = mins[i]
 		}
 	}
-	// 纵轴上限：原型是固定的 200（参考线 0 / 60 / 120 / 180）；数据超过 200 时按 20 取整往上放。
-	top := float64(int(maxMin/20+0.999)) * 20
-	if top < 200 {
-		top = 200
+	step := 60.0
+	top := float64(int(maxMin/60+0.999)) * 60
+	if top < 180 {
+		top = 180
 	}
+	for top/step > 5 {
+		step *= 2
+		top = float64(int(maxMin/step+0.999)) * step
+	}
+
 	scaleX := w / statsChartW
 	if sy := float32(statsChartBox) / statsChartH; sy < scaleX {
 		scaleX = sy
 	}
 	offX := (w - statsChartW*scaleX) / 2
-	offY := (statsChartBox - statsChartH*scaleX) / 2 // 原型 SVG 默认 xMidYMid meet：垂直居中
-	gap := (float32(statsChartW) - statsAxisW - statsBarW*float32(n)) / float32(n-1)
-	fs := scale.Font(c, 11*scaleX)
-	box := ui.Box(c).Key("stats-bars").Width(w).Height(statsChartBox).Label("最近 7 天每天收听分钟数")
+	offY := (statsChartBox - statsChartH*scaleX) / 2
+	plotW := float32(statsChartW) - statsAxisW
+	barW := min(float32(statsBarW), plotW/(float32(n)*1.45))
+	var gap float32
+	if n > 1 {
+		gap = (plotW - barW*float32(n)) / float32(n-1)
+	}
+	fs := scale.Font(c, max(10, 11*scaleX))
+	box := ui.Box(c).Key("stats-bars").Width(w).Height(statsChartBox).Label(rng.Label + "收听分钟数")
 	box = box.Draw(func(pp *ui.Painter, r ui.Rect) {
-		for v := 0.0; v <= top; v += 60 {
+		for v := 0.0; v <= top+0.01; v += step {
 			y := r.Y + offY + (statsChartH-24-float32(v/top)*(statsChartH-40))*scaleX
-			pp.Fill(ui.Rect{X: r.X + offX + statsAxisW*scaleX, Y: y, W: (statsChartW - statsAxisW) * scaleX, H: 1}, p.Line, 0)
+			pp.Fill(ui.Rect{X: r.X + offX + statsAxisW*scaleX, Y: y, W: plotW * scaleX, H: 1}, p.LineSoft, 0)
 		}
 		for i := range mins {
 			h := float32(mins[i]/top) * (statsChartH - 40)
-			x := statsAxisW + float32(i)*(statsBarW+gap)
+			if mins[i] > 0 && h < 4 {
+				h = 4
+			}
+			x := statsAxisW + float32(i)*(barW+gap)
 			col := p.LineStrong
 			if i == n-1 {
 				col = p.Accent
 			}
-			pp.Fill(ui.Rect{X: r.X + offX + x*scaleX, Y: r.Y + offY + (statsChartH-24-h)*scaleX, W: statsBarW * scaleX, H: h * scaleX}, col, statsBarR*scaleX)
+			pp.Fill(ui.Rect{X: r.X + offX + x*scaleX, Y: r.Y + offY + (statsChartH-24-h)*scaleX, W: barW * scaleX, H: h * scaleX}, col, min(statsBarR*scaleX, barW*scaleX/2))
 		}
 	})
 	box.Children(func() {
 		label := func(txt string, cx, cy float32, col ui.Color, alignRight bool) {
 			t := typo.Mono(ui.Text(c, txt)).FontSize(fs).TextColor(col).SingleLine().Absolute()
 			if alignRight {
-				// 纵轴刻度和参考线同一条基线：和下面的柱上数字一样要加垂直居中的 offY（原来漏了，
-				// 图比 640×240 窄时 offY 可达 40 多，「0」就比基线高出一截）。
 				t.Right(w - (offX + cx*scaleX)).Top(offY + (cy-6)*scaleX)
 				return
 			}
-			t.Left(offX + cx*scaleX - 20).Width(40).TextAlign(ui.Center).Top(offY + (cy-6)*scaleX)
+			t.Left(offX + cx*scaleX - 24).Width(48).TextAlign(ui.Center).Top(offY + (cy-6)*scaleX)
 		}
-		for v := 0.0; v <= top; v += 60 {
+		for v := 0.0; v <= top+0.01; v += step {
 			y := statsChartH - 24 - float32(v/top)*(statsChartH-40)
 			label(strconv.Itoa(int(v)), statsAxisW-8, y, p.Text3, true)
 		}
 		for i, d := range rng.Days {
-			x := statsAxisW + float32(i)*(statsBarW+gap) + statsBarW/2
-			t, _ := time.ParseInLocation("2006-01-02", d.Key, time.Local)
-			label(statsWeekdayLabel(t, i == n-1), x, statsChartH-6, p.Text3, false)
+			x := statsAxisW + float32(i)*(barW+gap) + barW/2
+			lbl := d.Label
+			if lbl == "" {
+				t, _ := time.ParseInLocation("2006-01-02", d.Key, time.Local)
+				lbl = statsWeekdayLabel(t, i == n-1)
+			}
+			label(lbl, x, statsChartH-6, p.Text3, false)
 			if mins[i] > 0 {
 				h := float32(mins[i]/top) * (statsChartH - 40)
 				label(strconv.Itoa(int(mins[i]+0.5)), x, statsChartH-32-h, p.Text2, false)
@@ -335,9 +408,7 @@ func (s *Shell) viewStatsBars(c *ui.Context, rng statsRange, w float32) {
 	})
 }
 
-// viewStatsArtistBars 是「最常听的歌手」（原型 `.bar-row`：24 | 120 | 1fr | 72，缝 12，上下 8；
-// 名次 12 号等宽 text-3，名字单行省略，轨道高 8 圆角 4 surface-2，条是 text-2、第一名主色，右边
-// 12 号等宽 text-3 的分钟数）。
+// viewStatsArtistBars 是「最常听的歌手」水平进度条列表。
 func (s *Shell) viewStatsArtistBars(c *ui.Context, rows []statsArtistRow) {
 	p := tok.Of(c.Theme())
 	if len(rows) == 0 {
@@ -354,21 +425,19 @@ func (s *Shell) viewStatsArtistBars(c *ui.Context, rows []statsArtistRow) {
 		if i == 0 {
 			fill = p.Accent
 		}
-		ui.Row(c).Key("stats-artist:"+strconv.FormatInt(r.Mid, 10)).FillWidth().Gap(space.Px12).
-			// ⚠️ **右边留一条滚动条的热区**：行尾那列「N 分钟」右对齐到内容右缘，
-			// 而 overlay 滚动条就画在那一条竖带上（`scrollbarGutter`：thumb 10 +
-			// 两侧各 3）——零内边距的话，指针一压上去分钟数就被盖住。
-			Padding(space.Px8, scrollbarGutter, space.Px8, space.None).AlignItems(ui.Center).Children(func() {
-			typo.Mono(ui.Text(c, strconv.Itoa(i+1))).FontSize(scale.Font(c, scale.Size12)).TextColor(p.Text3).
-				Width(24).Shrink(0)
-			ui.Text(c, r.Name).FontSize(scale.Font(c, scale.Size14)).TextColor(p.Text).Width(120).Shrink(0).
+		ui.Row(c).Key("stats-artist:"+strconv.FormatInt(r.Mid, 10)).FillWidth().Gap(space.Px8).
+			// 保留 scrollbarGutter 避免右缘分钟数被滚动条盖住。
+			Padding(space.Px6, scrollbarGutter, space.Px6, space.None).AlignItems(ui.Center).Children(func() {
+			typo.Mono(ui.Text(c, fmt.Sprintf("%02d", i+1))).FontSize(scale.Font(c, scale.Size12)).TextColor(p.Text3).
+				Width(22).Shrink(0)
+			ui.Text(c, r.Name).FontSize(scale.Font(c, scale.Size13)).FontWeight(500).TextColor(p.Text).Width(84).Shrink(0).
 				SingleLine().Ellipsis("…")
-			ui.Box(c).Grow(1).Basis(0).Height(8).Draw(func(pp *ui.Painter, rc ui.Rect) {
-				pp.Fill(rc, p.Surface2, 4)
-				pp.Fill(ui.Rect{X: rc.X, Y: rc.Y, W: rc.W * frac, H: rc.H}, fill, 4)
+			ui.Box(c).Grow(1).Basis(0).Height(6).Draw(func(pp *ui.Painter, rc ui.Rect) {
+				pp.Fill(rc, p.Surface2, 3)
+				pp.Fill(ui.Rect{X: rc.X, Y: rc.Y, W: rc.W * frac, H: rc.H}, fill, 3)
 			})
 			typo.Mono(ui.Text(c, statsMinutesText(float64(r.Ms))+" 分钟")).FontSize(scale.Font(c, scale.Size12)).
-				TextColor(p.Text3).Width(72).Shrink(0).TextAlign(ui.End).SingleLine()
+				TextColor(p.Text3).Width(64).Shrink(0).TextAlign(ui.End).SingleLine()
 		})
 	}
 }
@@ -404,42 +473,63 @@ type statsArtistRow struct {
 	Plays int64
 }
 
-// viewStatsLoop 是「本周单曲循环」：曲目表头 + 最多 5 行，「专辑」那一列写「本机播放 N 次」，
-// 时长一列写这一首听了多久（B 站没给每首的总时长，这里用实际听的时长）。
+// viewStatsLoop 是「单曲循环 Top 5」：带「整组播放」主色按钮与曲目行（显示本机播放次数与累计听歌时长）。
 func (s *Shell) viewStatsLoop(c *ui.Context, st *statsPageState, rng statsRange, winW, listW float32) {
+	p := tok.Of(c.Theme())
 	rows := st.statsPeriodRows(rng)
 	if len(rows) > statsTopLimit {
 		rows = rows[:statsTopLimit]
 	}
-	ui.Column(c).Key("stats-loop").FillWidth().Margin(space.Px48, space.None, space.None, space.None).Children(func() {
-		pud.SecHead(c, "stats:loop-head", "本周单曲循环", "", "")
+	const cardPad = float32(space.Px16)
+	innerW := max(listW-2*cardPad-2, 240)
+	albumMode := pud.AlbumShown
+	if innerW < 420 {
+		albumMode = pud.AlbumHidden
+	}
+	ui.Column(c).Key("stats-loop").FillWidth().Margin(space.Px16, space.None, space.None, space.None).
+		Padding(cardPad).Radius(tok.R14).Background(p.Surface).Border(1, p.Line).Children(func() {
+		ui.Row(c).Key("stats:loop-head").FillWidth().AlignItems(ui.Center).Gap(space.Px12).
+			Margin(space.None, space.None, space.Px12, space.None).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(space.Px2).Children(func() {
+				ui.Text(c, "单曲循环 Top 5").FontSize(scale.Font(c, scale.Size15)).FontWeight(600).TextColor(p.Text)
+				ui.Text(c, rng.Label+"内听得最久的曲目").FontSize(scale.Font(c, scale.Size12)).TextColor(p.Text3)
+			})
+			if len(rows) > 0 {
+				if pud.Button(c, "stats:play-all", pud.Primary, pud.Sm, "整组播放", "play").Clicked() {
+					var items []app.Item
+					for _, r := range rows {
+						if it, err := app.ItemOfStatsKey(r.Key, st.data.Tracks[r.Key]); err == nil && app.CanPlay(it) {
+							items = append(items, it)
+						}
+					}
+					if len(items) == 0 {
+						s.addToast("这一组里没有可播放的曲目", notice.Warning)
+					} else if err := s.app.PlayFrom(items...); err != nil {
+						s.addToast("整组起播失败："+err.Error(), notice.Danger)
+					} else {
+						s.addToast("已切换到 "+strconv.Itoa(len(items))+" 首，开始播放", notice.Success)
+					}
+				}
+			}
+		})
 		if len(rows) == 0 {
-			ui.Text(c, "这一段时间还没有听过歌").FontSize(scale.Font(c, scale.Size14)).TextColor(tok.Of(c.Theme()).Text2)
+			ui.Text(c, "这一段时间还没有听过歌").FontSize(scale.Font(c, scale.Size14)).TextColor(p.Text2)
 			return
 		}
-		pud.TrackHeadMode(c, listW, pud.AlbumModeFor(winW))
+		pud.TrackHeadMode(c, innerW, albumMode)
 		for i, r := range rows {
 			r := r
 			acts := s.listActions()
 			ev := pud.TrackRow(c, "stats-track:"+r.Key, pud.Track{
-				Index: strconv.Itoa(i + 1), Title: r.Title, Owner: r.Subtitle, AlbumCol: pud.AlbumModeFor(winW),
+				Index: strconv.Itoa(i + 1), Title: r.Title, Owner: r.Subtitle, AlbumCol: albumMode,
 				Album:    fmt.Sprintf("本机播放 %d 次", r.Plays),
 				Duration: clockText(time.Duration(r.Ms) * time.Millisecond),
-				// ⚠️ **正在放的那一行要像别的列表一样亮起来**（eq-bars + 歌名
-				// 主色）：行底下没有 `app.Item`，先按 `ItemOfStatsKey` 把聚合键
-				// 拆回一项再交给 `IsPlaying` 判（判据是 `Item.Identity`，和
-				// 拆键同一份口径）。拆不出来的行不算在放——它连是哪一首都认
-				// 不出。不标的话按了播放那一行什么变化都没有，像没按上。
-				Playing: statsRowPlaying(acts, r.Key, st.data.Tracks[r.Key]),
+				Playing:  statsRowPlaying(acts, r.Key, st.data.Tracks[r.Key]),
 				Cover: func(c *ui.Context, w, h, radius float32) {
 					imgcache.ViewTitledRadius(c, s.images, "", r.Title, w, h, radius)
 				},
-			}, listW)
+			}, innerW)
 			if ev.Play {
-				// ⚠️ **走和其他列表同一条路**（`AppActions.PlayNow` →
-				// `EnqueueAndPlayNow`）：统计行底下没有 `app.Item`，按下去要
-				// 先把聚合键拆回一项（`ItemOfStatsKey`）；拆不出来 /
-				// 放不了都说一句，不按了没反应。
 				item, err := app.ItemOfStatsKey(r.Key, st.data.Tracks[r.Key])
 				switch {
 				case err != nil:

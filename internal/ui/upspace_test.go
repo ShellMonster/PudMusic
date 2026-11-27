@@ -1801,32 +1801,34 @@ func TestTheSpaceAvatarIs112AndTheHeaderUsesThePagePadding(t *testing.T) {
 	if !ok {
 		t.Fatalf("画面上找不到头像，文字有 %q", tt.Texts())
 	}
-	if av.W != 112 || av.H != 112 {
-		t.Errorf("头像量出来是 %.1f×%.1f，want 112×112", av.W, av.H)
+	if av.W != upAvatarS || av.H != upAvatarS {
+		t.Errorf("头像量出来是 %.1f×%.1f，want %d×%d", av.W, av.H, upAvatarS, upAvatarS)
 	}
 
 	winW := float32(tt.Image().Bounds().Dx())
 	pageLeft := float32(sideTargetWidth(s.app.SettingsSnapshot()))
-	// 页边距按窗口宽算（原型 `.page`：> 1024 为 40，≤ 1024 为 32，≤ 760 为 16）。
-	if got, want := av.X-pageLeft, space.PageHorizontalForWindow(winW); got != want {
-		t.Errorf("头像离页面左缘 %.1f，want %.0f（窗口 %.0f 宽时的页边距）", got, want, winW)
+	// 头部卡片按页边距缩进（40 / 32 / 16），卡片内含 1px 边框 + 20px 内边距。
+	wantLeft := space.PageHorizontalForWindow(winW) + 1 + space.Px20
+	if got := av.X - pageLeft; abs32(got-wantLeft) > 1 {
+		t.Errorf("头像离页面左缘 %.1f，want %.1f（页边距 + 卡片边框与内边距）", got, wantLeft)
 	}
 	name, ok := tt.Find("量尺寸的 UP 主")
 	if !ok {
 		t.Fatalf("画面上找不到昵称，文字有 %q", tt.Texts())
 	}
-	// 头像和名字那一列隔 24（原型 `.up-head { gap: 24px }`）。
-	if got := name.X - (av.X + av.W); got != 24 {
-		t.Errorf("昵称离头像右边 %.1f，want 24", got)
+	// 头像和名字那一列隔 16。
+	if got := name.X - (av.X + av.W); abs32(got-space.Px16) > 1 {
+		t.Errorf("昵称离头像右边 %.1f，want %v", got, space.Px16)
 	}
 	// 等级是名字旁边的 LV 角标（原型 `.badge`），不再是统计里的一栏。
 	if _, ok := tt.Find("LV4"); !ok {
 		t.Fatalf("画面上找不到「LV4」，文字有 %q", tt.Texts())
 	}
 
-	// 头像压在 168 高的头图带下沿：头部往上压 48，所以头像（含环）上沿在页面顶（顶栏 52 之下）往下 120。
-	if av.Y-navMinHeight != upAvatarTop {
-		t.Errorf("头像上沿在 %.1f（页面顶 %.0f 往下 %.1f），want %d", av.Y, navMinHeight, av.Y-navMinHeight, upAvatarTop)
+	// 头像压在 112 高的头图带下沿：头部卡片上内边距 16 + 1px 边框，头像上沿压住 36px。
+	wantTop := float32(space.Px16 + 1 + upAvatarTop)
+	if got := av.Y - navMinHeight; abs32(got-wantTop) > 1 {
+		t.Errorf("头像上沿在 %.1f（页面顶 %.0f 往下 %.1f），want %.1f", av.Y, navMinHeight, got, wantTop)
 	}
 }
 

@@ -167,86 +167,75 @@ func likeFailText(like bool, err error) string {
 func (s *Shell) viewDynamicCard(c *ui.Context, d app.Dynamic, selected, ring bool) {
 	t := c.Theme()
 	pl := tok.Of(t)
-	// 原型 `.post`：44 头像 | 内容，缝 16，上下内边距 24，底下一条 line；`.feed` 最宽 760。
-	//
-	// ⚠️ **底色刷成页面底色、字色钉回正文色**：框架给「指针压着 / 点过的那一行」铺主色底和
-	// 白字（`mygo/ui/list.go` 的 styleFn / `Selected`），底盖掉、字钉回，卡片自己的悬停反馈
-	// （名字、赞、播放键各自有）不受影响。
-	//
-	// ⚠️ **先包一层通栏的页面底色**（`FillWidth`）：卡片限宽 760（`feedMaxW`），
-	// 宽窗口时卡片两侧会露出**这一行**的底——而指针压在这一行上时框架给它铺
-	// `SurfaceHover`，两侧就漏出两条灰边（滚动时上下过行，灰边跟着滚）。通栏
-	// 底色把它盖回去，卡片自己限宽居中。
+	// Acoustic Studio `.dyn-card`：Surface 底 + 1px Line 描边 + 14px 圆角 + 16px 内边距。
+	// 外层通栏铺 Bg 盖掉 List 的悬停灰底，内层卡片钉回正文色防选中态漏白字。
 	card := ui.Row(c).Key("dyn:" + d.ID).FillWidth().Justify(ui.Center).
 		Background(pl.Bg).Children(func() {
-		ui.Row(c).Grow(1).MaxWidth(feedMaxW).AlignItems(ui.Start).Gap(space.Px16).
-			Padding(space.Px24, space.None, space.Px24, space.None).
-			Background(pl.Bg).TextColor(pl.Text).
-			BorderWidth(0, 0, 1, 0).BorderColor(pl.Line).
+		ui.Column(c).Grow(1).MaxWidth(feedMaxW).
+			Padding(space.Px16).Radius(tok.R14).
+			Background(pl.Surface).TextColor(pl.Text).
+			Border(1, pl.Line).
 			Children(func() {
 				s.viewDynamicCardBody(c, d)
 			})
 	})
-	// 选中那一层：盖掉框架那块实心主色底，键盘走到它上面时给它一圈焦点环
-	//（理由见 `widgets/list/selection.go`）。`hovered` 传 false：悬停底已经被盖掉了。
 	card = list.SelectedRow(card, t, selected, false, ring)
 }
 
-// viewDynamicCardBody 是卡片里那两列（头像 + 内容列）。
-//
-// 它和 `viewDynamicCard` 拆开是因为卡片外面那层通栏底色归 `viewDynamicCard`
-// 管，而里面头像到赞那一摊是这张卡片自己的排版。
+// viewDynamicCardBody 是动态卡片内部排版：头部（头像/昵称/时间 + 进入空间）→ 正文 → 嵌入条/图片 → 底部操作。
 func (s *Shell) viewDynamicCardBody(c *ui.Context, d app.Dynamic) {
 	pl := tok.Of(c.Theme())
-	{
-		pud.Avatar(c, d.Author.Name, 44, faceTint(d.Author.Mid), s.upFaceDraw(d.Author.Face))
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			// ① 头一行：名字（链接，600）+ 「时间 · 发布了音乐」（12 号 text-3）。
-			ui.Row(c).Wrap().AlignItems(ui.Baseline).Gap(space.Px12).Children(func() {
-				// ⚠️ **名字是「名字型链接」不是按钮壳**（票 #417），没有编号时点不动。
-				name := d.Author.Name
-				if name == "" {
-					name = "这个 UP 主"
-				}
-				if flatLink(c, name).FontSize(scale.Font(c, scale.Size14)).FontWeight(600).Clicked() && d.Author.Mid > 0 {
-					s.navigate(upPathOf(d.Author.Mid))
-				}
-				if d.Time != "" {
-					when := d.Time
-					if d.Kind == app.DynamicVideo && d.Video != nil {
-						when += " · 发布了音乐"
-					}
-					ui.Text(c, when).FontSize(scale.Font(c, scale.Size12)).TextColor(pl.Text3).MaxLines(1)
-				}
-			})
-
-			// ② 正文（14 号，行高 1.7，上 8 下 16）。
-			//
-			// 原型的嵌入卡没有简介行，所以投稿型动态用简介顶上的正文（`bili` 层的约定）照画一次。
-			hasBody := d.Text != ""
-			if hasBody {
-				ui.Text(c, d.Text).FontSize(scale.Font(c, scale.Size14)).LineHeight(leading.Hint).MaxLines(8).
-					Margin(space.Px8, space.None, space.Px16, space.None)
+	// ① 头部行：34px 头像 + 作者名 + 时间 · 动作，右侧「进入空间 →」。
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(space.Px10).Children(func() {
+		pud.Avatar(c, d.Author.Name, 34, faceTint(d.Author.Mid), s.upFaceDraw(d.Author.Face))
+		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Wrap().AlignItems(ui.Baseline).Gap(space.Px10).Children(func() {
+			name := d.Author.Name
+			if name == "" {
+				name = "这个 UP 主"
 			}
-
-			// ③ 内容：投稿的嵌入卡 / 图文的图。
-			gap := float32(space.Px8)
-			if hasBody {
-				gap = space.None
+			if flatLink(c, name).FontSize(scale.Font(c, scale.Size14)).FontWeight(600).Clicked() && d.Author.Mid > 0 {
+				s.navigate(upPathOf(d.Author.Mid))
 			}
-			ui.Column(c).Margin(gap, space.None, space.None, space.None).Children(func() {
-				switch {
-				case d.Kind == app.DynamicVideo && d.Video != nil:
-					s.viewDynamicVideo(c, d.Video, d.Author)
-				case len(d.Pics) > 0:
-					s.viewDynamicPics(c, d.Pics)
+			if d.Time != "" {
+				when := d.Time
+				if d.Kind == app.DynamicVideo && d.Video != nil {
+					when += " · 发布了音乐"
 				}
-			})
+				ui.Text(c, when).FontSize(scale.Font(c, scale.Size12)).TextColor(pl.Text3).MaxLines(1)
+			}
+		})
+		if d.Author.Mid > 0 {
+			if pud.Button(c, "dyn-space:"+d.ID, pud.Quiet, pud.Sm, "进入空间 →", "").Clicked() {
+				s.navigate(upPathOf(d.Author.Mid))
+			}
+		}
+	})
 
-			// ④ 脚：赞、⋯（原型 `.post-foot`：缝 24，上 12，text-3 13 号）。
-			s.viewDynamicActions(c, d)
+	// ② 正文（14 号，行高 1.7）。
+	hasBody := d.Text != ""
+	if hasBody {
+		ui.Text(c, d.Text).FontSize(scale.Font(c, scale.Size14)).LineHeight(leading.Hint).TextColor(pl.Text).MaxLines(8).
+			Margin(space.Px10, space.None, space.Px12, space.None)
+	}
+
+	// ③ 内容：投稿的嵌入媒体条 / 图文的图。
+	gap := float32(space.Px12)
+	if hasBody {
+		gap = space.None
+	}
+	if (d.Kind == app.DynamicVideo && d.Video != nil) || len(d.Pics) > 0 {
+		ui.Column(c).FillWidth().Margin(gap, space.None, space.None, space.None).Children(func() {
+			switch {
+			case d.Kind == app.DynamicVideo && d.Video != nil:
+				s.viewDynamicVideo(c, d.Video, d.Author)
+			case len(d.Pics) > 0:
+				s.viewDynamicPics(c, d.Pics)
+			}
 		})
 	}
+
+	// ④ 脚：赞 + 「⋯」菜单。
+	s.viewDynamicActions(c, d)
 }
 
 // feedMaxW 是动态流的最宽（原型 `.feed { max-width: 760px }`）。
@@ -286,8 +275,10 @@ func dynBodyRepeatsCard(d app.Dynamic) bool {
 // 它们原来在卡片最下面那一排（正文下面），而参考图上那一排没有它们。
 func (s *Shell) viewDynamicActions(c *ui.Context, d app.Dynamic) {
 	pl := tok.Of(c.Theme())
-	ui.Row(c).Key("dyn-acts:"+d.ID).Gap(space.Px24).AlignItems(ui.Center).
-		Margin(space.Px12, space.None, space.None, space.None).Children(func() {
+	ui.Row(c).Key("dyn-acts:"+d.ID).FillWidth().Gap(space.Px16).AlignItems(ui.Center).
+		Padding(space.Px10, space.None, space.None, space.None).
+		Margin(space.Px12, space.None, space.None, space.None).
+		BorderWidth(1, 0, 0, 0).BorderColor(pl.LineSoft).Children(func() {
 		liked, count := s.dynLikes.get(d.ID, d.Liked, d.LikeCount)
 		// 赞：拇指图标 16 + 等宽数字；赞过是实心拇指 + accent-text，没赞是空心 + text-3，
 		// 悬停换正文色。点亮是**乐观**的（先点亮再发请求）。
@@ -310,6 +301,7 @@ func (s *Shell) viewDynamicActions(c *ui.Context, d app.Dynamic) {
 		if btn.Clicked() {
 			s.toggleDynamicLike(d)
 		}
+		ui.Spacer(c)
 		// 「⋯」：下一首播放 / 下载音频 / 在 B 站打开（只有投稿型动态有）。
 		s.viewDynamicMore(c, d)
 	})
@@ -508,10 +500,10 @@ func (s *Shell) viewDynamicPics(c *ui.Context, pics []string) {
 // 起播失败由 list.Actions.PlayNow 的 Toast 说明。
 func (s *Shell) viewDynamicVideo(c *ui.Context, v *app.DynamicVideoItem, author app.DynamicAuthor) {
 	pl := tok.Of(c.Theme())
-	// 原型 `.embed`：72 封面 | 标题 / 作者 / 读数 | 播放键；内边距 12、缝 16、圆角 12、
-	// surface 底、line 描边。整块可点：放这一首并立即播，保留原队列（票 #337 / #608）。
-	box := ui.Row(c).Key("dynv:"+v.Bvid).FillWidth().AlignItems(ui.Center).Gap(space.Px16).
-		Padding(space.Px12).Radius(tok.R12).Background(pl.Surface).Border(1, pl.Line)
+	// Acoustic Studio `.dyn-media`：Bg 凹陷底 + 1px Line 描边 + 10px 圆角，
+	// 左 72×72 封面，中标题/作者/读数时长，右「播放」(Primary) + 「下一首」(Ghost)。
+	box := ui.Row(c).Key("dynv:"+v.Bvid).FillWidth().AlignItems(ui.Center).Gap(space.Px12).
+		Padding(space.Px10, space.Px12).Radius(tok.R10).Background(pl.Bg).Border(1, pl.Line)
 	if box.Clicked() {
 		s.listActions().PlayNow(dynVideoItem(v, author))
 	}
@@ -519,14 +511,13 @@ func (s *Shell) viewDynamicVideo(c *ui.Context, v *app.DynamicVideoItem, author 
 		ui.Box(c).Size(72, 72).Radius(tok.R8).Clip().Background(pl.Surface2).Shrink(0).Children(func() {
 			s.spaceThumb(c, v.Cover, 72, 72)
 		})
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			ui.Text(c, tclean.Clean(v.Title).Title).FontSize(scale.Font(c, scale.Size16)).FontWeight(700).
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(space.Px2).Children(func() {
+			ui.Text(c, tclean.Clean(v.Title).Title).FontSize(scale.Font(c, scale.Size14)).FontWeight(600).
 				TextColor(pl.Text).SingleLine().Ellipsis("…")
 			if author.Name != "" {
-				ui.Text(c, author.Name).FontSize(scale.Font(c, scale.Size13)).TextColor(pl.Text2).
+				ui.Text(c, author.Name).FontSize(scale.Font(c, scale.Size12)).TextColor(pl.Text2).
 					SingleLine().Ellipsis("…")
 			}
-			// 原型 `.embed-stats`：读数和时长各是一段（等宽 12 号 text-3，缝 10）。
 			if v.Play != "" || v.Duration != "" {
 				ui.Row(c).Gap(space.Px10).AlignItems(ui.Center).Children(func() {
 					for _, txt := range []string{playText(v.Play), v.Duration} {
@@ -537,9 +528,14 @@ func (s *Shell) viewDynamicVideo(c *ui.Context, v *app.DynamicVideoItem, author 
 				})
 			}
 		})
-		if pud.RoundButton(c, "dynv-play:"+v.Bvid, pud.Primary, pud.Std, "play", "播放 "+v.Title).Clicked() {
-			s.listActions().PlayNow(dynVideoItem(v, author))
-		}
+		ui.Row(c).Gap(space.Px8).Shrink(0).AlignItems(ui.Center).Children(func() {
+			if pud.Button(c, "dynv-play:"+v.Bvid, pud.Primary, pud.Sm, "播放", "play").Clicked() {
+				s.listActions().PlayNow(dynVideoItem(v, author))
+			}
+			if pud.Button(c, "dynv-next:"+v.Bvid, pud.Ghost, pud.Sm, "下一首", "").Clicked() {
+				s.playNextFromDynamic(v, author)
+			}
+		})
 	})
 }
 

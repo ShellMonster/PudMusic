@@ -91,6 +91,14 @@ func (s *Shell) proxyModeOf(st app.Settings) string {
 
 // settingsProxy 是代理那一页。
 func (s *Shell) settingsProxy(c *ui.Context, st app.Settings, ro bool) {
+	s.settingsProxyFiltered(c, st, ro, "")
+}
+
+// settingsProxyFiltered 渲染代理设置（支持关键词实时筛选）。
+func (s *Shell) settingsProxyFiltered(c *ui.Context, st app.Settings, ro bool, kw string) bool {
+	if !settingsMatch(kw, "代理设置", "代理", "网络", "socks", "http", "proxy") {
+		return false
+	}
 	f := &s.settings.proxy
 	if !f.inited {
 		f.inited = true
@@ -119,6 +127,7 @@ func (s *Shell) settingsProxy(c *ui.Context, st app.Settings, ro bool) {
 	if mode == "custom" {
 		s.setGroup(c, "proxy-form", "", func() { s.proxyFormCard(c, ro) })
 	}
+	return true
 }
 
 // chooseProxyMode 点了某一档。前两档立刻写设置；「自定义」只开表单（见文件头）。
