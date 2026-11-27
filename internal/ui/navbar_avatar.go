@@ -511,8 +511,8 @@ func (s *Shell) viewAvatar(c *ui.Context) {
 	p := tok.Of(c.Theme())
 	// 原型：未登录是一枚主色小号「扫码登录」按钮，已登录是头像 + 昵称胶囊。
 	if !s.app.LoggedIn() && !s.avatarMenuOpen {
-		ui.Column(c).Key("avatar").Children(func() {
-			if pud.Button(c, "nav-login", pud.Primary, pud.Sm, "扫码登录", "user").Label(avatarLabel).Clicked() {
+		ui.Column(c).Key("avatar").Label(avatarLabel).Children(func() {
+			if pud.Button(c, "nav-login", pud.Primary, pud.Sm, "扫码登录", "user").Label("登录").Clicked() {
 				s.goLogin(homePath)
 			}
 		})

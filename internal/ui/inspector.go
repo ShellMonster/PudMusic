@@ -83,7 +83,7 @@ func (s *Shell) syncInspectorPhase() bool {
 // viewInspectorDocked 在宽窗（winW >= 1060）下将 Context Rail 作为第三列直接停靠在主 Row 内。
 func (s *Shell) viewInspectorDocked(c *ui.Context, st app.State) {
 	winW, _ := c.Size()
-	if !inspectorDocksInline(winW) {
+	if s.full.open || !inspectorDocksInline(winW) {
 		return
 	}
 	s.inspectorPhase = drawerGone

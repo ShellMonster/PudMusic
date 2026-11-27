@@ -24,12 +24,26 @@ import (
 
 // 原型 `.split { grid-template-columns: 200px 1fr; gap: 40px; margin-top: 24px }`。
 const (
-	followGroupW  float32 = 200
-	followCardGap float32 = 16
+	followGroupW   float32 = 200
+	followCardGap  float32 = 16
+	followMinCardW float32 = 300
 )
 
 // followColumnsFor 是卡片排几列：原型 `--od-cols:2` 是行内样式，任何窗口宽都是两列。
 func followColumnsFor(w float32) int { return 2 }
+
+// followSplitStacked 报关注页是否将左侧分组栏收为顶部的横向标签排：
+// 窗口宽 ≤ 1024，或右侧 Context Rail 停靠后中心舞台不足以并排容纳
+// 200px 分组栏、40px 间距与两列不低于 300px 的 UP 主卡片。
+func (s *Shell) followSplitStacked(c *ui.Context) bool {
+	winW := windowW(c)
+	if winW <= 1024 {
+		return true
+	}
+	pad := space.PageHorizontalForWindow(winW)
+	sideBySideLane := s.pageBodyW(c) - 2*pad - (followGroupW + space.Px40)
+	return sideBySideLane < 2*followMinCardW+followCardGap
+}
 
 // viewFollowSplit 是页头下面那一整块：左分组栏，右工具条 + 网格。
 func (s *Shell) viewFollowSplit(c *ui.Context, f *followPage) {
@@ -39,8 +53,9 @@ func (s *Shell) viewFollowSplit(c *ui.Context, f *followPage) {
 			s.viewFollowGrid(c, f)
 		})
 	}
-	// 窗口 ≤ 1024：`.split` 变单列（缝 24），分组栏变成一排横着的按钮、没有「分组」小标题和分隔线。
-	if windowW(c) <= 1024 {
+	// 窗口 ≤ 1024 或右侧工作栏停靠后剩余内容区不够宽：`.split` 变单列（缝 24），
+	// 分组栏变成一排横着的按钮、没有「分组」小标题和分隔线，避免两列卡片被压扁。
+	if s.followSplitStacked(c) {
 		ui.Column(c).Key("follow:split").Grow(1).Gap(space.Px24).
 			Margin(space.Px24, space.None, space.None, space.None).Children(func() {
 			s.viewFollowGroups(c, f)
@@ -63,7 +78,7 @@ func (s *Shell) viewFollowSplit(c *ui.Context, f *followPage) {
 // 是两件事。
 func (s *Shell) viewFollowGroups(c *ui.Context, f *followPage) {
 	pl := tok.Of(c.Theme())
-	narrow := windowW(c) <= 1024
+	narrow := s.followSplitStacked(c)
 	var box ui.Element
 	if narrow {
 		box = ui.Row(c).Key("follow:groups").FillWidth().Wrap().Gap(space.Px8).AlignItems(ui.Center)
@@ -207,7 +222,7 @@ func (s *Shell) followCardLaneWidth(c *ui.Context) float32 {
 	winW := windowW(c)
 	pad := space.PageHorizontalForWindow(winW)
 	lane := s.pageBodyW(c) - 2*pad
-	if winW > 1024 {
+	if !s.followSplitStacked(c) {
 		lane -= followGroupW + space.Px40
 	}
 	return lane

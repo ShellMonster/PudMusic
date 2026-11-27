@@ -33,8 +33,9 @@ const (
 	// 好几个坐标是从它推出来的，写死一遍就有一处要改。
 	shotWinW, shotWinH = 1200, 800
 
-	sideProbeX, sideProbeY       = 100, 500
-	contentProbeX, contentProbeY = 1160, 400
+	sideProbeX, sideProbeY           = 100, 500
+	contentProbeX, contentProbeY     = 860, 400
+	inspectorProbeX, inspectorProbeY = 1160, 400
 	// playbarProbeX 是播放条左半、封面和中间那一列之间那一块空地。
 	//
 	// ⚠️ **它原来在 x=600**（中间那一列），而那一列的进度行正好铺在那儿——
@@ -46,8 +47,8 @@ const (
 	// 是空的（这一族自己的规矩：**采样点一律选空白处**）。
 	playbarProbeX, playbarY = 150, 780
 
-	// drawerProbe 是播放列表抽屉面板上的一个空白处：面板从
-	// 窗口右缘往左 320（`queueDrawerWidth`），所以 x=1160 在里面。
+	// drawerProbe 是右侧工作栏面板上的一个空白处：面板从窗口右缘往左 tok.InspectorW（320），
+	// 宽窗 1200 下落在 x∈[880,1200)，所以 x=1160 在里面。
 	drawerProbeX, drawerProbeY = 1160, 300
 )
 
@@ -87,6 +88,7 @@ func TestTheChromeSharesOneBackground(t *testing.T) {
 			}{
 				{"侧栏", sideProbeX, sideProbeY, rgbaOf(s.sidebarBackground(th))},
 				{"内容区", contentProbeX, contentProbeY, rgbaOf(th.Background)},
+				{"右侧工作栏", inspectorProbeX, inspectorProbeY, rgbaOf(tok.Of(th).Inspector)},
 				{"播放条", playbarProbeX, playbarY, rgbaOf(tok.Of(th).Side)}, // 原型 .bar 底是 --side
 			}
 			for _, p := range probes {
@@ -155,46 +157,49 @@ func TestTheChromeStillHasASeparationFromTheBackground(t *testing.T) {
 	}
 }
 
-// TestCardsAndDialogsStillStandOffTheBackground 钉住抽屉面板「和底下那一页分得开」。
-//
-// ⚠️ **面板的底色是设计规范 v0.1 之后的那个**：设计规范 v0.1（DESIGN.md §零）
-// 把卡片、弹层的底统一到 `Shell.cardBackground`——方案里的 `surface1`；经典沿用
-// 控件那一层。这一条曾经的口径是「面板 = 页面底色（上游 `bg-background`）」，
-// 那是 #172 时代的形状；现在面板和页面底**本来就不同色**，「分得开」由底色差、
-// 影和左缘那圈线三层一起负责。所以本条断的是「面板那一块 = cardBackground」
-// 和「面板左缘那一列 ≠ 页面底色」两件事；影的浓度在 `shadow_test.go` 里钉着。
+// TestCardsAndDialogsStillStandOffTheBackground 钉住右侧工作栏队列面板在宽窗停靠与窄窗浮层两种形态下
+// 都与主内容区清晰分开：面板底色取 `tok.Inspector`，左缘那条 1px 边线（及浮层阴影）不同于页面底色。
 func TestCardsAndDialogsStillStandOffTheBackground(t *testing.T) {
+	modes := []struct {
+		name string
+		winW int
+	}{
+		{"宽窗停靠", shotWinW},
+		{"窄窗浮层", overlayWinW},
+	}
 	for _, dark := range []bool{false, true} {
-		name := "浅色"
+		themeName := "浅色"
 		if dark {
-			name = "深色"
+			themeName = "深色"
 		}
-		t.Run(name, func(t *testing.T) {
-			b := newTestShell(t, systemIsDark(dark), at(shotWinW, shotWinH))
-			s, tt := b.s, b.tt
+		for _, mode := range modes {
+			t.Run(themeName+"/"+mode.name, func(t *testing.T) {
+				b := newTestShell(t, systemIsDark(dark), at(mode.winW, shotWinH))
+				s, tt := b.s, b.tt
 
-			th := BuildTheme(s.app.SettingsSnapshot(), dark)
-			bg := rgbaOf(th.Background)
-			panel := rgbaOf(s.cardBackground(th))
-			s.drawerOpen = true
-			// ⚠️ **要让抽屉滑到位**：Tester 的钟站着不动，不推它的话面板还在
-			// 窗口外面（它从右边滑进来），量到的右半边是空的。
-			settleDrawer(t, s, tt)
+				th := BuildTheme(s.app.SettingsSnapshot(), dark)
+				bg := rgbaOf(th.Background)
+				panel := rgbaOf(tok.Of(th).Inspector)
+				s.openQueueDrawer()
+				// ⚠️ **要让窄窗浮层滑到位**：Tester 的钟站着不动，不推它的话浮层面板还在窗口外面。
+				settleDrawer(t, s, tt)
 
-			// ① 面板那一块就是 cardBackground（方案的 surface1）。
-			if got := probeColor(tt, drawerProbeX, drawerProbeY); got != panel {
-				t.Errorf("播放列表抽屉面板 (%d,%d) 是 %v，want %v（cardBackground）——"+
-					"面板底色和它的 token 不是同一个来源", drawerProbeX, drawerProbeY, got, panel)
-			}
+				// ① 面板那一块就是 tok.Inspector。
+				probeX := mode.winW - 40
+				if got := probeColor(tt, probeX, drawerProbeY); got != panel {
+					t.Errorf("播放列表工作栏面板 (%d,%d) 是 %v，want %v（tok.Inspector）——"+
+						"面板底色和它的 token 不是同一个来源", probeX, drawerProbeY, got, panel)
+				}
 
-			// ② 面板左缘那一列**不是**页面底色——那是分隔线和影，没有它这块面板
-			// 就真的和背后糊成一片了（深色下尤其）。
-			edgeX := shotWinW - queueDrawerWidth
-			edge := probeColor(tt, edgeX, drawerProbeY)
-			if maxDiff(edge, bg) <= 2 {
-				t.Errorf("抽屉左缘 x=%d 那一列是 %v，和底色 %v 一样——"+
-					"面板和背后之间一条边都没有", edgeX, edge, bg)
-			}
-		})
+				// ② 面板左缘那一列**不是**页面底色——那是 1px 分隔线（及浮层阴影），
+				// 没有它这块面板就真的和背后糊成一片了（深色下尤其）。
+				edgeX := mode.winW - int(tok.InspectorW)
+				edge := probeColor(tt, edgeX, drawerProbeY)
+				if maxDiff(edge, bg) <= 2 {
+					t.Errorf("工作栏左缘 x=%d 那一列是 %v，和底色 %v 一样——"+
+						"面板和背后之间一条边都没有", edgeX, edge, bg)
+				}
+			})
+		}
 	}
 }

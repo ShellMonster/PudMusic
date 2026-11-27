@@ -53,11 +53,10 @@ func (s *Shell) syncInspectorState(winW float32) {
 
 	if s.full.open {
 		if !s.wasFullOpen {
-			// 刚进入全屏：主工作区的停靠栏不自动弹出成满屏覆盖层；用户从满屏内点
-			// 队列 / 评论时再单独在满屏上方打开。
+			// 刚进入全屏：重置浮层阶段机，让满屏覆盖抽屉按自身阶段独立滑入；
+			// 不清掉外部显式置位的 drawerOpen / commentsOpen（经由 openFullPlayer 进入时
+			// 由 openFullPlayer 主动收起，避免主工作区停靠栏自动弹出挡住满屏）。
 			s.wasFullOpen = true
-			s.drawerOpen = false
-			s.commentsOpen = false
 			s.drawerPhase = drawerGone
 			s.commentsPhase = drawerGone
 		}
