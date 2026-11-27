@@ -47,9 +47,10 @@ import (
 
 // feedLeftPanelW 是动态页左侧关注 UP 列表卡片的宽度（原型 `.follow-list` 236px）。
 const (
-	feedLeftPanelW float32 = 236
-	feedSplitGap   float32 = space.Px20
-	feedMinRightW  float32 = 380
+	feedLeftPanelW    float32 = 236
+	feedSplitGap      float32 = space.Px20
+	feedMinRightW     float32 = 380
+	feedAuthorToggleW float32 = 48
 )
 
 // feedSplitStacked 报动态页是否收成单列（窄窗或右侧栏停靠后空间不足时）。
@@ -207,6 +208,7 @@ func (s *Shell) resetIfAccountChanged(f *dynamicFeed) {
 	f.auth = upPager{}
 	f.feed = upPager{}
 	f.authors = nil
+	f.authorsExpanded = false
 	f.items = nil
 	f.drops = dropTally{}
 	f.started = false
@@ -303,6 +305,8 @@ func (s *Shell) viewFeedAuthorsPanel(c *ui.Context, f *dynamicFeed, stacked bool
 	if len(authors) > feedChipLimit {
 		authors = authors[:feedChipLimit]
 	}
+	hasMoreAuthors := len(authors) > feedAuthorPreview
+	remaining := len(authors) - feedAuthorPreview
 
 	retryFooter := func() {
 		switch {
@@ -324,37 +328,68 @@ func (s *Shell) viewFeedAuthorsPanel(c *ui.Context, f *dynamicFeed, stacked bool
 	}
 
 	if stacked {
-		ui.Column(c).Key("feed-authors").FillWidth().Shrink(0).Gap(space.Px8).
-			Padding(space.Px10).Radius(tok.R14).Background(pl.Surface).Border(1, pl.Line).Children(func() {
-			ui.Row(c).FillWidth().Wrap().Gap(space.Px6).AlignItems(ui.Center).Children(func() {
-				s.viewFeedAuthorCompactBtn(c, f, 0, "全部关注动态", "", len(f.items))
-				for _, a := range authors {
+		renderCompactAuthors := func(slot string, slice []app.FollowAuthor, includeAll bool, tail func()) {
+			ui.Row(c).Key("feed:authors-compact:" + slot).FillWidth().Wrap().Gap(space.Px6).AlignItems(ui.Center).Children(func() {
+				if includeAll {
+					s.viewFeedAuthorCompactBtn(c, f, 0, "全部关注动态", "", len(f.items))
+				}
+				for _, a := range slice {
 					name := a.Name
 					if name == "" {
 						name = "这个 UP 主"
 					}
 					s.viewFeedAuthorCompactBtn(c, f, a.Mid, name, a.Face, feedAuthorItemCount(f.items, a.Mid))
 				}
+				if tail != nil {
+					tail()
+				}
 			})
+		}
+		ui.Column(c).Key("feed-authors").FillWidth().Shrink(0).Gap(space.Px8).
+			Padding(space.Px10).Radius(tok.R14).Background(pl.Surface).Border(1, pl.Line).Children(func() {
+			if !hasMoreAuthors {
+				renderCompactAuthors("all", authors, true, nil)
+			} else {
+				// 「+N」和「收起」是同一枚开关，紧接在第 12 位作者之后，展开/收起时不挪位。
+				renderCompactAuthors("preview", authors[:feedAuthorPreview], true, func() {
+					s.viewFeedAuthorToggleBtn(c, f, remaining)
+				})
+				if f.authorsExpanded {
+					renderCompactAuthors("more", authors[feedAuthorPreview:], false, nil)
+				}
+			}
 			retryFooter()
 		})
 		return
 	}
 
+	visibleAuthors := authors
+	if hasMoreAuthors && !f.authorsExpanded {
+		visibleAuthors = authors[:feedAuthorPreview]
+	}
+
 	ui.Column(c).Key("feed-authors").Width(feedLeftPanelW).Shrink(0).FillHeight().
 		Padding(space.Px10).Radius(tok.R14).Background(pl.Surface).Border(1, pl.Line).
 		Margin(space.None, space.None, space.Px16, space.None).Children(func() {
-		s.viewFeedAuthorRowBtn(c, f, 0, "全部关注动态", "", len(f.items), true)
+		s.viewFeedAuthorRowBtn(c, f, 0, "全部关注动态", "", len(f.items), true, false)
 		ui.Box(c).Key("feed:auth-div").FillWidth().Height(1).Background(pl.LineSoft).
 			Margin(space.Px6, space.Px4, space.Px6, space.Px4)
 		ui.Scroll(c).Key("feed:authors-scroll").Grow(1).FillWidth().TrackScroll(&f.authorsScroll).Children(func() {
 			ui.Column(c).FillWidth().Gap(space.Px2).Children(func() {
-				for _, a := range authors {
+				for i, a := range visibleAuthors {
 					name := a.Name
 					if name == "" {
 						name = "这个 UP 主"
 					}
-					s.viewFeedAuthorRowBtn(c, f, a.Mid, name, a.Face, feedAuthorItemCount(f.items, a.Mid), false)
+					if hasMoreAuthors && i == feedAuthorPreview-1 {
+						// 「+N」和「收起」固定在第 12 位作者同行右侧，展开后原地切换为「收起」。
+						ui.Row(c).Key("feed:author-toggle-slot").FillWidth().Gap(space.Px4).AlignItems(ui.Center).Children(func() {
+							s.viewFeedAuthorRowBtn(c, f, a.Mid, name, a.Face, feedAuthorItemCount(f.items, a.Mid), false, true)
+							s.viewFeedAuthorToggleBtn(c, f, remaining)
+						})
+						continue
+					}
+					s.viewFeedAuthorRowBtn(c, f, a.Mid, name, a.Face, feedAuthorItemCount(f.items, a.Mid), false, false)
 				}
 				retryFooter()
 			})
@@ -362,12 +397,38 @@ func (s *Shell) viewFeedAuthorsPanel(c *ui.Context, f *dynamicFeed, stacked bool
 	})
 }
 
-func (s *Shell) viewFeedAuthorRowBtn(c *ui.Context, f *dynamicFeed, mid int64, name, face string, count int, isAll bool) {
+func (s *Shell) viewFeedAuthorToggleBtn(c *ui.Context, f *dynamicFeed, remaining int) {
+	pl := tok.Of(c.Theme())
+	key, label := "feed:authors-expand", "+"+strconv.Itoa(remaining)
+	if f.authorsExpanded {
+		key, label = "feed:authors-collapse", "收起"
+	}
+	b := ui.ButtonBase(c).Key(key).Label(label).Width(feedAuthorToggleW).Height(tok.ChipH).
+		Radius(tok.Pill).AlignItems(ui.Center).Justify(ui.Center).Shrink(0)
+	bg, fg := pl.Surface2, pl.Text2
+	if b.Hovered() {
+		bg, fg = pl.Hover, pl.Text
+	}
+	b = b.Background(bg).Transition(motion.Fade)
+	b.Children(func() {
+		ui.Text(c, label).FontSize(scale.Font(c, scale.Size12)).TextColor(fg).SingleLine()
+	})
+	if b.Clicked() {
+		f.authorsExpanded = !f.authorsExpanded
+	}
+}
+
+func (s *Shell) viewFeedAuthorRowBtn(c *ui.Context, f *dynamicFeed, mid int64, name, face string, count int, isAll, grow bool) {
 	pl := tok.Of(c.Theme())
 	on := f.filterMid == mid
 	key := "feed:author:" + strconv.FormatInt(mid, 10)
-	b := ui.ButtonBase(c).Key(key).Label(name).FillWidth().
-		Padding(space.Px8, space.Px10).Radius(tok.R10).Gap(space.Px10).AlignItems(ui.Center)
+	b := ui.ButtonBase(c).Key(key).Label(name)
+	if grow {
+		b = b.Grow(1).Shrink(1).MinWidth(0)
+	} else {
+		b = b.FillWidth()
+	}
+	b = b.Padding(space.Px6, space.Px10).Radius(tok.R10).Gap(space.Px10).AlignItems(ui.Center)
 	fg := pl.Text
 	switch {
 	case on:
