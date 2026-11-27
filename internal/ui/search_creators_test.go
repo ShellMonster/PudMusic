@@ -345,6 +345,99 @@ func TestSearchUserTabReusesCreatorPreview(t *testing.T) {
 	}
 }
 
+// TestLocalSearchTabNeverStartsCreatorPreview 锁定在「本地与收藏」标签搜索或修改关键词时，
+// 完全离线运行，不发起在线相关 UP 主预览或在线分页请求（回归：syncCreatorPreview 曾在判断标签前无条件触发）。
+func TestLocalSearchTabNeverStartsCreatorPreview(t *testing.T) {
+	st := newSearchStub(24, 24)
+	s, tt := newShell(t)
+	st.install(s)
+
+	var creatorCalls atomic.Int32
+	s.search.creators.fetch = func(context.Context, string) ([]app.SearchItem, error) {
+		creatorCalls.Add(1)
+		return []app.SearchItem{creatorItem("42", "不该拉到的UP", "", 0)}, nil
+	}
+	s.app.SetFavorites(app.FavoritesCreated, []app.Favorite{
+		{ID: 11, Title: "晴天歌单", MediaCount: 5},
+		{ID: 12, Title: "夜曲歌单", MediaCount: 3},
+	})
+
+	s.search.tab = searchTabLocal
+	s.navigate(searchPath + "?" + searchQuery + "=" + url.QueryEscape("晴天"))
+	waitFrames(t, tt, "本地与收藏命中晴天歌单", func() bool { return tt.HasText("晴天歌单") })
+
+	// 在「本地与收藏」下改词重新搜索，仍停留在本地与收藏且零在线请求。
+	s.navigate(searchPath + "?" + searchQuery + "=" + url.QueryEscape("夜曲"))
+	waitFrames(t, tt, "本地与收藏命中夜曲歌单", func() bool { return tt.HasText("夜曲歌单") })
+
+	if s.search.tab != searchTabLocal {
+		t.Fatalf("本地与收藏改词后意外切到了 Tab %d", s.search.tab)
+	}
+	if got := creatorCalls.Load(); got != 0 {
+		t.Fatalf("本地与收藏标签发起了 %d 次在线 UP 主预览请求，want 0", got)
+	}
+	if got := len(st.callsOf(searchTabSong)) + len(st.callsOf(searchTabVideo)) + len(st.callsOf(searchTabUser)); got != 0 {
+		t.Fatalf("本地与收藏标签发起了 %d 次在线搜索请求，want 0", got)
+	}
+}
+
+// TestSearchSwitchingToLocalTabCancelsInFlightCreatorPreview 锁定从「综合」切到「本地与收藏」时会立即取消在途的
+// 相关 UP 主预览请求，在「本地与收藏」下改词不再触发在线预览，切回「综合」后再正常恢复拉取。
+func TestSearchSwitchingToLocalTabCancelsInFlightCreatorPreview(t *testing.T) {
+	st := newSearchStub(24, 24)
+	s, tt := newSearchPage(t, "音乐", st)
+	started, canceled := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	s.search.creators.fetch = func(ctx context.Context, q string) ([]app.SearchItem, error) {
+		n := calls.Add(1)
+		if n == 1 {
+			close(started)
+			<-ctx.Done()
+			close(canceled)
+			return nil, ctx.Err()
+		}
+		return []app.SearchItem{creatorItem("99", q+"恢复的UP", "", 0)}, nil
+	}
+
+	tt.Frame()
+	<-started
+
+	// 切到「本地与收藏」：取消在途预览请求。
+	if err := tt.Click("本地与收藏"); err != nil {
+		t.Fatalf("点不到「本地与收藏」：%v", err)
+	}
+	tt.Frame()
+	waitFor(t, "切到本地与收藏后取消在途 UP 主预览", func() bool {
+		select {
+		case <-canceled:
+			return true
+		default:
+			return false
+		}
+	})
+
+	// 在「本地与收藏」改词不应发起新的在线 UP 主预览请求。
+	s.navigate(searchPath + "?" + searchQuery + "=" + url.QueryEscape("夜曲"))
+	for range 5 {
+		tt.Frame()
+	}
+	if s.search.tab != searchTabLocal {
+		t.Fatalf("在本地与收藏改词后 Tab = %d，want %d", s.search.tab, searchTabLocal)
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("切到本地与收藏并改词后 UP 主预览调用次数 = %d，want 1（零新增调用）", got)
+	}
+
+	// 切回「综合」后应能正常拉取当前词的相关 UP 主预览。
+	if err := tt.Click("综合"); err != nil {
+		t.Fatalf("点不到「综合」：%v", err)
+	}
+	waitFrames(t, tt, "切回综合后恢复 UP 主预览", func() bool { return tt.HasText("夜曲恢复的UP") })
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("切回综合后 UP 主预览调用次数 = %d，want 2", got)
+	}
+}
+
 // TestRenderSearchCreatorShots renders the creator strip in light and dark themes at two window widths.
 func TestRenderSearchCreatorShots(t *testing.T) {
 	dir := os.Getenv("BIU_SHOT_DIR")

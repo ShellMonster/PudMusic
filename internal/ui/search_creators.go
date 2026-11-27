@@ -71,6 +71,18 @@ func (p *creatorPreview) stop() {
 	p.result = nil
 }
 
+// stopCreatorPreview 在离开「综合」标签时取消在途的相关 UP 主预览请求，并在换词时清掉过期缓存。
+// 已完成的同词预览保留整页缓存，供「UP 主」标签第 1 页复用而不重复发请求。
+func (s *Shell) stopCreatorPreview(keyword string) {
+	p := &s.search.creators
+	keyword = strings.TrimSpace(keyword)
+	if p.result == nil && (p.keyword == "" || p.keyword == keyword) {
+		return
+	}
+	p.stop()
+	p.keyword, p.items, p.total, p.err = "", nil, 0, nil
+}
+
 func (s *Shell) syncCreatorPreview(keyword string) {
 	p := &s.search.creators
 	keyword = strings.TrimSpace(keyword)

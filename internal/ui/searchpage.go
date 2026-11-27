@@ -73,21 +73,28 @@ func (s *Shell) viewSearch(c *ui.Context, r *ui.Route) {
 	})
 }
 
-// syncSearch 是搜索页每帧的副作用：换词重置到「综合」、同步相关 UP 主预览与当前网络分页列表。
+// syncSearch 是搜索页每帧的副作用：换词重置到「综合」（「本地与收藏」离线标签保持原位）、
+// 仅在「综合」标签同步相关 UP 主预览，并在网络标签上推进分页列表。
 func (s *Shell) syncSearch(c *ui.Context) {
 	st := &s.search
 	keyword := strings.TrimSpace(s.router.Query(searchQuery))
-	s.syncCreatorPreview(keyword)
 
 	if st.tabKeyword != keyword {
 		if st.tabKeyword != "" || !st.tabInit {
-			// 换了新搜索词回到默认「综合」标签；测试在首次导航前显式改过 st.tab 时予以保留。
-			if st.tabKeyword != "" || st.tab == searchTabSong {
+			// 换了新搜索词回到默认「综合」标签；
+			// 但若当前就在「本地与收藏」离线标签，或测试在首次导航前显式改过 st.tab 时予以保留。
+			if st.tab != searchTabLocal && (st.tabKeyword != "" || st.tab == searchTabSong) {
 				st.tab = searchTabAll
 			}
 		}
 		st.tabInit = true
 		st.tabKeyword = keyword
+	}
+
+	if st.tab == searchTabAll {
+		s.syncCreatorPreview(keyword)
+	} else {
+		s.stopCreatorPreview(keyword)
 	}
 
 	netTab, ok := searchNetworkTab(st.tab)
@@ -263,6 +270,9 @@ func (s *Shell) viewSearchPillTabs(c *ui.Context, keyword string, localTotal int
 			})
 			if (b.Clicked() || b.Focused()) && !on {
 				st.tab = tab
+				if tab != searchTabAll {
+					s.stopCreatorPreview(keyword)
+				}
 			}
 		}
 	})
@@ -686,6 +696,7 @@ func (s *Shell) viewSearchLocalPreview(c *ui.Context, localHits []localmusic.Tra
 				ui.Text(c, "查看全部 ›").FontSize(scale.Font(c, scale.Size12)).TextColor(fg).SingleLine()
 			}).Clicked() {
 				s.search.tab = searchTabLocal
+				s.stopCreatorPreview(s.search.tabKeyword)
 			}
 		})
 

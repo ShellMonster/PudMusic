@@ -265,25 +265,30 @@ func (s *Shell) syncHome(_ *ui.Context) {
 	h.pull()
 }
 
-// stageWidth 估算或返回当前中心舞台可用宽度（扣除侧栏与右侧内联工作栏）。
+// stageWidth 返回当前帧中心舞台可用宽度（扣除侧栏与右侧内联工作栏）。
+// 优先按当前帧窗口宽扣除实时绘制的侧栏与右侧工作栏宽计算，避免 inspector 开关、
+// 侧栏伸缩或窗口缩放时沿用上一帧滞后的 contentW；仅在当前宽无法推导时回退到 contentW。
 // 不调用 SettingsSnapshot，避免首页每帧多一次设置锁读取。
 func (h *homePage) stageWidth(ww float32, s *Shell) float32 {
+	if ww > 0 && s != nil {
+		sideW := s.sideDrawnW
+		if sideW <= 0 {
+			if ww <= tok.AutoCollapseBelow {
+				sideW = tok.SideCollapsedW
+			} else {
+				sideW = tok.SideW
+			}
+		}
+		cw := ww - sideW - s.inspectorDrawnW
+		if cw < 320 {
+			cw = 320
+		}
+		return cw
+	}
 	if h.contentW > 0 {
 		return h.contentW
 	}
-	sideW := s.sideDrawnW
-	if sideW <= 0 {
-		if ww > 0 && ww <= tok.AutoCollapseBelow {
-			sideW = tok.SideCollapsedW
-		} else {
-			sideW = tok.SideW
-		}
-	}
-	cw := ww - sideW - s.inspectorDrawnW
-	if cw < 320 {
-		cw = 320
-	}
-	return cw
+	return 320
 }
 
 // view 画探索首页的内容。
