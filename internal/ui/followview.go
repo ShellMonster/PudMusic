@@ -35,37 +35,40 @@ func followColumnsFor(w float32) int { return 2 }
 // followSplitStacked 报关注页是否将左侧分组栏收为顶部的横向标签排：
 // 窗口宽 ≤ 1024，或右侧 Context Rail 停靠后中心舞台不足以并排容纳
 // 200px 分组栏、40px 间距与两列不低于 300px 的 UP 主卡片。
-func (s *Shell) followSplitStacked(c *ui.Context) bool {
-	winW := windowW(c)
+//
+// `bodyW` 由 `viewFollow` 每帧按 `pageBodyW` 算一次后传下来，避免在单帧内
+// 多次重复读取 `SettingsSnapshot`。
+func followSplitStacked(winW, pad, bodyW float32) bool {
 	if winW <= 1024 {
 		return true
 	}
-	pad := space.PageHorizontalForWindow(winW)
-	sideBySideLane := s.pageBodyW(c) - 2*pad - (followGroupW + space.Px40)
+	sideBySideLane := bodyW - 2*pad - (followGroupW + space.Px40)
 	return sideBySideLane < 2*followMinCardW+followCardGap
 }
 
 // viewFollowSplit 是页头下面那一整块：左分组栏，右工具条 + 网格。
-func (s *Shell) viewFollowSplit(c *ui.Context, f *followPage) {
+func (s *Shell) viewFollowSplit(c *ui.Context, f *followPage, winW, pad, bodyW float32) {
+	stacked := followSplitStacked(winW, pad, bodyW)
+	layout := followGridLayoutOf(pad, bodyW, stacked)
 	right := func() {
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
 			s.viewFollowToolbar(c, f)
-			s.viewFollowGrid(c, f)
+			s.viewFollowGrid(c, f, layout)
 		})
 	}
 	// 窗口 ≤ 1024 或右侧工作栏停靠后剩余内容区不够宽：`.split` 变单列（缝 24），
 	// 分组栏变成一排横着的按钮、没有「分组」小标题和分隔线，避免两列卡片被压扁。
-	if s.followSplitStacked(c) {
+	if stacked {
 		ui.Column(c).Key("follow:split").Grow(1).Gap(space.Px24).
 			Margin(space.Px24, space.None, space.None, space.None).Children(func() {
-			s.viewFollowGroups(c, f)
+			s.viewFollowGroups(c, f, stacked)
 			right()
 		})
 		return
 	}
 	ui.Row(c).Key("follow:split").Grow(1).Gap(space.Px40).AlignItems(ui.Start).
 		Margin(space.Px24, space.None, space.None, space.None).Children(func() {
-		s.viewFollowGroups(c, f)
+		s.viewFollowGroups(c, f, stacked)
 		right()
 	})
 }
@@ -76,9 +79,8 @@ func (s *Shell) viewFollowSplit(c *ui.Context, f *followPage) {
 //
 // 分组还在拉 / 拉失败 / 还没有分组，三句话一句都不能少：B 站返回空数组和「我们没拉到」
 // 是两件事。
-func (s *Shell) viewFollowGroups(c *ui.Context, f *followPage) {
+func (s *Shell) viewFollowGroups(c *ui.Context, f *followPage, narrow bool) {
 	pl := tok.Of(c.Theme())
-	narrow := s.followSplitStacked(c)
 	var box ui.Element
 	if narrow {
 		box = ui.Row(c).Key("follow:groups").FillWidth().Wrap().Gap(space.Px8).AlignItems(ui.Center)
@@ -211,18 +213,16 @@ func faceTint(mid int64) ui.Color {
 }
 
 // followCardLaneWidth 是右边那一格（工具条 + 卡网格）实际有多宽：页面体
-// （`pageBodyW`）减掉左右页边距，再减掉左分组栏和两栏之间那道缝。窄窗口
-// （≤1024）分栏收成单列，右格就是「页面体 − 左右页边距」。
+// （`bodyW`）减掉左右页边距，再减掉左分组栏和两栏之间那道缝。收成单列
+// （`stacked`）时，右格就是「页面体 − 左右页边距」。
 //
 // ⚠️ **它是算出来的，不是量的**：骨架画出来的时候网格容器还没被 `Bounds()`
 // 量到（要下一帧），等它量到骨架已经不在了——所以和 `pageBodyW` 一样按
 // 「内容区 − 固定的那几项」算，首帧就对。真网格也用这一份，不再拿 `List`
 // 的内容宽反推，避免首帧的反馈把卡片压窄。
-func (s *Shell) followCardLaneWidth(c *ui.Context) float32 {
-	winW := windowW(c)
-	pad := space.PageHorizontalForWindow(winW)
-	lane := s.pageBodyW(c) - 2*pad
-	if !s.followSplitStacked(c) {
+func followCardLaneWidth(pad, bodyW float32, stacked bool) float32 {
+	lane := bodyW - 2*pad
+	if !stacked {
 		lane -= followGroupW + space.Px40
 	}
 	return lane
@@ -238,8 +238,8 @@ type followGridLayout struct {
 	cell float32
 }
 
-func (s *Shell) followGridLayout(c *ui.Context) followGridLayout {
-	lane := max(s.followCardLaneWidth(c), 0)
+func followGridLayoutOf(pad, bodyW float32, stacked bool) followGridLayout {
+	lane := max(followCardLaneWidth(pad, bodyW, stacked), 0)
 	cols := followColumnsFor(lane)
 	return followGridLayout{cols: cols, cell: pud.CellWidth(lane, cols, followCardGap)}
 }

@@ -435,11 +435,12 @@ func (s *Shell) viewFollow(c *ui.Context, _ *ui.Route) {
 
 	w := windowW(c)
 	pad := space.PageHorizontalForWindow(w)
+	bodyW := s.pageBodyW(c)
 	ui.Column(c).Key("page:" + followPath).Grow(1).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).Width(s.pageBodyW(c)).Padding(space.PageTop, pad, space.None, pad).
+		ui.Column(c).Grow(1).Width(bodyW).Padding(space.PageTop, pad, space.None, pad).
 			Children(func() {
 				pud.PageHead(c, "Following", "我的关注", "", w, nil)
-				s.viewFollowSplit(c, f)
+				s.viewFollowSplit(c, f, w, pad, bodyW)
 			})
 	})
 
@@ -578,7 +579,7 @@ func (s *Shell) searchFollow(f *followPage, keyword string) {
 }
 
 // viewFollowGrid 是右边那个网格。
-func (s *Shell) viewFollowGrid(c *ui.Context, f *followPage) {
+func (s *Shell) viewFollowGrid(c *ui.Context, f *followPage, layout followGridLayout) {
 	// ⚠️ **「拉失败了」必须排在「空」前面**：第一页失败时界面上是「没关注任何
 	// 人」——一句话都不提失败，而 `started` 仍是 false、`err` 非 nil，切走再切回来
 	// 也不会重拉，用户看到的是「我真的一个 UP 主都没关注」。
@@ -596,7 +597,7 @@ func (s *Shell) viewFollowGrid(c *ui.Context, f *followPage) {
 		// （两列人像卡）差太远——回来那一帧行高、列宽一起跳，加上关注卡自己的
 		// 入场过渡就是「关注图标叠加 / 加载卡顿」那一票。骨架和真卡对齐之后，
 		// 数据回来只是「灰块换真人」，版面一步不挪（画法见 `followview.go`）。
-		s.viewFollowSkeleton(c, s.followGridLayout(c))
+		s.viewFollowSkeleton(c, layout)
 		return
 	}
 	// 🔴 **「一格都没有」也分几种**：见下面 `followEmpty`。合成一句的话，用户
@@ -607,7 +608,6 @@ func (s *Shell) viewFollowGrid(c *ui.Context, f *followPage) {
 		return
 	}
 
-	layout := s.followGridLayout(c)
 	cols := layout.cols
 	// ⚠️ 必须在换掉 `f.cols` **之前**算锚点：keepFollowAnchor 里的行号是用**旧**
 	// 的列数换算的。`f.cols = cols` 在这一段的末尾（画完之后），不在这里。
