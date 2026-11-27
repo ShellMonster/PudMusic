@@ -115,6 +115,12 @@ func (s *Shell) trayMenu() *mygo.Menu {
 		{ID: trayMiniID, Label: "迷你播放器", Click: func(*mygo.MenuItem, *mygo.Window) {
 			s.toggleMiniPlayer()
 		}},
+		{ID: trayCommandIDPrefix + "toggleDesktopLyrics", Label: "开关桌面悬浮歌词", Click: func(*mygo.MenuItem, *mygo.Window) {
+			s.onShortcut("toggleDesktopLyrics")
+		}},
+		{ID: trayCommandIDPrefix + "toggleDesktopLyricsLock", Label: "锁定/解锁桌面歌词", Click: func(*mygo.MenuItem, *mygo.Window) {
+			s.onShortcut("toggleDesktopLyricsLock")
+		}},
 		mygo.Separator(),
 		{ID: traySettingsID, Label: "设置", Click: func(*mygo.MenuItem, *mygo.Window) {
 			s.openWindow()

@@ -17,10 +17,10 @@ import (
 )
 
 var (
-	// notchRail 是刘海进度条没走的那一段（update-notch.html:99）。
-	notchRail = ui.Hex("#3A3A3E")
-	// notchFill 是走过的那一段平时的颜色（update-notch.html:100）。
-	notchFill = ui.Hex("#ECEBE8")
+	// notchRail 是刘海进度条没走的那一段（深色中性轨道，黑底上保持柔和对比）。
+	notchRail = ui.Hex("#2E2E34")
+	// notchFill 是默认 Studio Neutral 预设下走过的那一段（声学青蓝 #38BDF8，原型 `.notch-sim`）。
+	notchFill = tok.Base(true, "neutral").Accent
 )
 
 const (
@@ -65,7 +65,7 @@ func notchSeekSlider(c *ui.Context, value *float64, live sliderLive) ui.Element 
 			}
 		}
 		hot := heat
-		fill := notchFill.Mix(accent, hot)
+		fill := accent
 		if sl.IsDisabled() {
 			hot, fill = 0, notchRail
 		}

@@ -62,7 +62,7 @@ const miniCurtainLyricsKey = "mini:curtain:lyrics"
 // 字体用系统正文字体：随包的宋体只有 Bold 一档，整屏歌词都用它会变成一屏粗体。
 func (s *Shell) viewMiniCurtainLyrics(c *ui.Context, snap app.LyricsSnapshot, active int, at time.Duration, t *ui.Theme, p tok.Palette, viewH float32) {
 	lv := &s.miniLyric
-	fade := s.coverWash(t, p.Surface)
+	fade := s.coverWash(t, p.Inspector)
 
 	scroll := ui.Scroll(c).Key(miniCurtainLyricsKey).Grow(1).FillWidth().
 		TrackScroll(&lv.scroll)

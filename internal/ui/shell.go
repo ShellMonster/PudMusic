@@ -1254,6 +1254,24 @@ type Shell struct {
 	// 而它那一侧靠 `main` 指回来，关掉自己之后把主窗口的 `notch` 清成 nil。
 	notch *Shell
 
+	// desktopLyrics 是桌面悬浮歌词窗口外壳，nil = 没开。见 desktop_lyrics.go。
+	// 仅挂在主窗口外壳上；子外壳通过 `main` 指回主外壳。
+	desktopLyrics *Shell
+	// dlWin 是桌面悬浮歌词窗口的窄接口（无头测试可用假窗验证点击穿透与关窗）。
+	dlWin desktopLyricsWindow
+	// dlWinPassing / dlWinPassingKnown 缓存已下发的点击穿透态，避免每帧重复跨桥调用。
+	dlWinPassing      bool
+	dlWinPassingKnown bool
+	// dlCachedOpen / dlCachedLocked 缓存桌面歌词开关与锁定态，供菜单每帧零分配刷新。
+	dlCachedOpen   bool
+	dlCachedLocked bool
+	// dlFallbackActive / dlFallbackLines 在未挂载 SettingsStore 的单测中兜底保存切换态。
+	dlFallbackActive bool
+	dlFallbackLines  int
+
+	// miniCompact 记着迷你播放器当前处于「极简条」（true）还是「卡片态」（false）。
+	miniCompact bool
+
 	// notchSt 是刘海窗自己的开合状态（开/收、进出时间、tap 报上来的指针）。
 	// 它长在**每一个外壳上**——主窗和刘海窗各有一份，但只有刘海那个外壳
 	// 的那份真被用（`notchTick` 读写的就是它）。

@@ -81,6 +81,15 @@ const (
 	miniTitleWeight = 600
 	// miniPlayBtn 是播放键（`.mini-ctl .play-btn` 36 的实心圆，图标 16）。
 	miniPlayBtn = 36
+
+	// 极简条模式（双形态切换：卡片态 194px ↔ 极简条 101px）。
+	// 拖动条保持 44px，让模式切换按钮在两形态间位置不动；主体 52px（上下 8 + 36 封面），
+	// 底部一条 3px 声学点缀色进度条。
+	miniCompactCover   = 36
+	miniCompactPlayBtn = 32
+	miniCompactBodyH   = 8 + miniCompactCover + 8
+	miniCompactProgH   = 3
+	miniCompactHeight  = 1 + miniDragH + miniCompactBodyH + miniCompactProgH + 1
 )
 
 // MiniWindowOptions 是迷你播放器窗口的样子。view 是这个窗口每帧要画的界面。
@@ -194,11 +203,10 @@ func MiniWindowOptions(view func(*ui.Context)) mygo.WindowOptions {
 		// ⚠️ **这里故意不给 `DisableResize`，而 Biu 那边是 `resizable: false`
 		// ——照抄它会让「拖到哪就记到哪」整个失效。** 机制见函数上面那一段。
 		//
-		// 「不能缩」改用 **MinWidth/MinHeight** 保证：用户永远缩不到比 380×194
-		// 更小，那三行控件也就永远不会被裁掉。能往大拖——那没有后果，右边那一列
-		// 是 `Grow(1)`，宽出来的部分全给歌名。
+		// 「不能缩」改用 **MinWidth/MinHeight** 保证：极简条模式下窗高缩到
+		// `miniCompactHeight`，卡片模式下为 `miniHeight`（380×194），不会裁掉控件。
 		MinWidth:  miniWidth,
-		MinHeight: miniHeight,
+		MinHeight: miniCompactHeight,
 		// 停在用户上次关掉它的地方（和主窗口那个 `StateKey: "main"` 同一套机制）。
 		// **靠上面那个「不给 DisableResize」才成立**，理由和实测表见函数上面
 		// 那两段。
@@ -746,6 +754,7 @@ func (s *Shell) viewMini(c *ui.Context) {
 	st := s.app.Snapshot()
 	t := c.Theme()
 	p := tok.Of(t)
+	c.Root().Background(ui.Transparent)
 
 	// 🔴 **开关关着的时候，卷帘这一整套压根不该被触发**（票 #536）：设置页
 	// 那一格被用户关掉之后，点封面**什么也不发生**；展开着的时候把开关关掉 ⇒
@@ -760,9 +769,9 @@ func (s *Shell) viewMini(c *ui.Context) {
 	// **它占掉整张卡片**（迷你那一扇不画 toast，而迷你常常就是用户眼前那一扇）。
 	noticeText, noticeTone, hasNotice := s.miniNotice()
 
-	// 卡片底：不透明的 surface（原型 `.mini`，封面取色开着时染一点；`miniPanelAlpha` = 1）。
+	// 卡片底：不透明的 bg-elevated（Acoustic Studio 伴生窗底色；封面取色开着时染一点；`miniPanelAlpha` = 1）。
 	// 有那句话的时候换语义色。
-	cardBG := s.coverWash(t, p.Surface).Alpha(miniPanelAlpha)
+	cardBG := s.coverWash(t, p.BgElevated).Alpha(miniPanelAlpha)
 	noticeFG := t.Text
 	if hasNotice {
 		cardBG, noticeFG = toastColors(noticeTone, t)
@@ -776,21 +785,25 @@ func (s *Shell) viewMini(c *ui.Context) {
 	}
 
 	// 根是透明的 `Fill()`：迷你窗故意没给 `DisableResize`（见 `MiniWindowOptions`），
-	// 用户可以把窗往高里拖，多出来的那一块是窗自己的透明区。卡片只画到
-	// 「194 + 卷帘高」。
+	// 用户可以把窗往高里拖，多出来的那一块是窗自己的透明区。卡片高度在极简条下为
+	// `miniCompactHeight`，卡片态下为「194 + 卷帘高」。
 	ui.Column(c).Key("mini-root").Fill().Children(func() {
 		// ⚠️ **高度那一段推在这里**：它要建的元素得是根的子节点；也在
 		// `applyFrameTheme` 之后（收起的那一段画的是当前这一帧的主题）。
 		s.miniCurtainSyncHeight(c)
 		h := s.miniCurtain.height
-		if hasNotice {
+		if hasNotice || s.miniCompact {
 			h = 0
 		}
-		// 卡片：圆角 16、描边 line、surface 底。拖动区挂在卡片上——指针落在
+		cardH := miniCurtainWinHeight(h)
+		if s.miniCompact && !hasNotice {
+			cardH = miniCompactHeight
+		}
+		// 卡片：圆角 16、描边 line-strong、bg-elevated 底。拖动区挂在卡片上——指针落在
 		// 控件之外的任何地方都是在拖窗口（命中链从最里层往外排，按钮自己先收到点击）。
 		ui.Column(c).Key("mini-card").FillWidth().
-			Height(float32(miniCurtainWinHeight(h))).
-			Radius(miniRadius).Background(cardBG).Border(1, p.Line).Clip().
+			Height(float32(cardH)).
+			Radius(miniRadius).Background(cardBG).Border(1, p.LineStrong).Clip().
 			DragWindow().Children(func() {
 			if hasNotice {
 				s.viewMiniNotice(c, noticeText, noticeFG)
@@ -798,6 +811,10 @@ func (s *Shell) viewMini(c *ui.Context) {
 			}
 			// 里面照样逐块包一层 Guard（铁律四）：崩掉封面那一块不该把控制键一起带走。
 			s.guardAt("迷你播放器顶栏", func(c *ui.Context) { s.viewMiniDragBar(c, p) })(c)
+			if s.miniCompact {
+				s.guardAt("迷你播放器极简条", func(c *ui.Context) { s.viewMiniCompact(c, st, p) })(c)
+				return
+			}
 			s.guardAt("迷你播放器主区", func(c *ui.Context) { s.viewMiniTop(c, st, p, curtainOn) })(c)
 			s.guardAt("迷你播放器进度", func(c *ui.Context) { s.viewMiniSeek(c, st, p) })(c)
 			s.viewMiniCurtain(c, st, t, p, h)
@@ -836,21 +853,125 @@ func (s *Shell) viewMiniNotice(c *ui.Context, text string, fg ui.Color) {
 	})
 }
 
+// setMiniCompact 在「卡片+卷帘歌词」与「极简条」两形态之间切换。
+// 切入极简条时先立刻收起卷帘，确保透明窗口高度严格等于内容高度。
+func (s *Shell) setMiniCompact(compact bool) {
+	if s.miniCompact == compact {
+		return
+	}
+	if compact {
+		s.miniCurtainCollapseNow()
+		s.miniCompact = true
+		s.miniCurtain.setHeight = miniCompactHeight
+		s.miniCurtainSetHeight(miniCompactHeight)
+	} else {
+		s.miniCompact = false
+		s.miniCurtain.setHeight = miniHeight
+		s.miniCurtainSetHeight(miniHeight)
+	}
+	s.wake.invalidate()
+}
+
 // viewMiniDragBar 是顶部拖动条（原型 `.mini-drag`）：左边 `PUDMUSIC · MINI`
-// （11 号等宽、字距 0.14em、text-3），右边回到主窗口的图标键（16 号图标）。
-// 内边距 8 / 8 / 0 / 16，整行 44 高。
+// （11 号等宽、字距 0.14em、text-3），右边为双形态切换胶囊（`极简条` ↔ `卡片态`）
+// 与回到主窗口的图标键（16 号图标）。内边距 8 / 8 / 0 / 16，整行 44 高。
 func (s *Shell) viewMiniDragBar(c *ui.Context, p tok.Palette) {
 	ui.Row(c).Key("mini-drag").FillWidth().Padding(space.Px8, space.Px8, space.None, space.Px16).AlignItems(ui.Center).
 		Children(func() {
 			typo.Mono(ui.Text(c, "PUDMUSIC · MINI")).FontSize(11).LetterSpacing(11 * 0.14).
 				TextColor(p.Text3).SingleLine()
 			ui.Spacer(c).Grow(1)
+			modeText, modeTip := "极简条", "切换到极简条模式"
+			if s.miniCompact {
+				modeText, modeTip = "卡片态", "切换到卡片与卷帘歌词模式"
+			}
+			pill := ui.ButtonBase(c).Key("mini-mode-toggle").Size(52, 24).
+				Margin(space.None, space.Px4, space.None, space.None).Radius(tok.R6).Border(1, p.Line).
+				AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
+				FocusRing(false).Label(modeText)
+			pillBg := p.Surface2
+			if pill.Hovered() {
+				pillBg = p.Hover
+			}
+			pill = pill.Background(pillBg)
+			pill.Children(func() {
+				ui.Text(c, modeText).FontSize(11).FontWeight(500).TextColor(p.Text2).SingleLine()
+			})
+			if s.withTip(c, pill, modeTip).Clicked() {
+				s.setMiniCompact(!s.miniCompact)
+			}
 			// 回到主窗口：迷你 ↔ 主窗口是同一个开关的两头，图标说的是那件事。
 			if s.withTip(c, pud.IconBtn(c, "mini-back", "expand", "切换mini/完整模式", pud.IconOpts{Size: 16}),
 				"关掉迷你播放器，回到主窗口").Clicked() {
 				if s.toggleMini != nil {
 					s.toggleMini()
 				}
+			}
+		})
+}
+
+// viewMiniCompact 是极简条形态（单行 36×36 封面 + 歌名/歌手 + 播放/暂停键 + 底部 3px 点缀色进度条）。
+func (s *Shell) viewMiniCompact(c *ui.Context, st app.State, p tok.Palette) {
+	ui.Row(c).Key("mini-compact-body").FillWidth().Height(miniCompactBodyH).
+		Padding(space.Px8, space.Px16).Gap(space.Px10).AlignItems(ui.Center).
+		Children(func() {
+			ui.Box(c).Key("mini-compact-cover").Size(miniCompactCover, miniCompactCover).
+				Radius(tok.R8).Background(p.Surface2).Clip().Shrink(0).
+				Children(func() {
+					if st.CoverURL == "" {
+						return
+					}
+					imgcache.ViewTitled(c, s.images, st.CoverURL, st.Title, miniCompactCover, miniCompactCover)
+				})
+			ui.Column(c).Key("mini-compact-info").Grow(1).MinWidth(0).Gap(space.Px2).Children(func() {
+				title := tclean.Clean(st.Title).Title
+				col := p.Text
+				if !st.HasTrack {
+					title = nothingPlaying.Title
+					col = p.Text2
+				}
+				ui.Text(c, title).Key("mini-compact-title").FontSize(scale.Font(c, scale.Size13)).
+					FontWeight(miniTitleWeight).MaxLines(1).Ellipsis("…").TextColor(col)
+				if st.Artist != "" {
+					ui.Text(c, st.Artist).Key("mini-compact-artist").FontSize(scale.Font(c, scale.Size11)).
+						MaxLines(1).Ellipsis("…").TextColor(p.Text3)
+				}
+			})
+			name := "play"
+			if st.Playing {
+				name = "pause"
+			}
+			b := ui.ButtonBase(c).Key("mini-compact-play").Size(miniCompactPlayBtn, miniCompactPlayBtn).
+				Radius(miniCompactPlayBtn / 2).Background(p.PrimaryBg).
+				AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
+				Label(transportLabel(st.Playing)).Disabled(!st.HasTrack && !st.Playing)
+			if b.IsDisabled() {
+				b = b.Opacity(0.35)
+			}
+			b.Children(func() {
+				g := ui.Icon(c, pud.Icon(name)).FontSize(14).TextColor(p.PrimaryFg)
+				scaleTo := float32(1)
+				if b.Pressed() && !b.IsDisabled() {
+					scaleTo = 0.94
+				}
+				g.AnimatePose(ui.Pose{Scale: scaleTo}, ui.Animation{Duration: motion.Fast, Ease: motion.EaseOut})
+			})
+			b = s.withLoadHalo(c, b, st, miniCompactPlayBtn, st.HasTrack)
+			if b.Clicked() {
+				s.runShortcut("togglePlay")
+			}
+		})
+
+	frac := float32(0)
+	if st.Duration > 0 {
+		frac = min(max(float32(st.Position)/float32(st.Duration), 0), 1)
+	}
+	rail, fill := p.Line, p.Accent
+	ui.Box(c).Key("mini-compact-progress").FillWidth().Height(miniCompactProgH).
+		Draw(func(pt *ui.Painter, r ui.Rect) {
+			pt.Fill(r, rail, 0)
+			if frac > 0 {
+				pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * frac, H: r.H}, fill, 0)
 			}
 		})
 }
@@ -928,10 +1049,13 @@ func (s *Shell) viewMiniControls(c *ui.Context, st app.State, p tok.Palette, cur
 			if st.HasTrack && s.app.Likeable() {
 				faved := s.playingFavorite()
 				name, label := "heart", "喜欢"
+				opts := pud.IconOpts{}
 				if faved {
 					name, label = "heart-on", "取消喜欢"
+					opts.Color = p.Heart
+					opts.HoverColor = p.Heart
 				}
-				if pud.IconBtn(c, "mini-like", name, label, pud.IconOpts{On: faved}).Clicked() {
+				if pud.IconBtn(c, "mini-like", name, label, opts).Clicked() {
 					s.likeCurrentSet(!faved)
 				}
 			}
@@ -959,13 +1083,13 @@ func (s *Shell) viewMiniPlay(c *ui.Context, st app.State) {
 		name = "pause"
 	}
 	b := ui.ButtonBase(c).Key("mini-play").Size(miniPlayBtn, miniPlayBtn).Radius(miniPlayBtn / 2).
-		Background(p.Text).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
+		Background(p.PrimaryBg).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
 		Label(transportLabel(st.Playing)).Disabled(!st.HasTrack && !st.Playing)
 	if b.IsDisabled() {
 		b = b.Opacity(0.35)
 	}
 	b.Children(func() {
-		g := ui.Icon(c, pud.Icon(name)).FontSize(16).TextColor(p.Bg)
+		g := ui.Icon(c, pud.Icon(name)).FontSize(16).TextColor(p.PrimaryFg)
 		scaleTo := float32(1)
 		if b.Pressed() && !b.IsDisabled() {
 			scaleTo = 0.94

@@ -32,7 +32,7 @@ func TestTheTrayMenuHasThePlayerShape(t *testing.T) {
 	want := []string{
 		"没有在放", "---",
 		"播放", "上一曲", "下一曲", "---",
-		"显示/隐藏主窗口", "迷你播放器", "---",
+		"显示/隐藏主窗口", "迷你播放器", "开关桌面悬浮歌词", "锁定/解锁桌面歌词", "---",
 		"设置", "退出程序",
 	}
 	if len(got) != len(want) {
@@ -112,7 +112,7 @@ func TestTheTrayCommandsRunTheCommand(t *testing.T) {
 	s.onShortcut = func(id string) { fired = append(fired, id) }
 
 	m := s.trayMenu()
-	for _, id := range []string{"togglePlay", "prev", "next"} {
+	for _, id := range []string{"togglePlay", "prev", "next", "toggleDesktopLyrics", "toggleDesktopLyricsLock"} {
 		it := m.ItemByID(trayCommandIDPrefix + id)
 		if it == nil {
 			t.Fatalf("状态栏菜单里没有命令 %q 那一项", id)
@@ -120,7 +120,7 @@ func TestTheTrayCommandsRunTheCommand(t *testing.T) {
 		it.Click(it, nil)
 	}
 
-	want := []string{"togglePlay", "prev", "next"}
+	want := []string{"togglePlay", "prev", "next", "toggleDesktopLyrics", "toggleDesktopLyricsLock"}
 	if len(fired) != len(want) {
 		t.Fatalf("点了三项，命令入口被调了 %d 次（%v），want %d 次（%v）", len(fired), fired, len(want), want)
 	}

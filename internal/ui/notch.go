@@ -347,11 +347,11 @@ func (s *Shell) notchSetEnabled(on bool) {
 	s.watchNotch()
 }
 
-// syncNotchPlayer 把设置里的开关同步到刘海窗口。
+// syncNotchPlayer 把设置里的开关同步到伴生窗口（桌面悬浮歌词 + macOS 刘海窗口）。
 //
-// 刘海外壳在 macOS 启动时就会创建；设置页和菜单只改设置，实际的
-// ShowInactive / Hide 统一从这里落到窗口，避免入口之间各做一半。
+// 桌面悬浮歌词在所有平台都可用，因此先同步桌面歌词，再按平台决定是否同步刘海窗。
 func (s *Shell) syncNotchPlayer() {
+	s.syncDesktopLyricsWindow()
 	if !notchSupported() {
 		return
 	}
@@ -837,11 +837,10 @@ func b2f(b bool) float32 {
 const notchTitleWeight = 600
 
 var (
-	// notchText2 是刘海的次要字色（歌手、进度读数、空闲 / 引导的副句）。
-	notchText2 = ui.Hex("#A6A8AE")
-	// notchModeOff 是传输行两端随机 / 循环键没开着时的暗灰
-	// （原型 update-notch.html:103 `.transport .secondary { color: #66676d }`）。
-	notchModeOff = ui.Hex("#66676D")
+	// notchText2 是刘海的次要字色（歌手、进度读数、空闲 / 引导的副句），对齐 Acoustic Studio 深色次要字。
+	notchText2 = tok.Full.Text2
+	// notchModeOff 是传输行两端随机 / 循环键没开着时的暗灰，对齐 Acoustic Studio 深色第三级字色。
+	notchModeOff = tok.Full.Text3
 )
 
 // viewNotchWings 是刘海的两翼：左翼 20×20 的封面（圆角 4），
@@ -998,11 +997,14 @@ func (s *Shell) viewNotchCardMain(c *ui.Context, st app.State) {
 			if s.app.Likeable() {
 				faved := s.playingFavorite()
 				name, label := "heart", "喜欢"
+				opts := pud.IconOpts{Color: tok.Full.Text, HoverColor: tok.Full.Text}
 				if faved {
 					name, label = "heart-on", "取消喜欢"
+					heart := tok.OfFull(c.Theme()).Heart
+					opts.Color = heart
+					opts.HoverColor = heart
 				}
-				if pud.IconBtn(c, "notch-like", name, label, pud.IconOpts{
-					Color: tok.Full.Text, HoverColor: tok.Full.Text, On: faved}).Clicked() {
+				if pud.IconBtn(c, "notch-like", name, label, opts).Clicked() {
 					s.likeCurrentSet(!faved)
 				}
 			}
@@ -1150,17 +1152,30 @@ func (s *Shell) notchSetMode(m app.PlayMode) {
 	s.refreshMenuChecked(s.app.Snapshot())
 }
 
-// viewNotchPlay 是展开卡上那一枚播放 / 暂停键：传输行里最醒目的那一枚
-// （图形 24，比旁边两枚 22、两端两枚 18 都大——传输行里最大的一个），
-// 取流时外面绕那一圈光（票 #271）。
+// viewNotchPlay 是展开卡上那一枚播放 / 暂停键：对齐原型 `.notch-sim` 高对比纯白圆按钮
+// （34×34 实心圆，纯白底 `tok.Full.PlayBg` + 深黑图标 `tok.Full.PlayInk`），取流时外面绕光圈。
 func (s *Shell) viewNotchPlay(c *ui.Context, st app.State, ink ui.Color) {
+	_ = ink
+	const notchPlayBtn = 34
 	name := "play"
 	if st.Playing {
 		name = "pause"
 	}
-	b := pud.IconBtn(c, "notch-play", name, transportLabel(st.Playing), pud.IconOpts{Color: ink, Size: 24}).
-		Disabled(!st.HasTrack && !st.Playing)
-	b = s.withLoadHalo(c, b, st, tok.IconHit, st.HasTrack)
+	b := ui.ButtonBase(c).Key("notch-play").Size(notchPlayBtn, notchPlayBtn).Radius(notchPlayBtn / 2).
+		Background(tok.Full.PlayBg).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
+		FocusRing(false).Label(transportLabel(st.Playing)).Disabled(!st.HasTrack && !st.Playing)
+	if b.IsDisabled() {
+		b = b.Opacity(0.35)
+	}
+	b.Children(func() {
+		g := ui.Icon(c, pud.Icon(name)).FontSize(16).TextColor(tok.Full.PlayInk)
+		scaleTo := float32(1)
+		if b.Pressed() && !b.IsDisabled() {
+			scaleTo = 0.94
+		}
+		g.AnimatePose(ui.Pose{Scale: scaleTo}, ui.Animation{Duration: motion.Fast, Ease: motion.EaseOut})
+	})
+	b = s.withLoadHalo(c, b, st, notchPlayBtn, st.HasTrack)
 	if b.Clicked() {
 		s.runShortcut("togglePlay")
 	}

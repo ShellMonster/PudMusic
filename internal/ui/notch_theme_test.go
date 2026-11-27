@@ -26,7 +26,7 @@ func notchNear(got color.RGBA, want mygoui.Color, tol int) bool {
 }
 
 // TestNotchControlsKeepTheDarkPaletteUnderLightTheme 锁住：浅色主题下，刘海的
-// 进度条轨道 #3a3a3e / 走过的一段 #ecebe8，图标键悬停是深色那档 hover 底，
+// 进度条轨道与 Studio Neutral 深色点缀色填充（#38BDF8）、图标键悬停是深色那档 hover 底，
 // 开着的模式键是深色档的 accent-text。
 func TestNotchControlsKeepTheDarkPaletteUnderLightTheme(t *testing.T) {
 	n, _ := newNotchShellWith(t, app.Settings{ThemeMode: app.ThemeModeLight})

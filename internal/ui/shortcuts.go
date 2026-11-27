@@ -134,6 +134,9 @@ var shiftedShortcuts = []struct{ id, key string }{
 	// ⌘W 又是「关闭窗口」（文件栏的 `RoleClose`）——两个裸的候选键都
 	// 归系统/菜单所有，而菜单的加速键**先于窗口**拿到那个键。⇧⌘H 没人占。
 	{"toggleMainWindow", "H"},
+	// ⌘D 已归「收藏当前歌曲」，桌面悬浮歌词让开为 ⇧⌘D / ⇧⌘L。
+	{"toggleDesktopLyrics", "D"},
+	{"toggleDesktopLyricsLock", "L"},
 }
 
 // inAppOnlyShortcuts 是只登记在应用内、没有全局那一半的命令：id 和默认键。
@@ -158,16 +161,18 @@ var inAppOnlyShortcuts = []struct{ id, key string }{
 // ⇒ 我们这边统一成「迷你」，而且**菜单项和设置页用同一个名字**
 // （同一个功能两个名字，用户会以为是两件事）。
 var defaultShortcutNames = map[string]string{
-	"togglePlay":      "播放/暂停",
-	"prev":            "上一首",
-	"next":            "下一首",
-	"volumeUp":        "音量加",
-	"volumeDown":      "音量减",
-	"toggleMiniMode":  "显示/隐藏迷你播放器",
-	"toggleNotchMode": "显示/隐藏刘海",
-	"seekBack":        "快退 5 秒",
-	"seekForward":     "快进 5 秒",
-	"commandPalette":  "命令面板",
+	"togglePlay":              "播放/暂停",
+	"prev":                    "上一首",
+	"next":                    "下一首",
+	"volumeUp":                "音量加",
+	"volumeDown":              "音量减",
+	"toggleMiniMode":          "显示/隐藏迷你播放器",
+	"toggleNotchMode":         "显示/隐藏刘海",
+	"toggleDesktopLyrics":     "开关桌面悬浮歌词",
+	"toggleDesktopLyricsLock": "锁定/解锁桌面歌词",
+	"seekBack":                "快退 5 秒",
+	"seekForward":             "快进 5 秒",
+	"commandPalette":          "命令面板",
 	// ⚠️ **「收藏当前歌曲」**：菜单那一项叫「添加到收藏夹…」是因为它开的是
 	// 一个弹窗（`menu.go` 的注释）；这里是命令的名字，说的是「这条命令做
 	// 什么」——和设置页同一栏里其它命令的口径一致（动词开头）。

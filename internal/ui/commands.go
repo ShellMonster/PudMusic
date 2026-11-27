@@ -85,6 +85,8 @@ var commandSpecs = []commandSpec{
 	{id: "next", name: "下一首"},
 	{id: "toggleMiniMode", name: "显示/隐藏迷你播放器"},
 	{id: "toggleNotchMode", name: "显示/隐藏刘海"},
+	{id: "toggleDesktopLyrics", name: "开关桌面悬浮歌词"},
+	{id: "toggleDesktopLyricsLock", name: "锁定/解锁桌面歌词"},
 	{id: "seekBack", name: "快退 5 秒"},
 	{id: "seekForward", name: "快进 5 秒"},
 	{id: "volumeUp", name: "音量加"},

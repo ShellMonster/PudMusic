@@ -36,6 +36,8 @@ func TestTheShortcutDefaultsAreStable(t *testing.T) {
 		// ⌘N 在 macOS 上是「新建窗口」，让开 ⇧⌘N（同上面 ⌘M / ⌘H 的理由）。
 		{"toggleNotchMode", "显示/隐藏刘海", "CommandOrControl+Shift+N", "CommandOrControl+Alt+Shift+N"},
 		{"toggleMainWindow", "显示/隐藏主窗口", "CommandOrControl+Shift+H", "CommandOrControl+Alt+Shift+H"},
+		{"toggleDesktopLyrics", "开关桌面悬浮歌词", "CommandOrControl+Shift+D", "CommandOrControl+Alt+Shift+D"},
+		{"toggleDesktopLyricsLock", "锁定/解锁桌面歌词", "CommandOrControl+Shift+L", "CommandOrControl+Alt+Shift+L"},
 	}
 	// 我们自己补的三条（快退 / 快进 / 打开播放队列抽屉）只在应用内那一列，
 	// 排在全局那一列的后面；全局那一列仍然只有应用内那一列的前面那几条。
@@ -46,9 +48,9 @@ func TestTheShortcutDefaultsAreStable(t *testing.T) {
 		checkShortcut(t, "应用内", got.Shortcuts[i], w.id, w.name, w.in)
 		checkShortcut(t, "全局", got.GlobalShortcuts[i], w.id, w.name, w.global)
 	}
-	checkShortcut(t, "应用内", got.Shortcuts[11], "seekBack", "快退 5 秒", "Shift+Left")
-	checkShortcut(t, "应用内", got.Shortcuts[12], "seekForward", "快进 5 秒", "Shift+Right")
-	checkShortcut(t, "应用内", got.Shortcuts[13], "toggleQueueDrawer", "打开播放队列抽屉", "CommandOrControl+Q")
+	checkShortcut(t, "应用内", got.Shortcuts[len(want)], "seekBack", "快退 5 秒", "Shift+Left")
+	checkShortcut(t, "应用内", got.Shortcuts[len(want)+1], "seekForward", "快进 5 秒", "Shift+Right")
+	checkShortcut(t, "应用内", got.Shortcuts[len(want)+2], "toggleQueueDrawer", "打开播放队列抽屉", "CommandOrControl+Q")
 	for _, g := range got.GlobalShortcuts {
 		if g.ID == "seekBack" || g.ID == "seekForward" || g.ID == "toggleQueueDrawer" {
 			t.Errorf("「%s」不该有全局那一半（⌘⌥ 加方向键要留给别的应用；抽屉在窗口后面看不见）", g.ID)

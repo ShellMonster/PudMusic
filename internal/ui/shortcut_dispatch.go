@@ -166,6 +166,10 @@ func (s *Shell) runShortcut(id string) {
 		s.toggleMiniPlayer()
 	case "toggleNotchMode":
 		s.toggleNotchPlayer()
+	case "toggleDesktopLyrics":
+		s.toggleDesktopLyrics()
+	case "toggleDesktopLyricsLock":
+		s.toggleDesktopLyricsLock()
 	case "commandPalette":
 		s.toggleCommandPalette()
 	case "favoriteCurrent":

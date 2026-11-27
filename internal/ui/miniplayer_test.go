@@ -85,10 +85,9 @@ func TestTheMiniWindowIsAtThePrototypeNumbers(t *testing.T) {
 	// 所以断的是**下限**，而 `DisableResize` 一旦回来就会红——它正是那条让下限失效
 	// 的路（顺带把上限也拿走了，那一条同样量不到：上限是 Cocoa 的行为，无头环境
 	// 里没有真窗）。
-	if opts.MinWidth != biuWidth || opts.MinHeight != biuHeight {
-		t.Errorf("最小尺寸是 %d×%d，want %d×%d：用户能把这个窗口拖到比设计尺寸更小，"+
-			"而那三行控件会被裁掉（`DisableResize` 那条路走不得，见上面那段注释）",
-			opts.MinWidth, opts.MinHeight, biuWidth, biuHeight)
+	if opts.MinWidth != biuWidth || opts.MinHeight != miniCompactHeight {
+		t.Errorf("最小尺寸是 %d×%d，want %d×%d（允许缩到极简条高度，同时避免裁掉控件）",
+			opts.MinWidth, opts.MinHeight, biuWidth, miniCompactHeight)
 	}
 	if opts.DisableResize {
 		t.Error("又装回 DisableResize 了：那样 `isZoomed` 恒为真，`StateKey` 一条都存不下来，" +
@@ -201,7 +200,7 @@ func TestTheMiniCardCoversTheWindow(t *testing.T) {
 	tt := miniTester(s)
 
 	img := snapshot(tt)
-	surface := tok.Of(BuildTheme(s.app.SettingsSnapshot(), false)).Surface
+	surface := tok.Of(BuildTheme(s.app.SettingsSnapshot(), false)).BgElevated
 	// ⚠️ **底是不透明的 surface**（原型 `.mini`，`miniPanelAlpha` = 1，T8）。判据仍是
 	// 「落在 Surface 亮度那一档里」，而不是逐通道逐色阶对死。
 	wantLum := 0.299*float64(surface.R) + 0.587*float64(surface.G) + 0.114*float64(surface.B)
