@@ -100,7 +100,7 @@ func TestWindowShowsPlayBar(t *testing.T) {
 	// 无障碍名字说的是**按下去会发生什么**（静音 / 取消静音），和上游
 	// `music-volume` 的 `aria-label={isMuted ? "取消静音" : "静音"}` 一样。
 	// 真的那根音量滑块在浮层里，浮层关着的时候不在画面上。
-	for _, want := range []string{"播放", "静音", "播放进度"} {
+	for _, want := range []string{"播放", "静音", "播放进度", "倍速与定时", "音质与均衡器"} {
 		if _, ok := h.tt.Find(want); !ok {
 			t.Errorf("画面上找不到 %q，文字有 %q", want, h.tt.Texts())
 		}
@@ -270,17 +270,17 @@ func TestRenderPlayBarShots(t *testing.T) {
 	save(t, dir, "05-error.png", h.tt)
 }
 
-// TestVolumeSliderDrivesTheApp 盯播放条右边那根行内音量滑块（原型 `.vol`，96 宽）真的在调音量。
+// TestVolumeSliderDrivesTheApp 盯播放坞右边那根行内音量滑块（原型 `.vol-slider`，76 宽）真的在调音量。
 func TestVolumeSliderDrivesTheApp(t *testing.T) {
-	h := newWideHarness(t) // 静音 / 音量 / 模式只在窗口 > 1024 时摆
+	h := newWideHarness(t)
 	h.open(t)
 
 	bar, ok := h.tt.Find("音量")
 	if !ok {
 		t.Fatalf("播放条上找不到那根音量滑块，文字有 %q", h.tt.Texts())
 	}
-	if bar.W != 96 {
-		t.Errorf("音量滑块宽 %.0f，原型 `.vol` 是 96", bar.W)
+	if bar.W != 76 {
+		t.Errorf("音量滑块宽 %.0f，原型 `.vol-slider` 是 76", bar.W)
 	}
 	// 横滑块：按在最左边就是 0。
 	h.tt.Press(bar.X+1, bar.Y+bar.H/2)
@@ -292,21 +292,10 @@ func TestVolumeSliderDrivesTheApp(t *testing.T) {
 	}
 }
 
-// TestThePlayBarRightRowFollowsBiuOrder 钉住右边那一组的次序。
-//
-// 票 #127 的验收原话：「右侧控件顺序照 Biu：**模式 / 下载 / 队列 / 音量 / 倍速**」。
-// 抄的是 `biu/src/layout/playbar/right/index.tsx:14-18` 那一行的顺序。
-//
-// ⚠️ **断的是横向位置，不是「这几个键都在」**：五个键都在而次序不对，这条会全绿
-// ——而「次序」恰恰是这一票要的东西（用户按的是肌肉记忆，不是读出来的清单）。
-// 所以逐对比的是「右边那个的左边沿 > 左边那个的右边沿」。
-//
-// ⚠️ **「加歌」不算在内**：它是本应用多出来的一枚（上游把选本地音乐放在侧栏菜单
-// 里），摆在最后一格。把它也算进次序的话，这条就在给一个上游没有的东西定规矩。
+// TestThePlayBarRightRowFollowsBiuOrder 钉住右边那一组的横向顺序。
 func TestThePlayBarRightRowFollowsBiuOrder(t *testing.T) {
-	// 原型 `renderBar` 右列的次序：音质角标 → 倍速 → （分集）→ 下载 → 歌词 → 队列 → 静音 → 音量。
-	// 「加歌」「音量浮层」原型里没有，已删。
-	want := []string{"音质：320K", "播放速率", "下载当前歌曲", "歌词", "播放列表"}
+	// 原型 `.dock-right` 的次序：音质·EQ 药丸 → 静音 → 音量滑块 → （分集）→ 下载 → 歌词 → （评论）→ 队列。
+	want := []string{"音质：320K", "静音", "音量", "下载当前歌曲", "歌词", "播放列表"}
 
 	tt, _ := metaBarTester(t, fullBarState(), 1200)
 
@@ -323,12 +312,6 @@ func TestThePlayBarRightRowFollowsBiuOrder(t *testing.T) {
 		ordered = append(ordered, r)
 		names = append(names, label)
 	}
-	vol, ok := volumeKeyOnTheBar(tt)
-	if !ok {
-		t.Fatalf("播放条右边那一组里没有静音键，文字有 %q", tt.Texts())
-	}
-	ordered = append(ordered, vol)
-	names = append(names, "静音")
 
 	for i := 1; i < len(ordered); i++ {
 		if ordered[i].X <= ordered[i-1].X {

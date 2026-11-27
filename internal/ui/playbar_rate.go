@@ -42,11 +42,14 @@ const (
 	rateBtnW = 44
 )
 
-// rateLabel 是按钮上写的那几个字：`1x` / `1.25x` / `0.5x`。
+// rateLabel 是倍速档位写的那几个字：`1×` / `1.25×` / `0.5×`。
 //
-// 用 'g' 最短表示而不是写死小数位：Biu 那边是 JS 的 `${rate}x`，也就是
-// `1` 而不是 `1.00`、`2` 而不是 `2.00`。两边按钮上的字要是一模一样，用户来回
-// 切应用才不会觉得「这个怎么少了两位」。
+// 用 'g' 最短表示而不是写死小数位：1 而不是 1.00、2 而不是 2.00。
 func rateLabel(r float64) string {
 	return strconv.FormatFloat(r, 'g', -1, 64) + "×"
+}
+
+// rateBadgeLabel 是倍速与定时合并按钮右上角小徽章的紧凑文案（原型 `1.25x`）。
+func rateBadgeLabel(r float64) string {
+	return strconv.FormatFloat(r, 'g', -1, 64) + "x"
 }

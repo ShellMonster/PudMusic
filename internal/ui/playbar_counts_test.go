@@ -498,24 +498,15 @@ func TestTheCountDoesNotTouchTheProgressBar(t *testing.T) {
 			if !ok {
 				t.Fatalf("宽度 %d：画面上找不到进度条，文字有 %q", width, tt.Texts())
 			}
-			// 那一枚键的右沿：评论键是第三段的**最后一枚**。
 			key, ok := tt.Find("评论")
 			if !ok {
 				t.Fatalf("宽度 %d：画面上找不到评论键，文字有 %q", width, tt.Texts())
 			}
-			gap := bar.X - (key.X + key.W)
-			if gap < 0 {
-				t.Errorf("宽度 %d：第三段那一整段的右沿在 %.2f，而进度行从 %.2f 开始——"+
-					"它们碰上了（而撞上去的后果是**点不动**，票 #216）",
-					width, key.X+key.W, bar.X)
-			}
-			// 🔴 **门槛是 5**：票 #701 的验收线照旧（赞 / 收藏两枚键去掉之后
-			// 余量更大——门槛留着是怕下一个人把数字挪回行内、左列重新撞上滑块，
-			// 票 #216 那个坑）。
-			if gap < 5 {
-				t.Errorf("宽度 %d：第三段离进度行只剩 %.2f 像素——"+
-					"余量不够，换一个字体就撞上去了（票 #216 那个坑：点不动，"+
-					"而画面上看不出坏了）", width, gap)
+			// 顶部通栏进度条占据播放坞顶缘 12px，评论键位于右列垂直居中（y=20..52），纵向留有清晰安全间距。
+			vGap := key.Y - (bar.Y + bar.H)
+			if vGap < 5 {
+				t.Errorf("宽度 %d：顶部进度条下沿 %.2f 与评论键上沿 %.2f 间距只有 %.2f（want ≥ 5）",
+					width, bar.Y+bar.H, key.Y, vGap)
 			}
 		})
 	}

@@ -392,3 +392,133 @@ func fullEQSlider(c *ui.Context, key string, v *float64) ui.Element {
 	})
 	return s
 }
+
+// ---- 底部播放坞音质与均衡器弹层里的 10 段均衡器区块（原型 `#pop-audio` `.eq-grid`）----
+//
+// 与设置页（`eqPanelContent`）、满屏弹层（`fullEQContent`）共享同一份预设名单、
+// 增益格式化和写回入口（`applyEQSelect` / `applyEQBand`），避免多套 EQ 状态来源。
+
+const dockEQSliderH = 96.0
+
+// dockEQSection 画底部播放坞统一声学弹层里的均衡器区块：标题 + 预设快选胶囊 + 10 段竖滑杆。
+func (s *Shell) dockEQSection(c *ui.Context) {
+	p := tok.Of(c.Theme())
+	st := s.app.SettingsSnapshot()
+	ro := s.app.SettingsReadOnly()
+	gains := st.EQGains()
+	cur := eqCurrentSelectValue(st)
+	eqOn := !audio.EQFlat(gains)
+
+	// 标题行：「十段均衡器（EQ）」+「恢复平直」（非平直时显示）。
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Margin(space.None, space.None, space.Px8, space.None).Children(func() {
+		ui.Text(c, "十段均衡器（EQ）").FontSize(scale.Font(c, scale.Size12)).FontWeight(700).TextColor(p.Text2).SingleLine()
+		if eqOn {
+			reset := ui.ButtonBase(c).Key("dock:eq:reset").Label("恢复平直").
+				Height(22).PaddingX(space.Px8).Radius(tok.R6).AlignItems(ui.Center).Disabled(ro)
+			if reset.Hovered() && !ro {
+				reset = reset.Background(p.Hover)
+			}
+			reset.Children(func() {
+				ui.Text(c, "恢复平直").FontSize(scale.Font(c, scale.Size11)).FontWeight(600).TextColor(p.AccentText).SingleLine()
+			})
+			if reset.Clicked() {
+				s.applyEQSelect(st, audio.EQPresets[0].ID)
+			}
+		}
+	})
+
+	// 预设快选胶囊：内置 6 套 + 已保存的自定义预设，单击即切。
+	ui.Row(c).FillWidth().Wrap().Gap(space.Px4).Margin(space.None, space.None, space.Px10, space.None).Children(func() {
+		for _, preset := range audio.EQPresets {
+			active := cur == preset.ID
+			s.dockEQPresetPill(c, "dock:eq:pre:"+preset.ID, preset.Name, preset.ID, active, ro, st)
+		}
+		for _, custom := range st.EQCustomPresets {
+			val := eqCustomPresetValue(custom.Name)
+			s.dockEQPresetPill(c, "dock:eq:pre:"+val, custom.Name, val, cur == val, ro, st)
+		}
+	})
+
+	// 10 段均衡器竖滑杆网格（原型 `.eq-grid`：dB 读数 / 96px 竖滑杆 / 频率标签）。
+	ui.Row(c).Key("dock:eq:bands").FillWidth().Gap(space.Px4).Padding(space.Px4, space.None, space.Px2, space.None).Children(func() {
+		for i := range gains {
+			band := i
+			ui.Column(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(space.Px4).Children(func() {
+				v := gains[band]
+				dbColor := p.Text3
+				if v != 0 {
+					dbColor = p.AccentText
+				}
+				ui.Text(c, eqGainLabel(v)).FontSize(scale.Size10).TextColor(dbColor).SingleLine()
+				sl := dockEQSlider(c, "dock:eq:band:"+strconv.Itoa(band), &v, ro).
+					Label("均衡器 " + strconv.FormatFloat(audio.EQBands[band], 'f', -1, 64) + " Hz")
+				if sl.Changed() {
+					s.applyEQBand(band, v)
+				}
+				ui.Text(c, eqBandLabels[band]).FontSize(scale.Size10).TextColor(p.Text2).SingleLine()
+			})
+		}
+	})
+}
+
+func (s *Shell) dockEQPresetPill(c *ui.Context, key, label, val string, active, ro bool, st app.Settings) {
+	p := tok.Of(c.Theme())
+	bg, fg, border := p.Surface2, p.Text2, ui.Color{}
+	b := ui.ButtonBase(c).Key(key).Label("均衡器预设 " + label).Height(24).PaddingX(space.Px8).Radius(tok.R6).
+		AlignItems(ui.Center).Justify(ui.Center).Disabled(ro)
+	switch {
+	case active:
+		bg, fg, border = p.AccentSoft, p.AccentText, p.AccentBorder
+	case b.Hovered() && !ro:
+		bg, fg = p.Hover, p.Text
+	}
+	b = b.Background(bg)
+	if border.A != 0 {
+		b = b.Border(1, border)
+	}
+	b.Children(func() {
+		w := 500
+		if active {
+			w = 700
+		}
+		ui.Text(c, label).FontSize(scale.Font(c, scale.Size11)).FontWeight(w).TextColor(fg).SingleLine()
+	})
+	if b.Clicked() {
+		s.applyEQSelect(st, val)
+	}
+}
+
+// dockEQSlider 是底部播放坞弹层里的单段竖滑杆（高 96，轨道 3.5，12px 圆形旋钮）。
+func dockEQSlider(c *ui.Context, key string, v *float64, ro bool) ui.Element {
+	p := tok.Of(c.Theme())
+	const thumb float32 = 12
+	s := ui.SliderBase(c.Key(key), v, audio.EQGainMin, audio.EQGainMax).
+		Label(key).Step(audio.EQGainStep).Vertical().Disabled(ro).FocusRing(false).
+		Size(20, dockEQSliderH).PaddingY(thumb / 2)
+	focus := s.FocusVisible()
+	s.Draw(func(pp *ui.Painter, r ui.Rect) {
+		const trackW float32 = 3.5
+		tx := r.X + (r.W-trackW)/2
+		track := ui.Rect{X: tx, Y: r.Y + thumb/2, W: trackW, H: r.H - thumb}
+		pp.Fill(track, p.LineStrong, trackW/2)
+		// 中线 0dB 刻度点
+		midY := track.Y + track.H/2
+		pp.Fill(ui.Rect{X: tx - 2, Y: midY - 0.5, W: trackW + 4, H: 1}, p.LineStrong, 0)
+
+		at := float32((*v - audio.EQGainMin) / (audio.EQGainMax - audio.EQGainMin))
+		at = max(0, min(1, at))
+		cy := track.Y + track.H*(1-at)
+		if cy < midY {
+			pp.Fill(ui.Rect{X: tx, Y: cy, W: trackW, H: midY - cy}, p.Accent, trackW/2)
+		} else if cy > midY {
+			pp.Fill(ui.Rect{X: tx, Y: midY, W: trackW, H: cy - midY}, p.Accent, trackW/2)
+		}
+		knob := ui.Rect{X: r.X + (r.W-thumb)/2, Y: cy - thumb/2, W: thumb, H: thumb}
+		pp.Fill(knob, p.Accent, thumb/2)
+		pp.Stroke(knob, p.BgElevated, thumb/2, 1.5)
+		if focus {
+			pp.FocusRing(knob, [4]float32{thumb / 2, thumb / 2, thumb / 2, thumb / 2})
+		}
+	})
+	return s
+}

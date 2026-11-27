@@ -336,7 +336,7 @@ func countBadge(c *ui.Context, n int64, _ ui.Color, dx float32) {
 		Attach(ui.AnchorTopRight, ui.AnchorTopLeft).
 		Top(-badgeNotchOut).Right(badgeNotchBite).Translate(dx, 0).
 		Width(badgeW).Height(12).
-		Radius(tok.R6).Background(p.Side).Padding(space.Px1, space.Px2).
+		Radius(tok.R6).Background(p.BgElevated).Padding(space.Px1, space.Px2).
 		PassThrough().
 		Children(func() {
 			typo.Mono(ui.Text(c, t)).FontSize(8).FontWeight(600).LetterSpacing(-0.2).

@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/ShellMonster/PudMusic/internal/app"
-	"github.com/ShellMonster/PudMusic/internal/service/bili"
 	mygoui "github.com/egoist/mygo/ui"
 )
 
@@ -70,9 +69,9 @@ func TestTheLeftBlockIsThreeSegments(t *testing.T) {
 	if !ok {
 		t.Fatalf("画面上找不到歌名，文字有 %q", tt.Texts())
 	}
-	key, ok := findCommentsKey(tt)
+	key, ok := tt.Find("加入歌单")
 	if !ok {
-		t.Fatalf("画面上找不到评论键，文字有 %q", tt.Texts())
+		t.Fatalf("画面上找不到左列动作键「加入歌单」，文字有 %q", tt.Texts())
 	}
 
 	// ① 封面在歌名左边。
@@ -81,29 +80,21 @@ func TestTheLeftBlockIsThreeSegments(t *testing.T) {
 			"左边那一块的第一段是封面", cover.X, cover.X+cover.W, title.X)
 	}
 
-	// ② 评论键在文字列右边。
-	//
-	// ⚠️ **量的是「文字列的右沿」，不是歌名那一行的右沿**：歌名右边还有音质
-	// 徽章（28 宽 + 一道 6 的缝），而徽章是**跟着歌名**的。文字列的右沿要用
-	// UP 名那一行量——它是 `Grow(1)` 的，铺满整段（名字长了会被截断，但框还是
-	// 那一段那么宽）。
+	// ② 动作键在文字列右边。
 	owner, ok := tt.Find("一个非常非常非常非常非常非常长的 UP 主名字")
 	if !ok {
 		t.Fatalf("画面上找不到 UP 名，文字有 %q", tt.Texts())
 	}
 	if key.X < owner.X+owner.W {
-		t.Errorf("评论键在 x=%.1f，而文字列的右沿在 %.1f——"+
-			"它在文字列**下面**（改之前那一行），而上游是**右边**",
+		t.Errorf("左列动作键在 x=%.1f，而文字列的右沿在 %.1f——它该在文字列右边",
 			key.X, owner.X+owner.W)
 	}
 
-	// ③ 评论键和文字列在同一条水平线上（横排）。
+	// ③ 动作键和文字列在同一条水平线上（横排）。
 	midKey := key.Y + key.H/2
 	midOwner := owner.Y + owner.H/2
 	if widthGap(midKey-midOwner) > 20 {
-		t.Errorf("评论键的垂直中心在 y=%.1f，而文字列在 y=%.1f——"+
-			"它不在文字列那条水平线上（那是**竖排**，而上游那一段是 "+
-			"`flex items-center`（横排）", midKey, midOwner)
+		t.Errorf("左列动作键的垂直中心在 y=%.1f，而文字列在 y=%.1f——它不在同一条水平线上", midKey, midOwner)
 	}
 }
 
@@ -205,24 +196,15 @@ func TestTheQualityChipIsShortEnoughToSitNextToTheTitle(t *testing.T) {
 				Quality: full,
 			}, 1000)
 
-			// 原型 `.q-badge`：无损档写 `HI-RES`、杜比档写 `DOLBY`，其余写短码率。
-			want := bili.ChipLabel(full)
-			switch want {
-			case "无损":
-				want = "HI-RES"
-			case "杜比":
-				want = "DOLBY"
-			}
+			// 原型 `.audio-pill`：无损档写 `Hi-Res` / `FLAC`、杜比档写 `Dolby`，其余写码率或短名。
+			want := audioPillQualityText(app.State{Quality: full})
 			chip, ok := tt.Find(want)
 			if !ok {
-				t.Fatalf("画面上找不到徽章 %q，文字有 %q", want, tt.Texts())
+				t.Fatalf("画面上找不到音质标签 %q，文字有 %q", want, tt.Texts())
 			}
 			const maxChipW = 80
 			if chip.W > maxChipW {
-				t.Errorf("徽章 %q 是 %.1f 宽（上限 %d）——"+
-					"它和歌名挤在 76 宽的那一行里会被摊扁"+
-					"（实测全称那一档被摊到 13.8：一个字，点击区只剩 14 像素）",
-					bili.ChipLabel(full), chip.W, maxChipW)
+				t.Errorf("音质标签 %q 是 %.1f 宽（上限 %d）", want, chip.W, maxChipW)
 			}
 		})
 	}
@@ -248,10 +230,9 @@ func TestTheGapBetweenTheTitleAndTheOwnerName(t *testing.T) {
 		t.Fatalf("画面上找不到 UP 名，文字有 %q", tt.Texts())
 	}
 	got := owner.Y - (title.Y + title.H)
-	const want = 0 // 原型 `.np-text`：strong 和 .link 是上下两个块，中间没有 gap
+	const want = 2 // 新播放坞 `trackRowGap = space.Px2`
 	if widthGap(got-want) > 1 {
-		t.Errorf("歌名那一行的框底到 UP 名那一行的框顶是 %.1f，want %d——"+
-			"原型的 `.np-text` 没有行间缝", got, want)
+		t.Errorf("歌名那一行的框底到 UP 名那一行的框顶是 %.1f，want %d", got, want)
 	}
 }
 

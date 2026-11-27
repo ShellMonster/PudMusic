@@ -42,31 +42,26 @@ func rateBarTester(t *testing.T, width int) (*mygoui.Tester, *app.App, *Shell) {
 	return tt, a, b.s
 }
 
-// TestRateButtonShowsTheCurrentRate 盯按钮上的字就是当前倍率。
+// TestRateButtonShowsTheCurrentRate 盯非原速时「倍速与定时」按钮浮出对应迷你角标（1× 时隐藏角标）。
 func TestRateButtonShowsTheCurrentRate(t *testing.T) {
-	// 窗口 > 1024：≤ 1024 时这枚键按原型藏起来了（见 playbar_narrow_test.go）。
 	tt, a, _ := rateBarTester(t, pbWideW)
-	if !tt.HasText("1×") {
-		t.Fatalf("默认是原速，按钮上却不是「1×」：%q", tt.Texts())
+	if _, ok := tt.Find("倍速与定时"); !ok {
+		t.Fatalf("画面上找不到「倍速与定时」按钮：%q", tt.Texts())
+	}
+	if tt.HasText("1x") || tt.HasText("1×") {
+		t.Errorf("默认 1× 原速时不该显示迷你倍率角标：%q", tt.Texts())
 	}
 
 	for _, r := range []float64{0.5, 0.75, 1.25, 1.5, 1.75, 2} {
 		a.SetRate(r)
 		tt.Frame()
-		if want := rateLabel(r); !tt.HasText(want) {
-			t.Errorf("倍率是 %v，按钮上却是 %q：%q", r, want, tt.Texts())
+		if want := rateBadgeLabel(r); !tt.HasText(want) {
+			t.Errorf("倍率是 %v，按钮上缺迷你角标 %q：%q", r, want, tt.Texts())
 		}
 	}
 }
 
-// TestRateIsReadEveryFrame 盯读数是**每帧现读**的，不是按下时记下来的。
-//
-// 这一条钉的是「换歌之后不会回到 1×」：倍率是用户的一个设置（记在 App 上），
-// 新歌开好时套上去（见 `app.App.Open`）。界面上要是把按下那一刻的值缓存住，
-// 换歌之后按钮回到 1x 而声音是 1.5 倍——界面上唯一能看见倍速的地方说错了话。
-//
-// 做法和 `TestQualityBadgeFollowsTheRefresh` 一样：直接喂 State，只改闭包里
-// 那个变量，别的一律不动——这一条验的正是「喂进来的东西一变，画面就跟着变」。
+// TestRateIsReadEveryFrame 盯倍速读数每帧现读，换歌后保持不变、切回原速角标收起。
 func TestRateIsReadEveryFrame(t *testing.T) {
 	st := app.State{HasTrack: true, Title: "一首歌", Rate: 1}
 	b := newTestShell(t, at(pbWideW, coverWinH), withView(func(s *Shell) func(*mygoui.Context) {
@@ -79,50 +74,40 @@ func TestRateIsReadEveryFrame(t *testing.T) {
 	tt := b.tt
 
 	tt.Frame()
-	if !tt.HasText("1×") {
-		t.Fatalf("一开始就没有「1×」：%q", tt.Texts())
+	if tt.HasText("1.75x") {
+		t.Fatalf("初始原速时不应显示 1.75x：%q", tt.Texts())
 	}
 
 	st.Rate = 1.75
 	tt.Frame()
-	if !tt.HasText("1.75×") {
-		t.Fatalf("倍率没跟上：%q", tt.Texts())
+	if !tt.HasText("1.75x") {
+		t.Fatalf("倍率角标没跟上：%q", tt.Texts())
 	}
 
 	// 换歌那一帧：歌名、时长全变了，倍率不变。
 	st.Title, st.Duration = "换了一首", 3*60*1000*1000*1000
 	tt.Frame()
-	if !tt.HasText("1.75×") {
-		t.Errorf("换歌之后倍率按钮回到别的值了：%q", tt.Texts())
+	if !tt.HasText("1.75x") {
+		t.Errorf("换歌之后倍率角标丢了：%q", tt.Texts())
 	}
 
 	st.Rate = 1
 	tt.Frame()
-	if !tt.HasText("1×") {
-		t.Errorf("切回原速之后按钮上不是「1×」：%q", tt.Texts())
+	if tt.HasText("1.75x") {
+		t.Errorf("切回原速之后倍率角标没收起：%q", tt.Texts())
 	}
 }
 
-// TestRateMenuListsEveryStep 盯点开之后七档都在。
-//
-// 少一档就是「用户想用 1.5 倍，翻遍了浮层没有」；多一档就是界面上出现了算法
-// 不认的值，按下去被吸到别的档位上，而按钮写的又是吸过去的那个——用户完全
-// 不知道自己刚才按的到底是什么。
+// TestRateMenuListsEveryStep 盯点开「倍速与定时」合并弹层后七档倍速都在。
 func TestRateMenuListsEveryStep(t *testing.T) {
-	// 窗口 > 1024：≤ 1024 时这枚键按原型藏起来了（见 playbar_narrow_test.go）。
 	tt, _, _ := rateBarTester(t, pbWideW)
 
-	// 没点开时，浮层里的档位不该出现在画面上（按钮上的那一档当然在）。
-	before := map[string]bool{}
-	for _, r := range app.RateSteps {
-		before[rateLabel(r)] = tt.HasText(rateLabel(r))
-	}
-	if before[rateLabel(1.5)] || before[rateLabel(2)] {
+	if tt.HasText(rateLabel(1.5)) || tt.HasText(rateLabel(2)) {
 		t.Errorf("没点开就能在画面上看到浮层里的档位：%q", tt.Texts())
 	}
 
-	if err := tt.Click("播放速率"); err != nil {
-		t.Fatalf("点不开倍率按钮：%v（画面：%q）", err, tt.Texts())
+	if err := tt.Click("倍速与定时"); err != nil {
+		t.Fatalf("点不开倍速与定时按钮：%v（画面：%q）", err, tt.Texts())
 	}
 	for _, r := range app.RateSteps {
 		if !tt.HasText(rateLabel(r)) {
@@ -131,44 +116,33 @@ func TestRateMenuListsEveryStep(t *testing.T) {
 	}
 }
 
-// TestClickingAStepSetsTheRate 盯按档位之后状态真的改了、字也真的变了。
+// TestClickingAStepSetsTheRate 盯在合并弹层点按倍速档位后状态与迷你角标实时更新。
 func TestClickingAStepSetsTheRate(t *testing.T) {
-	// 窗口 > 1024：≤ 1024 时这枚键按原型藏起来了（见 playbar_narrow_test.go）。
-	tt, a, s := rateBarTester(t, pbWideW)
+	tt, a, _ := rateBarTester(t, pbWideW)
 
+	if err := tt.Click("倍速与定时"); err != nil {
+		t.Fatalf("点不开倍速与定时按钮：%v", err)
+	}
 	for _, r := range []float64{1.5, 0.5, 2, 1} {
-		if err := tt.Click("播放速率"); err != nil {
-			t.Fatalf("点不开倍率按钮：%v", err)
-		}
-		if err := tt.Click(rateLabel(r)); err != nil {
+		if err := tt.Click("播放速率 " + rateLabel(r)); err != nil {
 			t.Fatalf("点不了 %q：%v（画面：%q）", rateLabel(r), err, tt.Texts())
 		}
-		// 按钮上的字是 State 里的值，而 State 由 App 现读——所以这一句
-		// 断的是「界面点了 → App 改了 → 界面又读到了」。
 		if got := a.Snapshot().Rate; got != r {
 			t.Fatalf("按了 %q，App 里的倍率是 %v", rateLabel(r), got)
 		}
 		tt.Frame()
-		if want := rateLabel(r); !tt.HasText(want) {
-			t.Errorf("按了 %q，按钮上却是 %q：%q", rateLabel(r), want, tt.Texts())
-		}
-		// 选完即收：Biu 那边也是这样，见 viewRateMenu 的注释。
-		if s.rateOpen {
-			t.Errorf("按完 %q 浮层还开着", rateLabel(r))
+		if r != 1 {
+			if want := rateBadgeLabel(r); !tt.HasText(want) {
+				t.Errorf("按了 %q，按钮上缺迷你角标 %q：%q", rateLabel(r), want, tt.Texts())
+			}
 		}
 	}
 }
 
-// TestTheRateButtonDoesNotSquashTheTitle 盯多出来的 64px 没有把歌名挤没。
-//
-// 播放条是固定 76 高的一行，右边多一格就往左挤。挤掉的正是歌名——而歌名挤没了
-// 之后**界面看不出坏了**：字还在那儿，只是一个字一行、或者被裁掉半个。
+// TestTheRateButtonDoesNotSquashTheTitle 盯倍速与定时入口不挤压左侧歌名。
 func TestTheRateButtonDoesNotSquashTheTitle(t *testing.T) {
-	// 只量 > 1024 的几档：≤ 1024 时这枚键按原型藏起来了，不会再挤歌名（见 playbar_narrow_test.go）。
-	for _, width := range []int{1025, 1100, 1200, 1280} {
+	for _, width := range []int{900, 1025, 1100, 1200, 1280} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
-			// 这里要的是一根很长的歌名，喂 State 比真开一首文件省事得多
-			// （真开的话标题是文件名，短得挤不出问题）。
 			st := app.State{HasTrack: true, Title: "一首歌的名字很长很长很长很长", Rate: 1}
 			b := newTestShell(t, at(width, coverWinH), withView(func(s *Shell) func(*mygoui.Context) {
 				return func(c *mygoui.Context) {
@@ -192,8 +166,8 @@ func TestTheRateButtonDoesNotSquashTheTitle(t *testing.T) {
 				t.Errorf("宽度 %d：歌名（y=%.1f 高 %.1f）被 %.0f 高的播放条裁了",
 					width, title.Y, title.H, playbarHeight)
 			}
-			if !tt.HasText("1×") {
-				t.Errorf("宽度 %d：倍率按钮不见了：%q", width, tt.Texts())
+			if _, ok := tt.Find("倍速与定时"); !ok {
+				t.Errorf("宽度 %d：倍速与定时按钮不见了：%q", width, tt.Texts())
 			}
 		})
 	}
@@ -229,11 +203,11 @@ func TestRateMenuLabelsAreNotTruncated(t *testing.T) {
 	b := newTestShell(t, at(760, coverWinH), withView(func(s *Shell) func(*mygoui.Context) {
 		return func(c *mygoui.Context) {
 			s.wake.set(c)
-			s.viewRate(c, app.State{HasTrack: true, Title: "一首歌", Rate: 1.1})
+			s.viewRateSleep(c, app.State{HasTrack: true, Title: "一首歌", Rate: 1.1}, 760)
 
 		}
 	}))
-	b.s.rateOpen = true
+	b.s.sleepOpen = true
 	tt := b.tt
 	tt.Frame()
 

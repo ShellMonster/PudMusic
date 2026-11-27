@@ -14,17 +14,11 @@ import (
 	"testing"
 
 	"github.com/ShellMonster/PudMusic/internal/app"
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
 	mygoui "github.com/egoist/mygo/ui"
 )
 
 // TestTheProgressKnobShowsWithKeyboardFocus 钉「键盘 Tab 过去时旋钮要画」。
-//
-// 🔴 **这一条是被评审指出来的**：这一票把播放条的进度条改成「旋钮只在悬停或按下
-// 时画」，而**焦点圈是画在旋钮上的**（框架的 `paintKnob`：
-// `if focus { p.FocusRing(k, ...) }`）——于是 Tab 过去的时候**旋钮和焦点圈一起
-// 没了**，焦点在哪完全看不出来（改之前用框架的 `ui.Slider` 时两者都画着）。
-//
-// 判据：**Tab 过去之后，那一格里要出现旋钮**（主色的那一团）。
 func TestTheProgressKnobShowsWithKeyboardFocus(t *testing.T) {
 	tt, s := bottomBarTester(t, barState(), 1200, 320, false)
 
@@ -32,34 +26,21 @@ func TestTheProgressKnobShowsWithKeyboardFocus(t *testing.T) {
 	if !ok {
 		t.Fatalf("画面上找不到进度条，文字有 %q", tt.Texts())
 	}
-	a := BuildTheme(s.app.SettingsSnapshot(), false).Accent
-	accent := color.RGBA{R: a.R, G: a.G, B: a.B, A: a.A}
+	knobColor := rgb(tok.Of(BuildTheme(s.app.SettingsSnapshot(), false)).PrimaryBg)
 
-	// 指针不在进度条上（Tester 的指针在 (0,0)）——所以下面出现的旋钮只能是
-	// **焦点**带来的。
-	//
-	// ⚠️ **量的是「最宽的那一行」**：主色既是旋钮的颜色、也是**轨道填过的那一段**
-	// 的颜色（进度条上填过的那一段**悬停/有焦点时**是主色 ✗）。旋钮 16 宽、
-	// 轨道 4 宽——所以没画旋钮的时候最宽的一行只有 8 个主色像素。
-	//
-	// ⚠️ **没 Tab 的时候那一段是前景色**（票 #218：不悬停是前景色，悬停才主色），
-	// 所以这一档量到的其实是 **0** 个主色像素——比「8 个」还少。
-	if _, wide := widestInkRow(tt.Image(), bar, accent); wide > 12 {
-		t.Fatalf("还没 Tab 的时候进度条上就有 %d 宽的一行主色——旋钮不该在那儿", wide)
+	if _, wide := widestInkRow(tt.Image(), bar, knobColor); wide > 6 {
+		t.Fatalf("还没 Tab 的时候进度条上就有 %d 宽的一行旋钮色——旋钮不该在那儿", wide)
 	}
 
-	// 一路 Tab 到进度条上（焦点顺序取决于树，最多十二下）。
-	for i := 1; i <= 12; i++ {
+	// 一路 Tab 到进度条上（焦点顺序取决于树，最多二十下）。
+	for i := 1; i <= 20; i++ {
 		tt.Key(0, mygoui.KeyTab)
 		tt.Frame()
-		if _, wide := widestInkRow(tt.Image(), bar, accent); wide > 12 {
-			// 找到了：焦点落在进度条上，旋钮画出来了 ✓。
-			// 焦点圈跟旋钮是一起的（框架的 `paintKnob` 把它画在旋钮上），
-			// 所以旋钮在，焦点圈就在。
+		if _, wide := widestInkRow(tt.Image(), bar, knobColor); wide >= 8 {
 			return
 		}
 	}
-	t.Errorf("Tab 了 12 下，进度条上一直没画旋钮——键盘焦点落在那儿的时候它得画")
+	t.Errorf("Tab 了 20 下，进度条上一直没画旋钮——键盘焦点落在那儿的时候它得画")
 }
 
 // widestInkRow 找出 box 里「接近 want」的那些像素**最宽的一行**：哪一行、那一行

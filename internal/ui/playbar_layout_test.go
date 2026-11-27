@@ -162,34 +162,36 @@ func TestTheLeftColumnIsOneFifthOfTheBar(t *testing.T) {
 				t.Fatalf("画面上找不到歌名，文字有 %q", tt.Texts())
 			}
 
-			// 第三段有多宽：量画出来的评论键（赞 / 收藏两枚已经去掉了）。
-			// 这个 tester 背后是一个**空的 App**（`CommentsWorthAsking()` 为假），
-			// 评论键是条件摆的——不摆时第三段宽 0，那一道缝也让给歌名。
+			// 第三段有多宽：量画出来的左列动作区（喜欢心形 / 加入歌单 +）。
 			segLo, segHi := float32(1e9), float32(-1e9)
-			if r, ok := findCommentsKey(tt); ok {
-				segLo = min32(segLo, r.X)
-				segHi = max32(segHi, r.X+r.W)
+			for _, label := range []string{"喜欢", "取消喜欢", "加入歌单"} {
+				if r, ok := tt.Find(label); ok {
+					segLo = min32(segLo, r.X)
+					segHi = max32(segHi, r.X+r.W)
+				}
 			}
 			segW := segHi - segLo
 			if segHi < segLo {
-				segW = 0 // 评论键条件摆：不摆时第三段宽 0
+				segW = 0
 			}
 
-			got := title.W
-			// 原型 `.bar`：三列 `1fr 1.3fr 1fr`，缝 24，左右内边距 20；左列里是
-			// 封面 56 │ 缝 12 │ 歌名·UP 名（│ 缝 12 │ 评论——摆出来的时候，
-			// 缝跟着左列 Row 的 `space.Px12`）。
-			track := (float32(width) - playbarPadX*2 - 2*24) / 3.3
-			// ⚠️ **左列 Row 的缝是「子元素个数 − 1」道**（`viewTrackActions`
-			// 不摆任何东西时左列只有两个孩子）：评论键不摆时歌名只让出一道缝。
-			want := track - coverSize - 12 - segW
-			if segW > 0 {
-				want -= 12 // 第三段摆出来的时候，它和歌名之间还有一道缝
+			// 原型 `.player-dock`：三列 `1.25fr auto 1.25fr`，列缝 16，左右内边距 20。
+			// 中列自然宽 = 播放模式(32) + 上一首(32) + 播放(40) + 下一首(32) + 倍速定时(32) + 4×12 缝 = 216。
+			modeR, okM := tt.Find("播放模式")
+			moreR, okR := tt.Find("倍速与定时")
+			if !okM || !okR {
+				t.Fatalf("画面上找不到中列主控（mode=%v more=%v）", okM, okR)
 			}
-			if absFloat(got-want) > 1 {
+			centerW := (moreR.X + moreR.W) - modeR.X
+			track := (float32(width) - playbarPadX*2 - 2*16 - centerW) / 2
+			want := track - coverSize - coverGap - segW
+			if segW > 0 {
+				want -= coverGap
+			}
+			got := title.W
+			if absFloat(got-want) > 2 {
 				t.Errorf("歌名那一列只有 %.1f 宽，而它该是 %.1f——"+
-					"左边那一列是 1fr / 1.3fr / 1fr 里的第一份（原型 .bar），"+
-					"而它里面是三段（封面 │ 歌名·UP名 │ 那一排键）", got, want)
+					"左边那一列是 1.25fr / auto / 1.25fr 的对称左半（原型 .player-dock）", got, want)
 			}
 		})
 	}
@@ -264,12 +266,8 @@ func TestTheRightGroupHugsTheRightEdge(t *testing.T) {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			tt, _ := playbarTester(t, barState(), width, 0, false)
 
-			// 原型的右列最右是音量滑块（没有「加歌」）；窗口 ≤ 1024 时音量和静音藏起来，
-			// 最右是队列键（原型 index.html:938-939）。
-			lastKey := "音量"
-			if pbNarrow(float32(width)) {
-				lastKey = "播放列表"
-			}
+			// 原型 `.player-dock` 右列最右恒是队列键（播放列表）。
+			const lastKey = "播放列表"
 			last, ok := tt.Find(lastKey)
 			if !ok {
 				t.Fatalf("宽度 %d：画面上找不到「%s」那一枚，文字有 %q", width, lastKey, tt.Texts())
@@ -319,9 +317,9 @@ func TestThePlayKeyIsBigEnoughToHit(t *testing.T) {
 	if !ok {
 		t.Fatalf("画面上找不到「暂停」，文字有 %q", tt.Texts())
 	}
-	const wantBox = 44
+	const wantBox = 40
 	if d := absFloat(play.W-wantBox) + absFloat(play.H-wantBox); d > 2 {
-		t.Errorf("播放键的盒子是 %.1fx%.1f，原型是 44×44", play.W, play.H)
+		t.Errorf("播放键的盒子是 %.1fx%.1f，原型 `.play-main-btn` 是 40×40", play.W, play.H)
 	}
 	prev, ok := tt.Find("上一首")
 	if !ok {
@@ -333,7 +331,7 @@ func TestThePlayKeyIsBigEnoughToHit(t *testing.T) {
 
 	th := BuildTheme(s.app.SettingsSnapshot(), false)
 	pal := tok.Of(th)
-	accent, on := rgb(pal.Text), rgb(pal.Bg)
+	accent, on := rgb(pal.PrimaryBg), rgb(pal.PrimaryFg)
 	img := tt.Image()
 	var dx0, dx1, gx0, gx1, gy0, gy1 = 1 << 30, -1, 1 << 30, -1, 1 << 30, -1
 	for y := int(play.Y); y < int(play.Y+play.H); y++ {
@@ -346,8 +344,8 @@ func TestThePlayKeyIsBigEnoughToHit(t *testing.T) {
 			}
 		}
 	}
-	if dx1 < 0 || dx1-dx0+1 < 42 {
-		t.Fatalf("播放键上的圆只有 %d 宽（%d..%d）——原型是直径 44 的正文色实心圆", dx1-dx0+1, dx0, dx1)
+	if dx1 < 0 || dx1-dx0+1 < 38 {
+		t.Fatalf("播放键上的圆只有 %d 宽（%d..%d）——原型是直径 40 的 PrimaryBg 实心圆", dx1-dx0+1, dx0, dx1)
 	}
 	if gx1 < 0 {
 		t.Fatalf("播放键的圆里没有画出图形（找不到页面底色 %v）", on)
@@ -394,10 +392,10 @@ func TestThePlayKeyIsASolidAccentCircle(t *testing.T) {
 				}
 				th := BuildTheme(s.app.SettingsSnapshot(), dark)
 				pal := tok.Of(th)
-				bg, accent, on := rgb(th.Background), rgb(pal.Text), rgb(pal.Bg)
+				bg, accent, on := rgb(pal.BgElevated), rgb(pal.PrimaryBg), rgb(pal.PrimaryFg)
 
 				if got := playKeyEdge(tt, btn); !near(got, accent) {
-					t.Errorf("%q 的圆边缘是 %v，该是正文色 %v（原型 .play-btn）", label, got, accent)
+					t.Errorf("%q 的圆边缘是 %v，该是 PrimaryBg %v（原型 .play-main-btn）", label, got, accent)
 				}
 				x0, y0 := round32(btn.X), round32(btn.Y)
 				x1, y1 := x0+int(btn.W)-1, y0+int(btn.H)-1
@@ -533,11 +531,10 @@ func TestTheProgressKnobIsOnlyDrawnWhileHovered(t *testing.T) {
 				t.Fatalf("画面上找不到进度条，文字有 %q", tt.Texts())
 			}
 			knob := knobSpot(bar)
-			a := BuildTheme(s.app.SettingsSnapshot(), dark).Accent
-			accent := color.RGBA{R: a.R, G: a.G, B: a.B, A: a.A}
+			knobCol := rgb(tok.Of(BuildTheme(s.app.SettingsSnapshot(), dark)).PrimaryBg)
 
-			if n := nearPixels(tt.Image(), knob, accent); n != 0 {
-				t.Errorf("没有悬停的时候旋钮却画出来了（%v 那一块有 %d 个接近主色的像素）",
+			if n := nearPixels(tt.Image(), knob, knobCol); n != 0 {
+				t.Errorf("没有悬停的时候旋钮却画出来了（%v 那一块有 %d 个旋钮色像素）",
 					knob, n)
 			}
 
@@ -545,23 +542,18 @@ func TestTheProgressKnobIsOnlyDrawnWhileHovered(t *testing.T) {
 			tt.Move(bar.X+bar.W/2, bar.Y+bar.H/2)
 			tt.Frame()
 
-			if n := nearPixels(tt.Image(), knob, accent); n == 0 {
-				t.Errorf("悬停之后旋钮没有画出来（%v 那一块一个接近主色的像素都没有）", knob)
+			if n := nearPixels(tt.Image(), knob, knobCol); n == 0 {
+				t.Errorf("悬停之后旋钮没有画出来（%v 那一块一个旋钮色像素都没有）", knob)
 			}
 		})
 	}
 }
 
-// knobSpot 是旋钮该在的那一块。
-//
-// ⚠️ **位置是算出来的，不是量出来的**：滑块的左边沿是**边框框**（含内边距），
-// 而旋钮的中心在「内容框左边沿 + 半个旋钮」——内边距留的就是那半个旋钮
-// （框架的规矩，`coreSlider` 的 `PaddingX(kw / 2)`），于是旋钮的中心正好是
-// 「滑块左边沿 + 一个旋钮」。
+// knobSpot 是顶部通栏进度条在 0% 处 12px 旋钮所在区域。
 func knobSpot(bar mygoui.Rect) mygoui.Rect {
-	kw := knobHoverLook.knobW
+	kw := scrubberThumb
 	return mygoui.Rect{
-		X: bar.X + kw - kw/2,
+		X: bar.X,
 		Y: bar.Y + (bar.H-kw)/2,
 		W: kw, H: kw,
 	}

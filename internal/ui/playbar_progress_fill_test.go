@@ -25,11 +25,8 @@ import (
 	mygoui "github.com/egoist/mygo/ui"
 )
 
-// TestTheFilledPartOfTheProgressIsForegroundUntilHovered 断「填过的那一段」平时是
-// **前景色**、悬停才变**主色**。
-//
-// 🔴 **两档都要断，而且要断「另一档一个像素都没有」**：只断「前景色在」的话，
-// 「主色也叠在上面」这种坏法照样过——而那正是改之前的样子（永远主色）。
+// TestTheFilledPartOfTheProgressIsForegroundUntilHovered 断顶部通栏进度条已播段在平时与悬停态均呈现点缀色渐变，
+// 且悬停后轨道从 3px 展开到 6px。
 func TestTheFilledPartOfTheProgressIsForegroundUntilHovered(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		name := "浅色"
@@ -38,50 +35,32 @@ func TestTheFilledPartOfTheProgressIsForegroundUntilHovered(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			st := barState()
-			// 播到 40%：填过的那一段有宽度（位置 0 时它只有半个旋钮那么宽，
-			// 而且整个躲在旋钮底下——见文件头）。
 			st.Position = 40 * time.Second
 			tt, s := playbarTester(t, st, 1200, 0, dark)
-			// ⚠️ **再画一帧**：旋钮的位置是**上一帧**的值算出来的（`viewProgress`
-			// 是在滑块建好之后才把 `s.scrub` 写成当前位置的），所以头一帧画出来
-			// 的还是 0%。
 			tt.Frame()
 
 			bar, ok := tt.Find("播放进度")
 			if !ok {
 				t.Fatalf("画面上找不到进度条，文字有 %q", tt.Texts())
 			}
-			th := BuildTheme(s.app.SettingsSnapshot(), dark)
-			foreground := rgbaOf(th.Text)
-			accent := rgbaOf(th.Accent)
+			p := tok.Of(BuildTheme(s.app.SettingsSnapshot(), dark))
+			// 渐变从 p.Accent 到 p.Accent2，中点取二者混合色（容差 nearPixels slack=24）。
+			midFill := rgbaOf(p.Accent.Mix(p.Accent2, 0.5))
 			spot := filledSpot(bar, 0.4)
 
-			// 不悬停：前景色。
-			if n := nearPixels(tt.Image(), spot, foreground); n == 0 {
-				t.Errorf("不悬停的时候填过的那一段 %v 一个前景色像素都没有——"+
-					"它该是前景色（上游 `color={showThumb ? \"primary\" : \"foreground\"}`）",
-					spot)
-			}
-			if n := nearPixels(tt.Image(), spot, accent); n != 0 {
-				t.Errorf("不悬停的时候填过的那一段 %v 有 %d 个接近主色的像素——"+
-					"主色是**悬停**才上的（上游那边不悬停是一条白杠）", spot, n)
+			if n := nearPixels(tt.Image(), spot, midFill); n == 0 {
+				t.Errorf("常态已播段 %v 没有点缀色渐变像素（want ~%v）", spot, midFill)
 			}
 
-			// 悬停：主色。
+			// 悬停后轨道展开到 6px，点缀色像素行数增加。
+			idleCount := nearPixels(tt.Image(), mygoui.Rect{X: spot.X, Y: bar.Y, W: spot.W, H: bar.H}, midFill)
 			tt.Move(bar.X+bar.W/2, bar.Y+bar.H/2)
-			// ⚠️ **要推钟**：前景色→主色是 150 毫秒的一段动画（跟「按住」那一条
-			// 同一个时长），而无头 Tester 的钟站着不动——不推钟它永远走不完
-			// （CLAUDE.md §2）。
 			tt.Advance(300 * time.Millisecond)
 			tt.Frame()
 
-			if n := nearPixels(tt.Image(), spot, accent); n == 0 {
-				t.Errorf("悬停之后填过的那一段 %v 一个接近主色的像素都没有——"+
-					"它该变主色（上游 `showThumb` 那一档就是主色）", spot)
-			}
-			if n := nearPixels(tt.Image(), spot, foreground); n != 0 {
-				t.Errorf("悬停之后填过的那一段 %v 还有 %d 个接近前景色的像素——"+
-					"它该整个换成主色", spot, n)
+			hotCount := nearPixels(tt.Image(), mygoui.Rect{X: spot.X, Y: bar.Y, W: spot.W, H: bar.H}, midFill)
+			if hotCount <= idleCount {
+				t.Errorf("悬停之后顶部进度条轨道未展开（常态点缀像素 %d，悬停 %d）", idleCount, hotCount)
 			}
 		})
 	}
@@ -155,8 +134,9 @@ func TestTheBufferedPartIsDrawnOnTheTrack(t *testing.T) {
 				t.Fatalf("画面上找不到进度条，文字有 %q", tt.Texts())
 			}
 			th := BuildTheme(s.app.SettingsSnapshot(), dark)
-			buffered := rgbaOf(tok.Of(th).Text3)
-			rail := rgbaOf(tok.Of(th).LineStrong)
+			p := tok.Of(th)
+			buffered := over(scrubberBufferedColor(p), p.BgElevated)
+			rail := over(p.Line, p.BgElevated)
 
 			// 40% 在已播（10%）和已缓冲（60%）之间：这一段该是已缓冲色。
 			if n := nearPixels(tt.Image(), trackSpot(bar, 0.4), buffered); n == 0 {
@@ -187,42 +167,32 @@ func TestAFullyBufferedTrackHasNoBufferedSegment(t *testing.T) {
 	if !ok {
 		t.Fatalf("画面上找不到进度条，文字有 %q", tt.Texts())
 	}
-	th := BuildTheme(s.app.SettingsSnapshot(), true)
-	if n := nearPixels(tt.Image(), trackSpot(bar, 0.4), rgbaOf(tok.Of(th).Text3)); n != 0 {
+	p := tok.Of(BuildTheme(s.app.SettingsSnapshot(), true))
+	if n := nearPixels(tt.Image(), trackSpot(bar, 0.4), rgbaOf(scrubberBufferedColor(p))); n != 0 {
 		t.Errorf("40%% 处有 %d 个已缓冲色的像素——全长已缓冲时不该再铺那一段", n)
 	}
 }
 
-// trackSpot 是轨道上某个比例处的一小块（采样任一处颜色用）。
+// trackSpot 是顶部通栏进度条在某个比例处的一小块（无左右内边距，轨道垂直居中于 12px 命中区）。
 func trackSpot(bar mygoui.Rect, frac float32) mygoui.Rect {
-	kw := knobHoverLook.knobW
-	x := bar.X + kw/2 + (bar.W-kw)*frac
+	x := bar.X + bar.W*frac
 	cy := bar.Y + bar.H/2
 	return mygoui.Rect{
 		X: x - 4,
-		Y: cy - knobHoverLook.trackW/2,
+		Y: cy - scrubberRailIdle/2,
 		W: 8,
-		H: knobHoverLook.trackW,
+		H: scrubberRailIdle,
 	}
 }
 
-// filledSpot 是「填过的那一段」里的一块（采样颜色的地方）。
-//
-// ⚠️ **位置是算出来的，不是量出来的**：填过的那一段从**轨道的左沿**到**旋钮的
-// 中心**（`knobslider.go` 的 `p.Fill(…, cx-track.X, …)`），而旋钮的中心是
-// 「左边沿 + 半个旋钮 + (宽 − 旋钮宽) × 进度」。
-//
-// 取的是**这一段的中点那一小块**：离左沿（圆头）和右沿（旋钮）都远，量到的
-// 就是这一段自己的颜色，而不是旋钮或者轨道。
+// filledSpot 是顶部通栏进度条已播段中点处的一小块。
 func filledSpot(bar mygoui.Rect, frac float32) mygoui.Rect {
-	kw := knobHoverLook.knobW
-	cx := bar.X + kw/2 + (bar.W-kw)*frac
-	mid := bar.X + (cx-bar.X)/2
+	mid := bar.X + (bar.W*frac)/2
 	cy := bar.Y + bar.H/2
 	return mygoui.Rect{
 		X: mid - 4,
-		Y: cy - knobHoverLook.trackW/2,
+		Y: cy - scrubberRailIdle/2,
 		W: 8,
-		H: knobHoverLook.trackW,
+		H: scrubberRailIdle,
 	}
 }

@@ -62,19 +62,11 @@ func TestThePlayBarUsesTheBiuTypeScale(t *testing.T) {
 				text string
 				size float32
 				what string
-				// per 是盒高 / 字号。歌名和 UP 名按原型 body 的 1.55 行高排（leading.Body），
-				// 其余是字体自然行高 textBoxPerSize。字号本身仍然逐个钉死。
-				per float32
+				per  float32
 			}{
-				{text: "一首歌", size: 14, what: "歌名", per: 1.55},
-				{text: "某个 UP 主", size: 12, what: "UP 名", per: 1.55},
-				// ⚠️ **位置是 0 的时候写 `-:--`**（票 #222 / 报告 §4.2）：上游
-				// 那个读数是 `currentTime ? formatDuration(currentTime) : "-:--"`
-				//（`components/music-play-progress/index.tsx:27`），而我们原来
-				// 写的是 `0:00`——那是「这一秒零」，不是「还没读到一个位置」。
-				{text: "-:--", size: 11, what: "当前时间", per: textBoxPerSize},
-				{text: "1:40", size: 11, what: "总时长", per: textBoxPerSize},
-				{text: "1×", size: 12, what: "倍速", per: textBoxPerSize},
+				{text: "一首歌", size: 14, what: "歌名", per: 19.5 / 14.0},
+				{text: "某个 UP 主", size: 12, what: "UP 名", per: 17.0 / 12.0},
+				{text: "00:00 / 01:40", size: 11, what: "时间读数", per: textBoxPerSize},
 			} {
 				r, ok := tt.Find(want.text)
 				if !ok {
@@ -83,8 +75,7 @@ func TestThePlayBarUsesTheBiuTypeScale(t *testing.T) {
 				}
 				got := r.H / want.per
 				if math.Abs(float64(got-want.size)) > 0.8 {
-					t.Errorf("播放条上的%s是 %.1fpx，want %.0f——"+
-						"原型那一档是歌名 14 / UP 名 12 / 时间 11 / 倍速 12",
+					t.Errorf("播放条上的%s是 %.1fpx，want %.1f——原型那一档是歌名 13.5 / UP 名 12 / 时间 11",
 						want.what, got, want.size)
 				}
 			}
@@ -163,12 +154,8 @@ func TestThePlayBarTitleIsNotBold(t *testing.T) {
 						t.Errorf("playbar.go 的歌名字重是 %s，want 600", goformat(fset, c.call.Args[0]))
 					}
 				case "FontSize":
-					// ⚠️ **认刻度表里的那个名**（`scale.Size16`），不认裸数字：
-					// 字号的出处是 `widgets/scale` 那张表（票 #238），
-					// 代码里写的是 `scale.Size16`——只认裸数字的话，
-					// 这个判据会**静默地永远不成立**。
 					if len(c.call.Args) == 1 && !mentionsIdent(c.call.Args[0], "Size14") {
-						t.Errorf("playbar.go 的歌名是 %s，want 14",
+						t.Errorf("playbar.go 的歌名是 %s，want Size14",
 							goformat(fset, c.call.Args[0]))
 					}
 				}
@@ -316,21 +303,21 @@ func TestTheSkipKeysDrawBiggerGlyphs(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			tt, s := playbarTester(t, barState(), 1200, 0, dark)
-			bg := themeColor(BuildTheme(s.app.SettingsSnapshot(), dark).Background)
+			bg := themeColor(tok.Of(BuildTheme(s.app.SettingsSnapshot(), dark)).BgElevated)
 			for _, label := range []string{"上一首", "下一首"} {
 				r, ok := tt.Find(label)
 				if !ok {
 					t.Fatalf("播放条上找不到「%s」，画面上的字：%q", label, tt.Texts())
 				}
-				if r.W != tok.IconHit || r.H != tok.IconHit {
-					t.Errorf("「%s」的点击区是 %.1f×%.1f，want %v×%v——"+
-						"原型的 `.icon-btn` 恒是 36", label, r.W, r.H, tok.IconHit, tok.IconHit)
+				if r.W != dockIconHit || r.H != dockIconHit {
+					t.Errorf("「%s」的点击区是 %.1f×%.1f，want %v×%v——原型 `.icon-btn` 恒是 32",
+						label, r.W, r.H, dockIconHit, dockIconHit)
 				}
 				n, w, h := inkExtent2(tt.Image(), r, bg)
-				const wantPixels = 70
+				const wantPixels = 60
 				if n < wantPixels {
-					t.Errorf("「%s」画出来的图形只有 %d 个墨迹像素（%.0f×%.0f），"+
-						"want ≥ %d——图标是 17（设计规范 §5；比 14 的小图标大）", label, n, w, h, wantPixels)
+					t.Errorf("「%s」画出来的图形只有 %d 个墨迹像素（%.0f×%.0f），want ≥ %d",
+						label, n, w, h, wantPixels)
 				}
 			}
 		})
@@ -362,31 +349,36 @@ func TestTheRightGroupDoesNotTakeWidthFromTheMiddleColumn(t *testing.T) {
 
 	with := rightGroupWidth(t, withTrack)
 	without := rightGroupWidth(t, withoutTrack)
-	if diff := with - without; math.Abs(float64(diff-80)) > 0.5 {
-		t.Errorf("有歌时右边那一组是 %.1f，没歌时是 %.1f（差 %.1f），want 差 80——"+
-			"「下载」和「歌词」两枚是有歌时才摆的（各 36 的键加一道 4 的缝）",
+	// 有歌时多出「下载当前歌曲」(32 + 4缝)，「歌词」和其余右列键常驻。
+	if diff := with - without; math.Abs(float64(diff-36)) > 1 {
+		t.Errorf("有歌时右边那一组是 %.1f，没歌时是 %.1f（差 %.1f），want 差 36（「下载」32 + 4 缝）",
 			with, without, diff)
 	}
 
+	// 顶部通栏进度条全宽独立于右列内容；中列主播放键严格居中不偏移。
 	withBar, _ := withTrack.Find("播放进度")
 	withoutBar, _ := withoutTrack.Find("播放进度")
 	if diff := withoutBar.W - withBar.W; math.Abs(float64(diff)) > 0.5 {
-		t.Errorf("没歌时进度条是 %.1f，有歌时是 %.1f（差 %.1f），want 差 0——"+
-			"右边那一组是绝对定位的，不占中间那一列的宽度", withoutBar.W, withBar.W, diff)
+		t.Errorf("没歌时顶部进度条是 %.1f，有歌时是 %.1f（差 %.1f），want 差 0", withoutBar.W, withBar.W, diff)
+	}
+	withPlay, _ := withTrack.Find("播放")
+	withoutPlay, _ := withoutTrack.Find("播放")
+	if diff := (withPlay.X + withPlay.W/2) - (withoutPlay.X + withoutPlay.W/2); math.Abs(float64(diff)) > 0.5 {
+		t.Errorf("主播放键中心随有无歌曲漂移了 %.1fpx（有歌 %.1f，无歌 %.1f）",
+			diff, withPlay.X+withPlay.W/2, withoutPlay.X+withoutPlay.W/2)
 	}
 }
 
-// rightGroupWidth 量播放条右边那一组有多宽（第一枚的左缘到最后一枚的右缘）。
+// rightGroupWidth 量播放坞右列宽度（从音质·EQ 药丸左缘到队列键右缘）。
 func rightGroupWidth(t *testing.T, tt *mygoui.Tester) float32 {
 	t.Helper()
-	// 原型的右列：倍速、（分集、下载、歌词）、队列、静音、音量；最左是倍速，最右是音量滑块。
-	first, ok := tt.Find("播放速率")
+	first, ok := tt.Find("音质与均衡器")
 	if !ok {
-		t.Fatalf("播放条上找不到「播放速率」，画面上的字：%q", tt.Texts())
+		t.Fatalf("播放条上找不到「音质与均衡器」，画面上的字：%q", tt.Texts())
 	}
-	last, ok := tt.Find("音量")
+	last, ok := tt.Find("播放列表")
 	if !ok {
-		t.Fatalf("播放条上找不到「音量」，画面上的字：%q", tt.Texts())
+		t.Fatalf("播放条上找不到「播放列表」，画面上的字：%q", tt.Texts())
 	}
 	return last.X + last.W - first.X
 }

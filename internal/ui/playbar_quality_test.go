@@ -37,28 +37,18 @@ func qualityBarTester(t *testing.T, st app.State, width ...int) *mygoui.Tester {
 	return tt
 }
 
-// TestQualityBadgeShowsForAnOnlineTrack 盯徽章画出来了。
-//
-// 🔴 **画面上的是**短版**（`bili.ChipLabel`），不是全称**（票 #219）：那一列
-// （歌名 + UP 名）在多 P 那一档只有 76 宽，而全称（52~60 宽）和歌名挤在一行
-// 放不下——框架按基宽分摊，于是**徽章自己被摊扁**（实测「杜比全景声」只剩
-// 13.8：一个字，点击区只剩 14 像素）。短版就是**上游那一枚 chip 的形状**
-// （「无损」/「杜比」，`playbar/left/index.tsx:50-56`），全称在悬停提示里。
+// TestQualityBadgeShowsForAnOnlineTrack 盯音质·EQ 药丸按当前音质显示对应短标签。
 func TestQualityBadgeShowsForAnOnlineTrack(t *testing.T) {
 	for _, badge := range []string{"无损 FLAC", "Hi-Res 无损", "192K", "128K", "64K", "杜比全景声"} {
-		chip := bili.ChipLabel(badge)
+		want := audioPillQualityText(app.State{Quality: badge})
 		tt := qualityBarTester(t, app.State{HasTrack: true, Title: "在线的一首", Quality: badge})
-		if !tt.HasText(chip) {
-			t.Errorf("徽章 %q（短版 %q）没画出来，画面上的字：%q", badge, chip, tt.Texts())
+		if !tt.HasText(want) {
+			t.Errorf("徽章 %q（短版 %q）没画出来，画面上的字：%q", badge, want, tt.Texts())
 		}
 	}
 }
 
-// TestQualityBadgeFollowsTheRefresh 盯换流之后徽章会变。
-//
-// 徽章是**每帧从 State 现读**的，不是开歌那一刻定下来的。把它缓存住的话，
-// B 站把 192K 降成 128K 时用户看到的还是「192K」——无声地降级会让人以为
-// 自己还在听原来那一档。
+// TestQualityBadgeFollowsTheRefresh 盯换流之后药丸音质标签会变。
 func TestQualityBadgeFollowsTheRefresh(t *testing.T) {
 	st := app.State{HasTrack: true, Title: "在线的一首", Quality: "192K"}
 	b := newTestShell(t, at(760, coverWinH), withView(func(s *Shell) func(*mygoui.Context) {
@@ -71,16 +61,16 @@ func TestQualityBadgeFollowsTheRefresh(t *testing.T) {
 	tt := b.tt
 
 	tt.Frame()
-	if !tt.HasText("高音质") {
+	if !tt.HasText("192K") {
 		t.Fatalf("一开始的徽章没画出来：%q", tt.Texts())
 	}
 
 	st.Quality = "128K"
 	tt.Frame()
-	if tt.HasText("高音质") {
+	if tt.HasText("192K") {
 		t.Errorf("换流之后还在显示旧徽章：%q", tt.Texts())
 	}
-	if !tt.HasText("标准") {
+	if !tt.HasText("128K") {
 		t.Errorf("新徽章没画出来：%q", tt.Texts())
 	}
 }
@@ -173,9 +163,9 @@ func TestTheTitleAndBadgeShareOneLine(t *testing.T) {
 	if !ok {
 		t.Fatalf("歌名不在画面上：%q", tt.Texts())
 	}
-	badge, ok := tt.Find("HI-RES")
+	badge, ok := tt.Find("FLAC")
 	if !ok {
-		t.Fatalf("徽章不在画面上（原型是全大写的 HI-RES）：%q", tt.Texts())
+		t.Fatalf("音质·EQ 药丸标签不在画面上（want FLAC）：%q", tt.Texts())
 	}
 	if badge.X < title.X+title.W {
 		t.Errorf("徽章 {%.1f,%.1f} 压在歌名 {%.1f,%.1f %.1fx%.1f} 上面了",
@@ -185,8 +175,8 @@ func TestTheTitleAndBadgeShareOneLine(t *testing.T) {
 	if mid := badge.Y + badge.H/2; mid < float32(playbarHeight)/2-2 || mid > float32(playbarHeight)/2+2 {
 		t.Errorf("徽章的垂直中线在 %.1f，want 播放条正中 %.1f", mid, float32(playbarHeight)/2)
 	}
-	if badge.H > 24 {
-		t.Errorf("徽章 %.1f 高，原型是 24（折行了？）", badge.H)
+	if badge.H > 28 {
+		t.Errorf("徽章 %.1f 高，原型药丸高 27（折行了？）", badge.H)
 	}
 }
 
@@ -252,14 +242,13 @@ func TestTheBadgeMenuSwitchesQuality(t *testing.T) {
 	tt := b.tt
 	tt.Frame()
 
-	if err := tt.Click("高音质"); err != nil {
-		t.Fatalf("点不动徽章：%v（画面上的字：%q）", err, tt.Texts())
+	if err := tt.Click("音质：192K"); err != nil {
+		t.Fatalf("点不动音质·EQ 药丸：%v（画面上的字：%q）", err, tt.Texts())
 	}
-	// 票 #581：没有「自动」了，杜比是显式选项；顺序从最费流量到省流量。
-	want := []string{"无损", "杜比全景声", "高音质", "标准", "省流量"}
+	want := []string{"无损", "杜比", "高音质", "标准", "省流量"}
 	for _, w := range want {
 		if !tt.HasText(w) {
-			t.Fatalf("音质弹层里缺 %q，文字有 %q", w, tt.Texts())
+			t.Fatalf("音质与均衡器弹层里缺 %q，文字有 %q", w, tt.Texts())
 		}
 	}
 	if err := tt.Click("无损"); err != nil {
@@ -272,16 +261,7 @@ func TestTheBadgeMenuSwitchesQuality(t *testing.T) {
 		t.Errorf("状态里的偏好 = %q，want %q", got, app.AudioQualityLossless)
 	}
 
-	// 菜单不是一次性的：换完一档之后还能接着换。菜单里勾中的那一项由这一帧
-	// 的状态说了算，所以它得是现读的——缓存住的话勾永远停在换之前那一档。
-	if err := tt.Click("高音质"); err != nil {
-		t.Fatalf("第二次点不动徽章：%v", err)
-	}
-	for _, w := range want {
-		if !tt.HasText(w) {
-			t.Fatalf("第二次的音质弹层里缺 %q，文字有 %q", w, tt.Texts())
-		}
-	}
+	// 弹层保持可连续切换，直接再选省流量。
 	if err := tt.Click("省流量"); err != nil {
 		t.Fatalf("选不了「省流量」：%v", err)
 	}

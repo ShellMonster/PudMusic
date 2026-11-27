@@ -22,6 +22,21 @@ func sleepRemaining(st app.State) string {
 	return fmt.Sprintf("还剩约 %d 分钟", max(m, 1))
 }
 
+// sleepBadgeLabel 是倍速与定时合并按钮右上角小徽章的紧凑文案（如 `30m` / `单曲`）。
+func sleepBadgeLabel(st app.State) string {
+	if st.SleepAfterTrack {
+		return "1首"
+	}
+	if !st.SleepAt.IsZero() {
+		m := int(time.Until(st.SleepAt)/time.Minute) + 1
+		if m < 1 {
+			m = 1
+		}
+		return fmt.Sprintf("%dm", m)
+	}
+	return ""
+}
+
 // 三个设置动作各说一句话。目标是同一件事：定上之后图标只换颜色，
 // 「定的是哪一种」要重新点开浮层才知道。
 func (s *Shell) setSleepTimer(d time.Duration) {

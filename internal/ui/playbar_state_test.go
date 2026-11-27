@@ -74,7 +74,9 @@ func coverTopColors(t *testing.T, tt *mygoui.Tester) []string {
 	img := tt.Image()
 	seen := map[string]bool{}
 	var out []string
-	for y := biuPlaybarPadX; y < biuPlaybarPadX+14; y++ {
+	// 48×48 封面在 72px 播放坞内垂直居中（y=12..60）；取顶上 8px 避开没歌时居中的「还没有打开文件」文字。
+	top := (biuPlaybarHeight - biuCoverSize) / 2
+	for y := top; y < top+8; y++ {
 		for x := biuPlaybarPadX; x < biuPlaybarPadX+biuCoverSize; x++ {
 			k := hexOf(img.At(x, y))
 			if seen[k] {
@@ -89,60 +91,30 @@ func coverTopColors(t *testing.T, tt *mygoui.Tester) []string {
 
 // ---- §4.2 时间读数 ----
 
-// TestTheTrackTimeTellsTheHourWhenItIsPastAnHour 断**超一小时写成 hh:mm:ss**。
-//
-// 🔴 我们原来只有 `m:ss`，于是 75 分钟的歌显示成「75:00」——那不是时长，那是
-// 分钟数（而用户读不出它是分钟数）。上游那个 `formatDuration`
-// （`src/common/utils/time.ts:6-16`）是 `seconds >= 3600 ? hh:mm:ss : mm:ss`。
-//
-// ⚠️ **小时是两位**（上游的 `trim: false`）：`01:15:00`，不是 `1:15:00`。
-//
-// ⚠️ **断的是画面上那个读数**（不是去问那个格式化函数）：读数钉在 48 宽的格子里，
-// 画面上找得到它，用户才看得见它。
+// TestTheTrackTimeTellsTheHourWhenItIsPastAnHour 断超一小时写成 hh:mm:ss，一小时以内写成 mm:ss。
 func TestTheTrackTimeTellsTheHourWhenItIsPastAnHour(t *testing.T) {
 	tt, _ := metaBarTester(t, app.State{
 		HasTrack: true, Title: "一小时以上的一首",
 		Duration: 75 * time.Minute, Position: 90 * time.Minute,
 	}, 1200)
 
-	for _, want := range []string{"01:30:00", "01:15:00"} {
-		if _, ok := tt.Find(want); !ok {
-			t.Errorf("画面上找不到读数 %q（位置 %d 分 / 总长 %d 分），文字有 %q",
-				want, 90, 75, tt.Texts())
-		}
+	if _, ok := tt.Find("01:30:00 / 01:15:00"); !ok {
+		t.Errorf("画面上找不到读数 \"01:30:00 / 01:15:00\"，文字有 %q", tt.Texts())
 	}
-	// 一小时以内还是 m:ss（上游那一支）。
 	short, _ := metaBarTester(t, app.State{
 		HasTrack: true, Title: "短的一首", Duration: 100 * time.Second,
 	}, 1200)
-	for _, want := range []string{"1:40"} {
-		if _, ok := short.Find(want); !ok {
-			t.Errorf("画面上找不到读数 %q，文字有 %q", want, short.Texts())
-		}
+	if _, ok := short.Find("00:00 / 01:40"); !ok {
+		t.Errorf("画面上找不到读数 \"00:00 / 01:40\"，文字有 %q", short.Texts())
 	}
 }
 
-// TestTheTrackTimeReadsDashWhenThereIsNone 断**读不到的时候写 `-:--`**。
-//
-// 🔴 **一个减号**（上游 `components/music-play-progress/index.tsx:27,48`：
-// `currentTime ? formatDuration(currentTime) : "-:--"`），而我们原来总长写的是
-// `--:--`（两个减号），位置写的是 `0:00`（那是在说「这一秒零」，不是「还没读到
-// 一个位置」）。
-//
-// ⚠️ **两个读数都要断**：上游那两个是同一个写法，而我们原来是**两个不同的**
-// （一个 `0:00` 一个 `--:--`）——只断一个的话，改了另一个没人知道。
+// TestTheTrackTimeReadsDashWhenThereIsNone 断读不到时长时写 `-:-- / -:--`。
 func TestTheTrackTimeReadsDashWhenThereIsNone(t *testing.T) {
 	tt, _ := metaBarTester(t, app.State{HasTrack: true, Title: "一首歌"}, 1200)
 
-	dashes := 0
-	for _, r := range tt.Texts() {
-		if r == "-:--" {
-			dashes++
-		}
-	}
-	if dashes != 2 {
-		t.Errorf("画面上有 %d 个 `-:--`，want 2——两个读数在读不到的时候都要是它，文字有 %q",
-			dashes, tt.Texts())
+	if _, ok := tt.Find("-:-- / -:--"); !ok {
+		t.Errorf("画面上找不到 \"-:-- / -:--\"，文字有 %q", tt.Texts())
 	}
 }
 
@@ -242,32 +214,17 @@ func TestTheDownloadKeyIsNotThereForALocalFile(t *testing.T) {
 
 // ---- §6.5 歌名可点 ----
 
-// TestClickingTheTitleOpensTheBiliPage 断**点歌名会跳 B 站视频页**。
-//
-// 🔴 上游那一句点了会跳（`layout/playbar/left/index.tsx:54-57` 的
-// `openBiliVideoLink`）：那是用户在这首歌上能走的**第二条路**——听不下去就去
-// B 站看它。
-//
-// ⚠️ **判据是「跳的是哪一个地址」**，不是「按下去没报错」：按下去没报错也可能
-// 是跳到了首页，而那正是「摆了个能点的东西但没接上」最常见的症状。
-//
-// ⚠️ **真窗口里不能真的开浏览器**：所以这一条走接缝（`Shell.openExternal`），
-// 记下地址就够了。
+// TestClickingTheTitleOpensTheBiliPage 断点击底部播放坞歌名打开沉浸全屏播放器（对齐原型 `openNowPlaying`）。
 func TestClickingTheTitleOpensTheBiliPage(t *testing.T) {
-	const want = "https://www.bilibili.com/video/BV1xx411c7mD"
-	tt, s := metaBarTester(t, app.State{
-		HasTrack: true, Title: "一首歌", Source: app.SourceOnline, BiliURL: want,
-	}, 1200)
+	h := newWideHarness(t)
+	h.open(t)
 
-	var got string
-	s.openExternal = func(url string) error { got = url; return nil }
-
-	if err := tt.Click("一首歌"); err != nil {
-		t.Fatalf("点不动歌名：%v（画面：%q）", err, tt.Texts())
+	if err := h.tt.Click("stereo16"); err != nil {
+		t.Fatalf("点不动歌名：%v（画面：%q）", err, h.tt.Texts())
 	}
-	tt.Frame()
-	if got != want {
-		t.Errorf("点歌名跳的是 %q，want %q", got, want)
+	h.tt.Frame()
+	if !h.s.full.open {
+		t.Errorf("点歌名没有打开全屏播放器")
 	}
 }
 

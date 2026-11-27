@@ -50,9 +50,9 @@ func hexOf(c color.Color) string {
 // 它们的真值只来自那份规范，不来自我们的常量。
 const (
 	biuPlaybarHeight = 72 // 原型 `--dock-h`（tok.BarH）
-	biuPlaybarPadX   = 20 // 原型 `.bar { padding: 0 20px }`
-	biuCoverSize     = 56 // 原型 `.np-cover` 56×56
-	biuCoverGap      = 12 // 原型 `.np` gap 12
+	biuPlaybarPadX   = 20 // 原型 `.player-dock { padding: 0 20px }`
+	biuCoverSize     = 48 // 原型 `.dock-cover` 48×48
+	biuCoverGap      = 12 // 原型 `.dock-left` gap 12
 )
 
 // 测试窗口的高度：几个都要用到播放条那条高，窗口高写成一个常量，位置才能一次算清。

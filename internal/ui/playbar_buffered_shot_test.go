@@ -26,15 +26,17 @@ func TestRenderPlaybarBufferedShots(t *testing.T) {
 			return func(c *ui.Context) {
 				s.applyFrameTheme(c)
 				ui.Column(c).Padding(20).Children(func() {
-					s.viewProgress(c, app.State{
-						HasTrack: true,
-						Duration: 4 * time.Minute,
-						Position: time.Minute,
-						Buffered: 150 * time.Second,
-						Chapters: []app.Chapter{
-							{At: 45 * time.Second, End: 90 * time.Second, Title: "第一段"},
-							{At: 150 * time.Second, End: 210 * time.Second, Title: "第二段"},
-						},
+					ui.Box(c).FillWidth().Height(playbarHeight).Children(func() {
+						s.viewTopScrubber(c, app.State{
+							HasTrack: true,
+							Duration: 4 * time.Minute,
+							Position: time.Minute,
+							Buffered: 150 * time.Second,
+							Chapters: []app.Chapter{
+								{At: 45 * time.Second, End: 90 * time.Second, Title: "第一段"},
+								{At: 150 * time.Second, End: 210 * time.Second, Title: "第二段"},
+							},
+						})
 					})
 				})
 			}

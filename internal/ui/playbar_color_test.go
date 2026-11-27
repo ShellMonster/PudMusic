@@ -53,7 +53,7 @@ func TestTheDisabledIconKeysDoNotTurnAccent(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			tt, s := playbarTester(t, fullBarState(), 1200, 0, dark)
-			bg := rgb(tok.Of(BuildTheme(s.app.SettingsSnapshot(), dark)).Side) // 原型播放条底是 --side
+			bg := rgb(tok.Of(BuildTheme(s.app.SettingsSnapshot(), dark)).BgElevated) // 原型播放坞底是 --bg-elevated
 
 			for _, label := range []string{"上一首", "下一首"} {
 				btn, ok := tt.Find(label)
@@ -115,13 +115,14 @@ func TestThePlayBarCoverIsRoundedSix(t *testing.T) {
 			}
 			img := tt.Image()
 			p := tok.Of(th)
-			first := coverCornerX(img, cover, rgb(p.Side), over(p.Line, p.Surface2))
+			first := coverCornerX(img, cover, rgb(p.BgElevated), over(p.Line, p.Surface2))
 			if first < 0 {
 				t.Fatalf("封面那一格的第一行上连那条描边都找不到（边框是 %v）", rgb(th.Border))
 			}
-			if first > 7 {
+			// 原型 `.dock-cover` 圆角为 tok.R8（8px）：第一行描边约从第 7~9 像素开始。
+			if first < 6 || first > 9 {
 				t.Errorf("封面那一格第一行上的描边从左数第 %d 个像素才圆起来——"+
-					"它的圆角比 6 大（上游是 `radius=\"md\"` = 6）", first)
+					"原型 `.dock-cover` 圆角为 8px（tok.R8）", first)
 			}
 		})
 	}
