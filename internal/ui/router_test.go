@@ -115,37 +115,56 @@ func TestParamRoutesMatch(t *testing.T) {
 func TestMenuItemsAllSwitch(t *testing.T) {
 	s, tt := newLoggedInShell(t, "7")
 
-	// 新版声学工作台侧栏导航项（含底部固定工具栏的下载管理/听歌统计/设置）：
-	// 每一项都点得动，且落到对应路由。
-	cases := []struct {
+	// 以 routes (InMenu) 为唯一真值来源：仅对新版声学工作台侧栏改名或合流的项目做路径映射，
+	// 其余项直接沿用 rt.Title 与 rt.Match（其中 /follow 在新版侧栏并入「关注动态」落到 /dynamic-feed）。
+	type sideOverride struct {
 		label string
 		path  string
-	}{
-		{"探索首页", homePath},
-		{"关注动态", dynamicFeedPath},
-		{"本地音乐", localMusicPath},
-		{"最近播放", historyPath},
-		{"稍后再看", laterPath},
-		{"下载管理", downloadListPath},
-		{"听歌统计", statsPath},
-		{"设置", settingsPath},
 	}
-	for _, tc := range cases {
-		if err := tt.Click(tc.label); err != nil {
-			t.Fatalf("侧栏上点不到 %q：%v，文字有 %q", tc.label, err, tt.Texts())
+	overrides := map[string]sideOverride{
+		homePath:         {label: "探索首页", path: homePath},
+		followPath:       {label: "关注动态", path: dynamicFeedPath},
+		historyPath:      {label: "最近播放", path: historyPath},
+		downloadListPath: {label: "下载管理", path: downloadListPath},
+	}
+
+	// 先切到一个非菜单路由，避免第一项（/）因初始已在首页而跳过真实切换。
+	s.navigate("/empty")
+	tt.Frame()
+
+	menu := 0
+	matchedOverrides := 0
+	for _, rt := range routes {
+		if !rt.InMenu {
+			continue
+		}
+		menu++
+		label, wantPath := rt.Title, rt.Match
+		if ov, ok := overrides[rt.Match]; ok {
+			label, wantPath = ov.label, ov.path
+			matchedOverrides++
+		}
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("侧栏上点不到 %q（路由 %s）：%v，文字有 %q", label, rt.Match, err, tt.Texts())
 		}
 		tt.Frame()
 
-		if got := s.router.Path(); got != tc.path {
-			t.Errorf("点了 %q，当前路径是 %q，want %q，文字有 %q", tc.label, got, tc.path, tt.Texts())
+		if got := s.router.Path(); got != wantPath {
+			t.Errorf("点了 %q（路由 %s），当前路径是 %q，want %q，文字有 %q", label, rt.Match, got, wantPath, tt.Texts())
 		}
-		rt := lookup(tc.path)
-		if s.builtPage(rt) != nil {
-			continue
+		target := lookup(wantPath)
+		if s.builtPage(target) != nil {
+			continue // 这一页有自己的内容，不画空状态
 		}
-		if !tt.HasText(rt.Empty.Title) {
-			t.Errorf("点了 %q，画面上没有这一页的空状态 %q，文字有 %q", tc.label, rt.Empty.Title, tt.Texts())
+		if !tt.HasText(target.Empty.Title) {
+			t.Errorf("点了 %q，画面上没有这一页的空状态 %q，文字有 %q", label, target.Empty.Title, tt.Texts())
 		}
+	}
+	if matchedOverrides != len(overrides) {
+		t.Errorf("映射表命中 %d 项，want %d（存在未对应 InMenu 路由的映射）", matchedOverrides, len(overrides))
+	}
+	if menu != 8 {
+		t.Errorf("routes 里 InMenu 一共 %d 项，want 8", menu)
 	}
 }
 

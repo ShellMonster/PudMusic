@@ -10,11 +10,14 @@ package ui
 import (
 	"image/color"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 
 	"github.com/ShellMonster/PudMusic/internal/app"
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/space"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
+	mygoui "github.com/egoist/mygo/ui"
 )
 
 // seenDynID 是假 B 站那儿的「此刻最新那条动态」的 id。
@@ -78,15 +81,9 @@ func (l *feedBaselineLog) all() []string {
 	return append([]string(nil), l.seen...)
 }
 
-// TestTheRedDotSitsOnTheTopRightOfTheIcon 验那个点**落在图标的右上角**。
-//
-// ⚠️ **这一条是这一票的要害**：那个点以前画在图标的**右边**——它是那一行里的
-// 另一个孩子，中间隔着 4 像素。那是「旁边有个小圆点」，不是「右上角有个点」，
-// 而用户看不见的就是它。
-//
-// 判据是**位置**：点的中心落在图标右上角往里 1.3 的地方（上游那一句
-// `translate-x-1/3 -translate-y-1/3` 的结果，见 navbar_feed.go 的
-// dynamicDotNudge）。
+// TestTheRedDotSitsOnTheTopRightOfTheIcon 验新版声学工作台侧栏「关注动态」导航行右侧的
+// 6×6 主色未读圆点：既在精确尺寸（6×6，允许 1px 抗锯齿误差）与右对齐位置（距行右沿 space.Px10、
+// 垂直与行居中），又真的画上了主色像素。
 func TestTheRedDotSitsOnTheTopRightOfTheIcon(t *testing.T) {
 	s, tt := newLoggedInShell(t, "42")
 	tt.SetFocused(true)
@@ -95,7 +92,7 @@ func TestTheRedDotSitsOnTheTopRightOfTheIcon(t *testing.T) {
 	s.feed.ask = func(done func(int, error)) { done(3, nil) }
 
 	tt.Frame()
-	row, ok := tt.Find("关注动态")
+	labelRect, ok := tt.Find("关注动态")
 	if !ok {
 		t.Fatalf("侧栏上没有「关注动态」那一项，文字有 %q", tt.Texts())
 	}
@@ -104,22 +101,82 @@ func TestTheRedDotSitsOnTheTopRightOfTheIcon(t *testing.T) {
 		t.Fatalf("那个点没画出来，文字有 %q", tt.Texts())
 	}
 
-	// 新版声学工作台将动态未读点移至侧栏「关注动态」导航行右侧（6×6 主色圆点，与文字同一水平线）。
-	gotX := dot.X + dot.W/2
-	gotY := dot.Y + dot.H/2
-	if dot.X < row.X+row.W {
-		t.Errorf("未读点 x=%.1f 落在「关注动态」文字（右沿 %.1f）里面，应在右侧", dot.X, row.X+row.W)
+	// 定位「关注动态」整行按钮（RoleButton，而非内部文字框），用于校验圆点在导航行内的精确右对齐位置。
+	var navRow mygoui.Rect
+	foundRow := false
+	for _, a := range tt.AccessAll() {
+		if a.Role == mygoui.RoleButton && strings.Contains(a.Name, "关注动态") {
+			navRow = a.Bounds
+			foundRow = true
+			break
+		}
 	}
-	if absF32(gotY-(row.Y+row.H/2)) > 2 {
-		t.Errorf("未读点中心 y=%.1f，与「关注动态」行中心 %.1f 未对齐", gotY, row.Y+row.H/2)
+	if !foundRow {
+		t.Fatalf("无障碍树里没有「关注动态」导航行按钮")
 	}
 
-	// ⚠️ **还要看它真的画上去了**：位置对而没画（被盖住、画在窗口外），
-	// 用户看见的还是「没有点」。原型的点是主色（`--accent`）。
-	want := tok.Of(BuildTheme(s.app.SettingsSnapshot(), false)).Accent
-	got := tt.Image().RGBAAt(int(gotX), int(gotY))
+	// 1. 精确尺寸断言：布局框为 6×6（允许 1px 误差）。
+	const wantSide = float32(6)
+	if absF32(dot.W-wantSide) > 1 || absF32(dot.H-wantSide) > 1 {
+		t.Errorf("未读点布局尺寸为 %.1f×%.1f，want %.0f×%.0f（误差 ≤ 1px）", dot.W, dot.H, wantSide, wantSide)
+	}
+
+	// 2. 精确位置断言：在「关注动态」导航行内部右侧，距行右沿 space.Px10（10px），垂直与行居中，且在文字右侧。
+	gotX := dot.X + dot.W/2
+	gotY := dot.Y + dot.H/2
+	wantX := navRow.X + navRow.W - float32(space.Px10) - wantSide/2
+	wantY := navRow.Y + navRow.H/2
+	if dot.X < labelRect.X+labelRect.W {
+		t.Errorf("未读点 x=%.1f 落在「关注动态」文字（右沿 %.1f）里面，应在右侧", dot.X, labelRect.X+labelRect.W)
+	}
+	if absF32(gotX-wantX) > 1 || absF32(gotY-wantY) > 1 {
+		t.Errorf("未读点中心在 (%.1f, %.1f)，want (%.1f, %.1f)（导航行 %v，右内边距 %d，尺寸 %.0f×%.0f）",
+			gotX, gotY, wantX, wantY, navRow, space.Px10, wantSide, wantSide)
+	}
+
+	// 3. 像素颜色与实际渲染尺寸断言：中心像素为主色，且相对行底色的渲染包围盒为 6×6（±1px 抗锯齿误差）。
+	pal := tok.Of(BuildTheme(s.app.SettingsSnapshot(), false))
+	want := pal.Accent
+	img := tt.Image()
+	got := img.RGBAAt(int(gotX), int(gotY))
 	if wantA := (color.RGBA{R: want.R, G: want.G, B: want.B, A: 0xff}); got != wantA {
 		t.Errorf("那个点的中心那个像素是 %v，want %v（主色）", got, wantA)
+	}
+	// 扫描圆点四周留白内的非底色像素（左右各有 10px 间距/内边距，上下在 36px 行高内居中，四周全是侧栏底色）。
+	b := img.Bounds()
+	x0 := max(b.Min.X, int(dot.X)-3)
+	x1 := min(b.Max.X, int(dot.X+dot.W)+3)
+	y0 := max(b.Min.Y, int(dot.Y)-3)
+	y1 := min(b.Max.Y, int(dot.Y+dot.H)+3)
+	bg := img.RGBAAt(x0, y0)
+	minX, minY := x1, y1
+	maxX, maxY := x0-1, y0-1
+	for y := y0; y < y1; y++ {
+		for x := x0; x < x1; x++ {
+			if img.RGBAAt(x, y) != bg {
+				if x < minX {
+					minX = x
+				}
+				if x > maxX {
+					maxX = x
+				}
+				if y < minY {
+					minY = y
+				}
+				if y > maxY {
+					maxY = y
+				}
+			}
+		}
+	}
+	if maxX < minX || maxY < minY {
+		t.Fatalf("未读点区域 [%d..%d, %d..%d] 内没有绘制像素", x0, x1, y0, y1)
+	}
+	pixW := float32(maxX - minX + 1)
+	pixH := float32(maxY - minY + 1)
+	if absF32(pixW-wantSide) > 1 || absF32(pixH-wantSide) > 1 {
+		t.Errorf("未读点渲染像素包围盒为 %.0f×%.0f（[%d..%d, %d..%d]），want %.0f×%.0f（±1px 抗锯齿误差）",
+			pixW, pixH, minX, maxX, minY, maxY, wantSide, wantSide)
 	}
 }
 

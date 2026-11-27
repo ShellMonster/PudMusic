@@ -4,13 +4,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/space"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
 	mygoui "github.com/egoist/mygo/ui"
 )
 
 // TestTheAvatarMenuHeadShowsTheNicknameAndUID 锁定原型 app.js:1007 的菜单头部：40 的头像 +
 // 名字（B 站昵称，和首页问候语同一份）+ 一行 UID 小字（DESIGN §0′.T1 不用原型假数据）。
-// 曾经只有「已登录 / UID」两行字、没有头像。
+// 曾经只有「已登录 / UID」两行字、没有头像；后来顶栏胶囊也显示昵称「我」，若只断 HasText("我")
+// 即使菜单头部漏掉昵称也会误过，所以这里显式定位菜单浮层内的昵称并核对与 UID、40×40 头像的对齐。
 func TestTheAvatarMenuHeadShowsTheNicknameAndUID(t *testing.T) {
 	f := newAvatarFixture(t)
 	f.withALoginIn()
@@ -20,8 +22,9 @@ func TestTheAvatarMenuHeadShowsTheNicknameAndUID(t *testing.T) {
 	tt.Advance(400 * time.Millisecond)
 	homeFrame(tt)
 
-	if !tt.HasText("我") {
-		t.Fatalf("菜单头部没有昵称「我」，文字有 %q", tt.Texts())
+	menu, ok := tt.Find(avatarMenuLabel)
+	if !ok {
+		t.Fatalf("没有找到头像菜单浮层 %q，文字有 %q", avatarMenuLabel, tt.Texts())
 	}
 	uid, ok := tt.Find("UID 2")
 	if !ok {
@@ -30,16 +33,59 @@ func TestTheAvatarMenuHeadShowsTheNicknameAndUID(t *testing.T) {
 	if tt.HasText("已登录") {
 		t.Errorf("有昵称时菜单头部还写着「已登录」")
 	}
-	// 用菜单头部独有的「UID 2」定位（顶栏胶囊里也有昵称「我」，直接 Find("我") 会先命中顶栏）：
-	// 40×40 头像在昵称/UID 列左边，缝 12，垂直与两行字居中。
-	face := mygoui.Rect{
-		X: uid.X - 12 - avatarMenuHeadSide,
-		Y: uid.Y - 16,
-		W: avatarMenuHeadSide,
-		H: avatarMenuHeadSide - 16,
+
+	// 顶栏胶囊与菜单头部各画了一处昵称「我」：
+	//   1. tt.Texts() 里必须出现 2 次（顶栏胶囊 + 菜单头部），仅靠 HasText("我") 会在菜单头部漏掉昵称时误过；
+	//   2. 通过 AccessAll 定位落在菜单浮层 menu 内的昵称文本，校验其位于「UID 2」正上方且左沿对齐。
+	textHits := 0
+	for _, s := range tt.Texts() {
+		if s == "我" {
+			textHits++
+		}
 	}
-	if n := countColorIn(tt.Image(), face, avatarImageColor); n < int(face.W*face.H)/3 {
-		t.Errorf("菜单头部左边那 40 见方里假头像的颜色只有 %d 个像素——头部没画头像", n)
+	if textHits != 2 {
+		t.Fatalf("画面文本里昵称「我」出现 %d 次，want 2（顶栏胶囊 + 菜单头部），文字有 %q", textHits, tt.Texts())
+	}
+
+	var headName mygoui.Rect
+	foundHeadName := false
+	for _, a := range tt.AccessAll() {
+		if a.Role != mygoui.RoleText || a.Name != "我" {
+			continue
+		}
+		b := a.Bounds
+		if b.X >= menu.X && b.X+b.W <= menu.X+menu.W && b.Y >= menu.Y && b.Y+b.H <= menu.Y+menu.H {
+			headName = b
+			foundHeadName = true
+			break
+		}
+	}
+	if !foundHeadName {
+		t.Fatalf("菜单浮层 %v 内没有昵称「我」文本节点", menu)
+	}
+	if absF32(headName.X-uid.X) > 1 {
+		t.Errorf("菜单头部昵称左沿 x=%.1f，与「UID 2」左沿 x=%.1f 未对齐", headName.X, uid.X)
+	}
+	gap := uid.Y - (headName.Y + headName.H)
+	if headName.Y >= uid.Y || gap < 0 || absF32(gap-float32(space.Px2)) > 2 {
+		t.Errorf("菜单头部昵称 %v 未紧贴在「UID 2」%v 正上方（间距 %.1f，want ~%d）", headName, uid, gap, space.Px2)
+	}
+
+	// 40×40 头像在昵称/UID 列左边，缝 12（space.Px12），垂直与两行字居中。
+	textMidY := (headName.Y + uid.Y + uid.H) / 2
+	face := mygoui.Rect{
+		X: headName.X - float32(space.Px12) - avatarMenuHeadSide,
+		Y: textMidY - avatarMenuHeadSide/2,
+		W: avatarMenuHeadSide,
+		H: avatarMenuHeadSide,
+	}
+	if face.X < menu.X || face.Y < menu.Y || face.Y+face.H > menu.Y+menu.H {
+		t.Errorf("菜单头部 40×40 头像框 %v 落在浮层 %v 之外", face, menu)
+	}
+	// 40×40 圆形头像占方框面积约 π/4 ≈ 78.5%，至少超过一半像素应为假头像颜色。
+	if n := countColorIn(tt.Image(), face, avatarImageColor); n < int(face.W*face.H)/2 {
+		t.Errorf("菜单头部左边 40×40 区域 %v 里假头像颜色只有 %d 个像素（want ≥ %d）——头部没画对头像",
+			face, n, int(face.W*face.H)/2)
 	}
 }
 
