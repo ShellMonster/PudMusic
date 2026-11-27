@@ -115,29 +115,37 @@ func TestParamRoutesMatch(t *testing.T) {
 func TestMenuItemsAllSwitch(t *testing.T) {
 	s, tt := newLoggedInShell(t, "7")
 
-	menu := 0
-	for _, rt := range routes {
-		if !rt.InMenu {
-			continue
-		}
-		menu++
-		if err := tt.Click(rt.Title); err != nil {
-			t.Fatalf("侧栏上点不到 %q：%v，文字有 %q", rt.Title, err, tt.Texts())
+	// 新版声学工作台侧栏导航项（含底部固定工具栏的下载管理/听歌统计/设置）：
+	// 每一项都点得动，且落到对应路由。
+	cases := []struct {
+		label string
+		path  string
+	}{
+		{"探索首页", homePath},
+		{"关注动态", dynamicFeedPath},
+		{"本地音乐", localMusicPath},
+		{"最近播放", historyPath},
+		{"稍后再看", laterPath},
+		{"下载管理", downloadListPath},
+		{"听歌统计", statsPath},
+		{"设置", settingsPath},
+	}
+	for _, tc := range cases {
+		if err := tt.Click(tc.label); err != nil {
+			t.Fatalf("侧栏上点不到 %q：%v，文字有 %q", tc.label, err, tt.Texts())
 		}
 		tt.Frame()
 
-		if got := s.router.Path(); got != rt.Match {
-			t.Errorf("点了 %q，当前路径是 %q，文字有 %q", rt.Title, got, tt.Texts())
+		if got := s.router.Path(); got != tc.path {
+			t.Errorf("点了 %q，当前路径是 %q，want %q，文字有 %q", tc.label, got, tc.path, tt.Texts())
 		}
+		rt := lookup(tc.path)
 		if s.builtPage(rt) != nil {
-			continue // 这一页有自己的内容（设置页），不画空状态
+			continue
 		}
 		if !tt.HasText(rt.Empty.Title) {
-			t.Errorf("点了 %q，画面上没有这一页的空状态 %q，文字有 %q", rt.Title, rt.Empty.Title, tt.Texts())
+			t.Errorf("点了 %q，画面上没有这一页的空状态 %q，文字有 %q", tc.label, rt.Empty.Title, tt.Texts())
 		}
-	}
-	if menu != 8 {
-		t.Errorf("侧栏上有 %d 项，want 8", menu)
 	}
 }
 
@@ -499,12 +507,8 @@ func TestPagePanicIsCaught(t *testing.T) {
 	// 换掉画页面内容的那一支，走的正是 viewRoutes 里 14 条路由用的那条 Guard。
 	s.pageBody = func(*mygoui.Context, *mygoui.Route, Route) { panic("这一页画崩了") }
 
-	// 起始页是首页，它现在有自己的一屏（三个 Tab），判据是那一排 Tab 里的第一个。
-	// ⚠️ 别再拿 `routes[0].Empty.Title` 当「起始页画出来了」的判据：首页接上内容
-	// 之后那一句话画在**每一个空着的 Tab 里面**，而这一屏的其余页面也都画
-	// 「暂无内容」（那是上游的共享默认文案），这个断言于是永远为真——它已经不再
-	// 断「起始页画出来了」，只是在别处找一个说得通的字。
-	if _, ok := tt.Find(homeTabLabels[0]); !ok {
+	// 起始页是首页（探索首页），判据是首页独有的区块标题「精选音乐推荐」。
+	if _, ok := tt.Find("精选音乐推荐"); !ok {
 		t.Fatalf("起始页没画出来，文字有 %q", tt.Texts())
 	}
 	tt.Frame()
@@ -556,8 +560,8 @@ func TestPanicDoesNotBlockNavigation(t *testing.T) {
 	if tt.HasText("界面出错了") {
 		t.Errorf("换页之后还在错误页，文字有 %q", tt.Texts())
 	}
-	// 同上：判首页画出来了没有，看它自己的那一排 Tab。
-	if _, ok := tt.Find(homeTabLabels[0]); !ok {
+	// 同上：判首页画出来了没有，看首页独有的区块标题。
+	if _, ok := tt.Find("精选音乐推荐"); !ok {
 		t.Errorf("没有回到首页，文字有 %q", tt.Texts())
 	}
 }

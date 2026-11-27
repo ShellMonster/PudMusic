@@ -518,7 +518,6 @@ func (s *Shell) viewAvatar(c *ui.Context) {
 		})
 		return
 	}
-	const pillAvatarSize = float32(24)
 	nick := s.avatar.nameNow()
 	if nick == "" {
 		nick = "已登录"
@@ -537,8 +536,8 @@ func (s *Shell) viewAvatar(c *ui.Context) {
 		}
 		hit = hit.Border(1, border)
 		hit.Children(func() {
-			face := ui.Box(c).Size(pillAvatarSize, pillAvatarSize).Radius(pillAvatarSize / 2).Clip().Shrink(0)
-			face.Children(func() { s.viewAvatarFaceAt(c, pillAvatarSize, true) })
+			face := ui.Box(c).Size(avatarPillSize, avatarPillSize).Radius(avatarPillSize / 2).Clip().Shrink(0)
+			face.Children(func() { s.viewAvatarFaceAt(c, avatarPillSize, true) })
 			ui.Text(c, nick).FontSize(scale.Font(c, scale.Size12)).FontWeight(500).
 				TextColor(p.Text).MaxWidth(96).SingleLine().Ellipsis("…")
 		})
@@ -603,6 +602,9 @@ func (s *Shell) viewAvatarMenu(c *ui.Context, anchor ui.Element) {
 			})
 	})
 }
+
+// avatarPillSize 是顶栏已登录头像胶囊内头像的边长。
+const avatarPillSize = float32(24)
 
 // avatarMenuHeadSide 是头像菜单头部那枚头像的边长（原型 app.js:1007 `avatar('me', 40)`）。
 const avatarMenuHeadSide = 40
@@ -812,6 +814,14 @@ func (s *Shell) viewAvatarFaceAt(c *ui.Context, side float32, labeled bool) {
 		// 并且把那句话挂上去。
 		s.drawAvatarAt(c, avatarTrouble, avatarNoteNoPicture, side, labeled)
 	default:
+		// 下拉头部（40×40）刚打开时目标尺寸可能还在加载，若顶栏胶囊（24×24）已就绪则先复用，
+		// 避免菜单刚弹开时闪一下占位骨架，目标尺寸就绪后自动切换为高清图。
+		if side != avatarPillSize {
+			if fb := s.images.GetSized(face, avatarPillSize, avatarPillSize); fb.Ready() {
+				ui.Image(c, fb.Bitmap).Fit(ui.Cover).Size(side, side)
+				return
+			}
+		}
 		// 有地址、在路上：人形 + **一道扫光**，说的是「在等」（不是「没有人」）。
 		s.drawAvatarAt(c, avatarLoading, avatarNoteWaiting, side, labeled)
 	}

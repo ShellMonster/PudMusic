@@ -553,8 +553,16 @@ func (s *Shell) viewDesktopLyricsControls(c *ui.Context, st app.State, lines int
 		})
 }
 
+// 桌面悬浮歌词微控条按钮的固定几何尺寸：
+// 圆形图标键与胶囊按钮属于独立浮窗形状，刻意不随全局主题圆角变化。
+const (
+	desktopLyricsMiniBtnSize = 24
+	desktopLyricsPillHeight  = 22
+)
+
 func desktopLyricsMiniIconBtn(c *ui.Context, key, icon, label string, disabled bool) ui.Element {
-	b := ui.ButtonBase(c).Key(key).Size(24, 24).Radius(12).
+	b := ui.ButtonBase(c).Key(key).Size(desktopLyricsMiniBtnSize, desktopLyricsMiniBtnSize).
+		Radius(desktopLyricsMiniBtnSize / 2).
 		AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
 		FocusRing(false).Label(label).Disabled(disabled)
 	if disabled {
@@ -569,7 +577,8 @@ func desktopLyricsMiniIconBtn(c *ui.Context, key, icon, label string, disabled b
 }
 
 func desktopLyricsPillBtn(c *ui.Context, key, icon, text, label string) ui.Element {
-	b := ui.ButtonBase(c).Key(key).Height(22).PaddingX(space.Px8).Radius(11).
+	b := ui.ButtonBase(c).Key(key).Height(desktopLyricsPillHeight).PaddingX(space.Px8).
+		Radius(desktopLyricsPillHeight / 2).
 		Gap(space.Px4).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
 		FocusRing(false).Label(label)
 	bg := desktopLyricsPillBg

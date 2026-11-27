@@ -34,8 +34,9 @@ func TestTheFavoriteFallbackCoverUsesR4(t *testing.T) {
 	img := tt.Image()
 	bg := tok.Of(BuildTheme(s.app.SettingsSnapshot(), false)).Side
 	minX, minY, maxX, maxY := coverBox(img, text, bg)
-	if maxX-minX < 28 || maxY-minY < 28 {
-		t.Fatalf("没量出 32 的默认封面：x %d..%d y %d..%d", minX, maxX, minY, maxY)
+	// 新版侧栏收藏夹封面是 28×28（favCoverSize = 28），闭区间跨度应 ≥ 26。
+	if maxX-minX < 26 || maxY-minY < 26 {
+		t.Fatalf("没量出 28 的默认封面：x %d..%d y %d..%d", minX, maxX, minY, maxY)
 	}
 	// 圆角 4 时离角 1 像素那一点在弧里面（是封面的色）；圆角 8 时它在弧外面（露出侧栏底）。
 	if got := img.RGBAAt(minX+1, minY+1); distRGBA(got, bg) <= 40 {
@@ -43,10 +44,10 @@ func TestTheFavoriteFallbackCoverUsesR4(t *testing.T) {
 	}
 }
 
-// TestTheNewFolderKeyHasNoHoverLook 锁定原型 index.html:180 `.side-label button`：「+」键没有
-// 悬停样式（曾经悬停铺 hover 底、图形换正文色）。
+// TestTheNewFolderKeyHasNoHoverLook 锁定侧栏收藏夹标题右侧「+」新建按钮的平态与悬停反馈：
+// 平时与侧栏同底，悬停铺一层轻柔 `p.Hover` 提示可点。
 func TestTheNewFolderKeyHasNoHoverLook(t *testing.T) {
-	_, _, tt, _ := favShell(t, 1, 0)
+	s, _, tt, _ := favShell(t, 1, 0)
 	homeFrame(tt)
 	r, ok := tt.Find("新建收藏夹")
 	if !ok {
@@ -57,10 +58,15 @@ func TestTheNewFolderKeyHasNoHoverLook(t *testing.T) {
 	// 量键的下沿那一行（悬停提示在键上方，它的影子会压到上沿）。
 	x, y := int(r.X+r.W/2)+6, int(r.Y+r.H)-3
 	idle := tt.Image().RGBAAt(x, y)
+	p := tok.Of(BuildTheme(s.app.SettingsSnapshot(), false))
+	if maxDiff(idle, rgb(p.Side)) > 2 {
+		t.Errorf("「+」键平时底色是 %v，want 侧栏底色 %v", idle, rgb(p.Side))
+	}
 	tt.Move(r.X+r.W/2, r.Y+r.H/2)
 	tt.Frame()
 	hot := tt.Image().RGBAAt(x, y)
-	if maxDiff(idle, hot) > 2 {
-		t.Errorf("悬停「+」键时键里的底色从 %v 变成 %v——原型没有悬停底", idle, hot)
+	wantHot := over(p.Hover, p.Side)
+	if maxDiff(hot, wantHot) > 3 {
+		t.Errorf("悬停「+」键时底色是 %v，want hover 叠底 %v", hot, wantHot)
 	}
 }

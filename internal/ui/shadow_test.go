@@ -41,6 +41,7 @@ import (
 	"github.com/ShellMonster/PudMusic/internal/app"
 	"github.com/ShellMonster/PudMusic/internal/service/download"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/list"
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
 	mygoui "github.com/egoist/mygo/ui"
 )
 
@@ -178,26 +179,25 @@ func TestTheBackToTopButtonHasAShadow(t *testing.T) {
 				list.BackToTop(c, 500, func() {})
 			})
 			img := tt.Image()
-			// 按钮是 40 见方，贴在窗口右边 40、离底 120。
-			bx := float32(shadowW - 40 - 40)
-			by := float32(shadowH - 120 - 40)
+			btn, ok := tt.Find("返回顶部")
+			if !ok {
+				t.Fatalf("画面上找不到「返回顶部」按钮，文字有 %q", tt.Texts())
+			}
+			// 阴影落在按钮正下方（`shadow.Pop` 纵向偏移 +2 / +24），采样按钮下缘外侧 2..10px。
 			assertShadow(t, img,
-				mygoui.Rect{X: bx + 10, Y: by + 42, W: 20, H: 8},
-				mygoui.Rect{X: bx + 10, Y: by - 40, W: 20, H: 8},
+				mygoui.Rect{X: btn.X + 10, Y: btn.Y + btn.H + 2, W: 20, H: 8},
+				mygoui.Rect{X: btn.X + 10, Y: btn.Y - 40, W: 20, H: 8},
 				2, "回顶按钮")
 		})
 	}
 }
 func TestTheDownloadRowsAreSeparatedByALine(t *testing.T) {
-	// 原型 `.drow { border-bottom: 1px solid var(--line) }`：下载记录没有卡片，也没有影，
-	// 行与行之间靠一条实色 `line` 分层——深浅两套都一样（`TestTheDownloadTableHasAShadow`
-	// 钉的旧设计「卡片 + 影」随 DESIGN.md §0′.T7 移除，深色那条 Skip 也在这里按新判据改写）。
+	// 下载管理行底部画 1px `p.Line` 分隔线（见 `downloadlist_row.go`）；深色下 `p.Line` 半透明，
+	// 叠在 `p.Bg` 上形成实际像素色。
 	for _, dark := range []bool{false, true} {
 		name := "浅色"
-		want := mygoui.Hex("#E0E1E3")
 		if dark {
 			name = "深色"
-			want = mygoui.Hex("#26282D")
 		}
 		t.Run(name, func(t *testing.T) {
 			s, tt := newShell(t, systemIsDark(dark))
@@ -212,13 +212,13 @@ func TestTheDownloadRowsAreSeparatedByALine(t *testing.T) {
 			if !ok {
 				t.Fatalf("没画出第一行，文字有 %q", tt.Texts())
 			}
-			// 行高 48 + 上下各 12 = 72，分隔线在行的最后 1 像素；在标题下面 80 像素内、
-			// 一条横穿整行的线上扫一遍。
+			pal := tok.Of(BuildTheme(s.app.SettingsSnapshot(), dark))
+			want := over(pal.Line, pal.Surface)
 			img := tt.Image()
 			x := int(r.X) + 20
 			found := false
 			for y := int(r.Y); y < int(r.Y)+80; y++ {
-				if img.RGBAAt(x, y) == rgb(want) {
+				if maxDiff(img.RGBAAt(x, y), want) <= 2 {
 					found = true
 					break
 				}

@@ -137,31 +137,38 @@ func TestTheChapterDotsShowUpOnThePlayBar(t *testing.T) {
 			name = "深色"
 		}
 		t.Run(name, func(t *testing.T) {
-			// 有章节：两个缺口都在。
+			// 有章节：两个缺口都在（放在已播段 80s 内，缺口色 BgElevated 与蓝色已播轨形成清晰对比）。
 			st := barState()
+			st.Position = 80 * time.Second
 			st.Chapters = []app.Chapter{{At: 30 * time.Second}, {At: 60 * time.Second}}
 			tt, s := playbarTester(t, st, 1200, 0, dark)
 			bar, ok := tt.Find("播放进度")
 			if !ok {
 				t.Fatalf("画面上找不到进度条，文字有 %q", tt.Texts())
 			}
-			bg := rgbaOf(BuildTheme(s.app.SettingsSnapshot(), dark).Background)
+			pal := tok.Of(BuildTheme(s.app.SettingsSnapshot(), dark))
 			for _, frac := range []float32{0.3, 0.6} {
-				if n := notchPixels(tt.Image(), bar, frac, 8, bg); n == 0 {
-					t.Errorf("frac %.1f 那个章节起点上没有缺口（背景色像素 0 个）", frac)
+				// 进度条已播段是 Accent → Accent2 渐变，章节竖线是 BgElevated(85%) 叠在轨道上。
+				trackCol := pal.Accent.Mix(pal.Accent2, frac)
+				wantNotch := over(pal.BgElevated.Alpha(0.85), trackCol)
+				if n := notchPixels(tt.Image(), bar, frac, 0, wantNotch); n == 0 {
+					t.Errorf("frac %.1f 那个章节起点上没有缺口（缺口色 %v 像素 0 个）", frac, wantNotch)
 				}
 			}
 
 			// 没有章节：同样的两处一个缺口都没有——画面和没有这个功能一个样。
-			tt2, _ := playbarTester(t, barState(), 1200, 0, dark)
+			stNo := barState()
+			stNo.Position = 80 * time.Second
+			tt2, _ := playbarTester(t, stNo, 1200, 0, dark)
 			bar2, ok := tt2.Find("播放进度")
 			if !ok {
 				t.Fatalf("画面上找不到进度条，文字有 %q", tt2.Texts())
 			}
 			for _, frac := range []float32{0.3, 0.6} {
-				if n := notchPixels(tt2.Image(), bar2, frac, 8, bg); n != 0 {
-					t.Errorf("没有章节的时候 frac %.1f 那里也有 %d 个背景色像素——"+
-
+				trackCol := pal.Accent.Mix(pal.Accent2, frac)
+				wantNotch := over(pal.BgElevated.Alpha(0.85), trackCol)
+				if n := notchPixels(tt2.Image(), bar2, frac, 0, wantNotch); n != 0 {
+					t.Errorf("没有章节的时候 frac %.1f 那里也有 %d 个缺口色像素——"+
 						"轨道凭空断了", frac, n)
 				}
 			}
@@ -373,27 +380,29 @@ func TestRenderChapterDotsShots(t *testing.T) {
 	}
 }
 
-// TestThePlayBarChapterMarkIsANarrowBar 锁定原型 index.html:854 `.chap`：主播放条上的章节
-// 标记是 4 宽的竖条（在轨道上切 4 宽的口），不是 7 像素的圆点——口的正中是缺口色，
-// 离中线 3.5 像素以外的轨道照旧（圆点那一版在那里也被切开）。
+// TestThePlayBarChapterMarkIsANarrowBar 锁定顶缘通栏进度条上的章节标记是窄竖线（2px 宽、
+// BgElevated 缺口色，全宽 pad=0），正中是缺口色，离中线 3 像素以外的已播轨道照旧不被切开。
 func TestThePlayBarChapterMarkIsANarrowBar(t *testing.T) {
 	st := barState()
+	st.Position = 80 * time.Second
 	st.Chapters = []app.Chapter{{At: 30 * time.Second}, {At: 60 * time.Second}}
 	tt, s := playbarTester(t, st, 1200, 0, true)
 	bar, ok := tt.Find("播放进度")
 	if !ok {
 		t.Fatalf("画面上找不到进度条，文字有 %q", tt.Texts())
 	}
-	side := rgbaOf(tok.Of(BuildTheme(s.app.SettingsSnapshot(), true)).Side)
+	pal := tok.Of(BuildTheme(s.app.SettingsSnapshot(), true))
 	for _, frac := range []float32{0.3, 0.6} {
-		x := bar.X + 8 + (bar.W-16)*frac
+		trackCol := pal.Accent.Mix(pal.Accent2, frac)
+		notch := over(pal.BgElevated.Alpha(0.85), trackCol)
+		x := bar.X + bar.W*frac
 		cy := bar.Y + bar.H/2
-		if n := nearPixels(tt.Image(), mygoui.Rect{X: x - 1, Y: cy - 1, W: 2, H: 2}, side); n == 0 {
-			t.Errorf("frac %.1f 的标记正中没有缺口色", frac)
+		if n := nearPixels(tt.Image(), mygoui.Rect{X: x - 1, Y: cy - 1, W: 2, H: 2}, notch); n == 0 {
+			t.Errorf("frac %.1f 的标记正中没有缺口色 %v", frac, notch)
 		}
 		for _, dx := range []float32{-4, 3} {
-			if n := nearPixels(tt.Image(), mygoui.Rect{X: x + dx, Y: cy - 1, W: 1, H: 2}, side); n != 0 {
-				t.Errorf("frac %.1f 离中线 %.0f 处的轨道也被切开了（%d 个缺口色像素）——标记比 4 宽", frac, dx, n)
+			if n := nearPixels(tt.Image(), mygoui.Rect{X: x + dx, Y: cy - 1, W: 1, H: 2}, notch); n != 0 {
+				t.Errorf("frac %.1f 离中线 %.0f 处的轨道也被切开了（%d 个缺口色像素）——标记过宽", frac, dx, n)
 			}
 		}
 	}

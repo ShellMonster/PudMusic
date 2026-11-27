@@ -474,6 +474,7 @@ func playBarTester(t *testing.T, st app.State, width int, dark bool) *mygoui.Tes
 	b := newTestShell(t, at(width, coverWinH), systemIsDark(dark), withView(func(s *Shell) func(*mygoui.Context) {
 		return func(c *mygoui.Context) {
 			s.wake.set(c)
+			s.applyFrameTheme(c)
 			s.viewPlayBar(c, st)
 		}
 	}))
@@ -677,24 +678,10 @@ func TestTheHitAreaIsBiggerThanTheGlyph(t *testing.T) {
 		glyph float32 // 图标边长
 		hit   float32 // 点击区边长
 	}{
-		// 原型 `.icon-btn` 是 36，`.t-btns .icon-btn.lg` 的图形是 22。
-		{"上一首", 22, tok.IconHit},
-		{"下一首", 22, tok.IconHit},
-		// ⚠️ **「播放」不在这张表里**：它是**图形正好填满盒子**的那一枚例外
-		// （上游 `className="size-12 min-w-12"` + `RiPlayCircleFill size={48}`，
-		// 没有那 5 像素留白），所以「每边留白 ≥ 3」按**图标边长**算是 0——
-		// 它得按**画面上量到的那一枚图形**算（圆占画布 20/24，留白是 4）。
-		// 下面单独断它。
-		{"播放模式", iconMd, tok.IconHit},
-		// ⚠️ **「下载」不在这张表里了**（票 #222 / 报告 §3.12）：上游那一支的
-		// 条件是 `{Boolean(playId) && getPlayItem()?.source !== "local" && …}`
-		//（`playbar/right/index.tsx:15`）——**本地文件不摆**。而这一条放的是
-		// **真的本地文件**（`h.open(t)` 打开的是仓库里那份 FLAC），所以那一枚
-		// 压根不在画面上。
-		//
-		// 它的点击区由 `TestTheDownloadKeyIsNotThereForALocalFile` 那一族断
-		// （那一条喂的是假的 `app.State`，能同时断「本地文件不摆」和「B 站的
-		// 那一首摆」）。
+		// 新版播放坞 `.icon-btn` 点击区 32×32（dockIconHit）；上一首/下一首图形 18，播放模式图形 16。
+		{"上一首", 18, dockIconHit},
+		{"下一首", 18, dockIconHit},
+		{"播放模式", tok.IconSm, dockIconHit},
 	}
 
 	const wantSlack = 3
@@ -767,7 +754,7 @@ func TestTheHitAreaIsBiggerThanTheGlyph(t *testing.T) {
 	//
 	// ⚠️ **写的是字面的 44，不是 `iconHitPlay`**：写成常量的话，把常量改回 48
 	// 这一条就照样绿，得由这一条钉住。
-	const wantPlayBox = 44 // 原型 .play-btn
+	const wantPlayBox = 40 // 声学工作台播放坞 `.play-main-btn`（dockPlayBtn）
 	if d := absF(play.W-wantPlayBox) + absF(play.H-wantPlayBox); d > 2 {
 		t.Errorf("播放键在画面上是 %.1fx%.1f，而规范的盒子是 %d×%d——"+
 			"布局没用上那个尺寸", play.W, play.H, wantPlayBox, wantPlayBox)

@@ -369,3 +369,41 @@ func TestAudioPillLabelsZeroAllocForKnownQualities(t *testing.T) {
 		t.Errorf("audioPillLabels(256K) = (%q, %q)，want fallback 文案", label, tip)
 	}
 }
+
+// TestPlayBarLyricsButtonTogglesInspectorLyricsTab 锁定底部播放坞「词」键切换右侧工作栏的歌词页签
+// （而不是跳进全屏舞台），并在右侧工作栏处于歌词页签时呈现激活底色。
+func TestPlayBarLyricsButtonTogglesInspectorLyricsTab(t *testing.T) {
+	b := newTestShell(t, at(1280, 800), withSettings(app.DefaultSettings("")))
+	s, tt := b.s, b.tt
+	s.closeInspector()
+	tt.Frame()
+
+	// 收起状态下点播放坞「歌词」→ 展开右侧工作栏并切到 lyrics 页签（不进全屏）。
+	lyricsBtn, ok := tt.Find("歌词")
+	if !ok {
+		t.Fatalf("找不到底部播放坞「歌词」键，文字有 %q", tt.Texts())
+	}
+	tt.ClickAt(lyricsBtn.X+lyricsBtn.W/2, lyricsBtn.Y+lyricsBtn.H/2)
+	tt.Frame()
+	if s.full.open {
+		t.Fatal("点播放坞「词」键打开了全屏舞台，应只切换右侧工作栏歌词页签")
+	}
+	if !s.inspectorOpen || s.inspectorTab != app.InspectorTabLyrics {
+		t.Fatalf("点播放坞「词」键后 inspectorOpen=%v tab=%q，want true/lyrics", s.inspectorOpen, s.inspectorTab)
+	}
+
+	// 激活态下该键背景切为 AccentSoft；再点一次原位置应收起右侧工作栏。
+	tt.Move(600, 400)
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	pal := tok.Of(BuildTheme(s.app.SettingsSnapshot(), false))
+	if got := probeFill(tt.Image(), lyricsBtn); maxDiff(got, rgb(pal.AccentSoft)) > 6 {
+		t.Errorf("右侧工作栏在歌词页签时播放坞「词」键底色为 %v，want AccentSoft %v", got, rgb(pal.AccentSoft))
+	}
+
+	tt.ClickAt(lyricsBtn.X+lyricsBtn.W/2, lyricsBtn.Y+lyricsBtn.H/2)
+	tt.Frame()
+	if s.inspectorOpen {
+		t.Error("再次点击播放坞「词」键后右侧工作栏未收起")
+	}
+}

@@ -41,6 +41,9 @@ func leftBarTester(t *testing.T, pages []any, width int) (*mygoui.Tester, *Shell
 	t.Helper()
 	s, tt := onlineTester(t, pages, false, at(width, 560))
 	partsReady(t, s, tt, lenOf(pages))
+	// 切到空白页并收起右侧工作栏，避免首页「快速续播」与工作栏内的同名曲目/页签先于播放条控件被 Find 命中。
+	s.navigate("/empty")
+	s.closeInspector()
 	tt.Frame()
 	return tt, s
 }

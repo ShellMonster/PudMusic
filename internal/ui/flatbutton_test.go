@@ -212,7 +212,7 @@ type sideRun struct{ y0, y1 int }
 // 那个和内容区标题同名的那一个」（见下面那个 ⚠️）。宁可多扫：多出来的那些像素上
 // 同样只该有侧栏底色，一并断掉。
 const (
-	sideScanY0 = 55
+	sideScanY0 = 96  // 跳过顶部窗口栏（44）与左对齐品牌区（y≈44..93），从「探索」菜单区起扫
 	sideScanY1 = 670 // 停在侧栏固定底栏（.side-footer，y≈675）之前，覆盖全部菜单行与收藏夹区
 )
 
@@ -389,7 +389,7 @@ func TestThePlayBarKeysAreFlatAndKeepTheirHover(t *testing.T) {
 			tt.Move(600, 20) // 播放条之外，窗口顶上那条空地
 			tt.Frame()
 
-			for _, what := range []string{"播放模式", "播放速率"} {
+			for _, what := range []string{"播放模式", "倍速与定时"} {
 				r, ok := tt.Find(what)
 				if !ok {
 					t.Fatalf("播放条上找不到 %q，文字有 %q", what, tt.Texts())
@@ -678,13 +678,13 @@ func TestTheCurrentRowIsASolidBlock(t *testing.T) {
 			y0 := r.y0 + (r.y1-r.y0)/4 + 1
 			y1 := r.y1 - (r.y1-r.y0)/4 - 1
 			lit := probeBand(img, sideScanX, y0, sideScanX, y1)
-			if want := rgbaOf(p.Surface2); maxDiff(lit, want) > 3 {
-				t.Errorf("选中的那一行底色是 %v，want %v（原型 surface-2）", lit, want)
+			if want := over(p.ActiveBg, p.Side); maxDiff(lit, want) > 3 {
+				t.Errorf("选中的那一行底色是 %v，want %v（声学工作台 active-bg）", lit, want)
 			}
-			// 左边那根 3px 主色条：行从 x=12 起（.side-scroll 的内边距），条在行内最左。
-			bar := probeBand(img, 13, y0, 13, y1)
-			if want := rgbaOf(p.Accent); maxDiff(bar, want) > 3 {
-				t.Errorf("选中那一行左边的主色条在 x=13 处是 %v，want %v", bar, want)
+			// 声学工作台选中行用 active-bg 底 + accent-text 图标标识当前项（已去掉旧版 3px 左侧竖条）。
+			iconBand := mygoui.Rect{X: 16, Y: float32(r.y0), W: 30, H: float32(r.y1 - r.y0 + 1)}
+			if n := countNear(img, iconBand, p.AccentText); n == 0 {
+				t.Errorf("选中那一行左侧图标区域没有 accent-text 色（%v）", p.AccentText)
 			}
 		})
 	}

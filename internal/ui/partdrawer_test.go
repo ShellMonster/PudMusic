@@ -653,6 +653,9 @@ func TestThePartsKeyCostsNothingElseOnThePlayBar(t *testing.T) {
 func TestThePartsKeySharesTheRowWithTheOtherKeys(t *testing.T) {
 	s, tt := onlineTester(t, multiPages(), false, at(pbWideW, 460))
 	partsReady(t, s, tt, 3)
+	// 收起右侧工作栏，避免工作栏顶部的「歌词」页签先于播放条「歌词」键被 Find 命中。
+	s.closeInspector()
+	tt.Frame()
 
 	part, ok := tt.Find("分集")
 	if !ok {

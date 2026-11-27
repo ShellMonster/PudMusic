@@ -95,23 +95,23 @@ func TestTheRedDotSitsOnTheTopRightOfTheIcon(t *testing.T) {
 	s.feed.ask = func(done func(int, error)) { done(3, nil) }
 
 	tt.Frame()
-	icon, ok := tt.Find("动态")
+	row, ok := tt.Find("关注动态")
 	if !ok {
-		t.Fatalf("顶栏上没有「动态」那一枚，文字有 %q", tt.Texts())
+		t.Fatalf("侧栏上没有「关注动态」那一项，文字有 %q", tt.Texts())
 	}
 	dot, ok := tt.Find("3 条新动态")
 	if !ok {
 		t.Fatalf("那个点没画出来，文字有 %q", tt.Texts())
 	}
 
-	// 原型 `.dot`：7×7，离按钮上沿 8、右沿 9，所以中心在 (右沿 - 9 - 3.5, 上沿 + 8 + 3.5)。
-	wantX := icon.X + icon.W - 9 - 3.5
-	wantY := icon.Y + 8 + 3.5
+	// 新版声学工作台将动态未读点移至侧栏「关注动态」导航行右侧（6×6 主色圆点，与文字同一水平线）。
 	gotX := dot.X + dot.W/2
 	gotY := dot.Y + dot.H/2
-	if absF32(gotX-wantX) > 1 || absF32(gotY-wantY) > 1 {
-		t.Errorf("那个点的中心在 (%.1f, %.1f)，want (%.1f, %.1f)（原型：离上沿 8、右沿 9，7×7）",
-			gotX, gotY, wantX, wantY)
+	if dot.X < row.X+row.W {
+		t.Errorf("未读点 x=%.1f 落在「关注动态」文字（右沿 %.1f）里面，应在右侧", dot.X, row.X+row.W)
+	}
+	if absF32(gotY-(row.Y+row.H/2)) > 2 {
+		t.Errorf("未读点中心 y=%.1f，与「关注动态」行中心 %.1f 未对齐", gotY, row.Y+row.H/2)
 	}
 
 	// ⚠️ **还要看它真的画上去了**：位置对而没画（被盖住、画在窗口外），
@@ -187,7 +187,7 @@ func TestTheRedDotDoesNotComeBackAfterReadingIt(t *testing.T) {
 
 	waitFrames(t, tt, "那个点出来了", func() bool { return tt.HasText("3 条新动态") })
 
-	if err := tt.Click("动态"); err != nil {
+	if err := tt.Click("关注动态"); err != nil {
 		t.Fatal(err)
 	}
 	if tt.HasText("3 条新动态") {
@@ -245,7 +245,7 @@ func TestTheRedDotComesBackWhenNewDynamicsArrive(t *testing.T) {
 
 	waitFrames(t, tt, "那个点出来了", func() bool { return tt.HasText("2 条新动态") })
 
-	if err := tt.Click("动态"); err != nil {
+	if err := tt.Click("关注动态"); err != nil {
 		t.Fatal(err)
 	}
 	if tt.HasText("2 条新动态") {
@@ -307,7 +307,7 @@ func TestTheRedDotCatchesUpWhenThePageIsAlreadyOpen(t *testing.T) {
 	waitFrames(t, tt, "基准记上了", func() bool { return a.DynamicBaseline() == seenDynID })
 
 	// 点那个点：那一页已经开着（它不会自己刷新），所以靠 catchUp 把基准追上来。
-	if err := tt.Click("动态"); err != nil {
+	if err := tt.Click("关注动态"); err != nil {
 		t.Fatal(err)
 	}
 	waitFrames(t, tt, "基准追上来了", func() bool { return a.DynamicBaseline() == seenDynIDNew })
@@ -359,7 +359,7 @@ func TestAnAnswerThatComesBackAfterReadingIsIgnored(t *testing.T) {
 	}
 
 	// 用户点进动态页：点被清掉。
-	if err := tt.Click("动态"); err != nil {
+	if err := tt.Click("关注动态"); err != nil {
 		t.Fatal(err)
 	}
 	if tt.HasText("3 条新动态") {

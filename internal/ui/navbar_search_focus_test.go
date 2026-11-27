@@ -50,28 +50,23 @@ func TestTheTopBarSearchBoxHasAVisibleFocusRing(t *testing.T) {
 			mid := int(r.Y + r.H/2)
 			borderX := clampX(tt.Image(), int(r.X)-(searchPadX+int(tok.IconSm)+searchGap)-1)
 
-			// ① 静止那一档：描边是主题的描边色（半透明，压在框里那层底上）。
-			//
-			// ⚠️ **底色要合成两层**：框里那层灰自己也是半透明的（20% 的灰压在
-			// 顶栏底色上），描边压的是**合成之后**的那一层。
+			// ① 静止那一档：描边是主题的 `line` 压在 `surface-2` 底色上。
 			idle := tt.Image().RGBAAt(borderX, mid)
-			// 原型 `.search-box`：静止时描边透明，露出里面的 surface-2 底。
-			wantIdle := rgb(tok.Of(th).Surface2)
+			wantIdle := over(tok.Of(th).Line, tok.Of(th).Surface2)
 			if d := maxDiff(idle, wantIdle); d > 8 {
-				t.Errorf("静止时搜索框的描边是 %v，want %v（主题的描边色压在底色上）", idle, wantIdle)
+				t.Errorf("静止时搜索框的描边是 %v，want %v（line 描边压在 surface-2 底色上）", idle, wantIdle)
 			}
 
-			// ② 聚焦那一档：描边换主色。
+			// ② 聚焦那一档：描边换主色（`accent`）。
 			if err := tt.Click(searchLabel); err != nil {
 				t.Fatalf("点不到搜索框：%v", err)
 			}
 			tt.Move(900, 500)
 			tt.Frame()
 			focused := tt.Image().RGBAAt(borderX, mid)
-			// 原型：聚焦时描边 `line-strong`、底换 `surface`（深色下 line-strong 半透明，叠在 surface 上）。
-			wantFocused := over(tok.Of(th).LineStrong, tok.Of(th).Surface)
+			wantFocused := rgb(tok.Of(th).Accent)
 			if d := maxDiff(focused, wantFocused); d > 10 {
-				t.Errorf("聚焦时搜索框的描边是 %v，want line-strong %v（合成 %v，差 %d）", focused, tok.Of(th).LineStrong, wantFocused, d)
+				t.Errorf("聚焦时搜索框的描边是 %v，want accent %v（差 %d）", focused, wantFocused, d)
 			}
 			// ③ 两档要**分得开**：不然这一圈线就白画了。
 			if d := maxDiff(focused, idle); d < 8 {

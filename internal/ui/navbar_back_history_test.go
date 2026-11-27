@@ -58,8 +58,8 @@ func TestTheTopBarBackKeyStillGoesBackInHistoryOnTheHomePage(t *testing.T) {
 	}
 
 	// 回首页：路由历史里**留着**「本地音乐」那一条。
-	if err := tt.Click("推荐音乐"); err != nil {
-		t.Fatalf("点不到侧栏的「推荐音乐」：%v，文字有 %q", err, tt.Texts())
+	if err := tt.Click("探索首页"); err != nil {
+		t.Fatalf("点不到侧栏的「探索首页」：%v，文字有 %q", err, tt.Texts())
 	}
 	tt.Frame()
 	if got := s.router.Path(); got != homePath {

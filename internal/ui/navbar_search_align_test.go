@@ -17,20 +17,25 @@ package ui
 // ⚠️ 联想词行不能当锚：`Find("周杰")` 命中的是命中段那个 **Text**（按下标凸出
 // 那段字，实测 25.8 宽），不是 FillWidth 的那一行。
 
-import "testing"
+import (
+	"testing"
 
-// capsuleLeft 从输入框的矩形反推胶囊左缘：输入框左边是 左内边距 + 放大镜 + 缝。
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
+)
+
+// capsuleLeft 从输入框的矩形反推胶囊左缘：输入框左边是 1px 描边 + 左内边距 + 放大镜 + 缝。
 func capsuleLeft(fieldX float32) float32 {
-	return fieldX - (searchPadX + iconMd + searchGap)
+	return fieldX - (1 + searchPadX + tok.IconSm + searchGap)
 }
 
 // TestSuggestPanelAlignsWithTheSearchCapsule 钉住：面板左缘 = 胶囊左缘，宽度跟胶囊。
 //
-// 用默认窗口（1200×800）：这一档顶栏放得下整宽的胶囊，面板就该和它一样宽。
+// 宽窗（1440×800）：即便左侧栏（236）与右侧工作栏（320）同时展开，顶栏仍放得下
+// 整宽 440 的搜索胶囊，建议面板宽度就该和它一样宽。
 func TestSuggestPanelAlignsWithTheSearchCapsule(t *testing.T) {
 	f := newBiliFixture(t, 1)
 	f.setSuggestTerms("周杰", "周杰伦")
-	s, tt := newSuggestShell(t, f)
+	s, tt := newSuggestShell(t, f, at(1440, 800))
 	s.hist.add("林俊杰")
 	tt.Frame()
 

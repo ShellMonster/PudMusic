@@ -99,12 +99,10 @@ func TestSearchFieldLooksLikeAnInput(t *testing.T) {
 			}
 			borderX := clampX(tt.Image(), rowLeft-1)
 			gotBorder := tt.Image().RGBAAt(borderX, mid)
-			// 主色是**不透明**的，所以聚焦那一档的描边就该是主色本身（抗锯齿会
-			// 差一两个通道）。
-			// 原型 `.search-box:focus-within`：描边 `line-strong`。
-			if d := maxDiff(gotBorder, rgb(tok.Of(th).LineStrong)); d > 10 {
-				t.Errorf("聚焦时搜索框的描边是 %v，want line-strong %v（差 %d）——"+
-					"聚焦没有看得见的指示", gotBorder, tok.Of(th).LineStrong, d)
+			// 主色是不透明的，聚焦那一档的描边就是 `accent` 本身（抗锯齿会差一两个通道）。
+			if d := maxDiff(gotBorder, rgb(tok.Of(th).Accent)); d > 10 {
+				t.Errorf("聚焦时搜索框的描边是 %v，want accent %v（差 %d）——"+
+					"聚焦没有看得见的指示", gotBorder, tok.Of(th).Accent, d)
 			}
 			// 描边和框里那层底**分得开**：不然这一圈线就白画了。
 			if d := maxDiff(gotBorder, hot); d < 8 {

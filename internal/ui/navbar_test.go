@@ -145,9 +145,10 @@ func TestTheTopBarCoversTheContentAreaOnly(t *testing.T) {
 		t.Errorf("后退按钮左边缘 %v，离内容区左沿（%v）有 %v（容差 %v）——它不在顶栏左端",
 			back.X, contentLeft, back.X-contentLeft, slack)
 	}
-	if right := login.X + login.W; float32(1200)-right > slack {
-		t.Errorf("登录入口右边缘 %v，离窗口右边还有 %v（容差 %v），顶栏没顶满",
-			right, 1200-right, slack)
+	contentRight := float32(1200) - s.inspectorDrawnW
+	if right := login.X + login.W; contentRight-right > slack {
+		t.Errorf("登录入口右边缘 %v，离内容区右沿 %v 还有 %v（容差 %v），顶栏没顶满",
+			right, contentRight, contentRight-right, slack)
 	}
 	if s.router.Path() != "/" {
 		t.Errorf("看了一顶栏，路径变成了 %q", s.router.Path())
@@ -573,7 +574,7 @@ func TestAvatarMenuHasBiuSixItems(t *testing.T) {
 	s, tt := newLoggedInShell(t, "2")
 	tt.SetFocused(true)
 	openAvatarMenu(t, tt)
-	want := []string{"听歌统计", "设置", "刷新数据", "退出登录"}
+	want := []string{"听歌统计", "设置", "切换主题", "刷新数据", "退出登录"}
 	items := s.avatarMenuItemsNow()
 	if len(items) != len(want) {
 		t.Fatalf("头像下拉有 %d 项，want %d 项 %q", len(items), len(want), want)
@@ -765,7 +766,7 @@ func TestDynamicDotShowsAndClears(t *testing.T) {
 		t.Fatalf("拉到 3 条却没有红点，文字有 %q", tt.Texts())
 	}
 
-	if err := tt.Click("动态"); err != nil {
+	if err := tt.Click("关注动态"); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.router.Path(); got != dynamicFeedPath {
@@ -1151,7 +1152,7 @@ func TestThePageStillShowsItsOwnTitle(t *testing.T) {
 		{"设置", func(s *Shell) func(*mygoui.Context) {
 			return func(c *mygoui.Context) { s.wake.set(c); s.viewSettings(c, nil) }
 		}},
-		{"下载记录", func(s *Shell) func(*mygoui.Context) {
+		{"下载管理", func(s *Shell) func(*mygoui.Context) {
 			return func(c *mygoui.Context) { s.wake.set(c); s.viewDownloadList(c, nil) }
 		}},
 		{"历史记录", func(s *Shell) func(*mygoui.Context) {
@@ -1160,7 +1161,7 @@ func TestThePageStillShowsItsOwnTitle(t *testing.T) {
 		{"稍后再看", func(s *Shell) func(*mygoui.Context) {
 			return func(c *mygoui.Context) { s.wake.set(c); s.viewLater(c, nil) }
 		}},
-		{"本地音乐", func(s *Shell) func(*mygoui.Context) {
+		{"本地音乐库与下载", func(s *Shell) func(*mygoui.Context) {
 			return func(c *mygoui.Context) { s.wake.set(c); s.viewLocalMusic(c, nil) }
 		}},
 		{"扫码登录", func(s *Shell) func(*mygoui.Context) {

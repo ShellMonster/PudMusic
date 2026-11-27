@@ -212,7 +212,7 @@ func (s *Shell) viewSideBrand(c *ui.Context, st app.State, collapsed bool) {
 	if collapsed {
 		btn = btn.Padding(space.Px4, space.None, space.Px12, space.None).Justify(ui.Center)
 	} else {
-		btn = btn.Padding(space.Px4, space.Px14, space.Px12, space.Px14)
+		btn = btn.Padding(space.Px4, space.Px14, space.Px12, space.Px14).Justify(ui.Start)
 	}
 	btn.Children(func() {
 		mark := ui.Box(c).Key("side-brand-mark").Size(28, 28).Shrink(0)

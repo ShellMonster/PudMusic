@@ -47,14 +47,13 @@ func brandOnlyView() shellOpt {
 // brandShot 把品牌区那一块像素抄下来。
 //
 // ⚠️ **必须抄**：`Tester.Image()` 的像素下一帧会被重画，直接留指针等于拿两
-// 张同一个缓冲区比。范围是标志所在的那一带（x 16..60、纵向让过 macOS 红黄绿
-// 之后的那 45 行）。
-func brandShot(tt *mygoui.Tester, s *Shell) []color.RGBA {
+// 张同一个缓冲区比。`brandOnlyView` 直接画 `viewSideBrand`（不含顶部 `viewSideChrome`
+// 窗口栏），28×28 标志在左内边距 14、上内边距 4 那一带。
+func brandShot(tt *mygoui.Tester, _ *Shell) []color.RGBA {
 	img := tt.Image()
-	y0 := int(s.sideBrandTopPad()) + 16
-	out := make([]color.RGBA, 0, 45*45)
-	for y := y0; y <= y0+44; y++ {
-		for x := 16; x <= 60; x++ {
+	out := make([]color.RGBA, 0, 40*40)
+	for y := 0; y <= 39; y++ {
+		for x := 10; x <= 49; x++ {
 			out = append(out, img.RGBAAt(x, y))
 		}
 	}
@@ -202,7 +201,11 @@ func TestTheBrandMarkStaysRoundWhilePlaying(t *testing.T) {
 	th := BuildTheme(b.a.SettingsSnapshot(), false)
 	accent := tok.Of(th).Accent
 	cx := float64(b.tt.Image().Bounds().Dx()) / 2
-	cy := float64(b.s.sideBrandTopPad()) + float64(space.Px16) + 16
+	// brandStateView 直接画收起态 viewSideBrand（Padding 上 4、标志 28×28）：中心 y = 4 + 14 = 18，
+	// 缩放比例 sc = 28/32，外缘检查半径按同比例缩到 13.5 * 28/32。
+	const brandMarkSize = 28.0
+	cy := float64(space.Px4) + brandMarkSize/2
+	outerCheckR := 13.5 * (brandMarkSize / 32.0)
 
 	for i := 0; i < 3; i++ {
 		if i > 0 {
@@ -215,7 +218,7 @@ func TestTheBrandMarkStaysRoundWhilePlaying(t *testing.T) {
 				dx := float64(x) + 0.5 - cx
 				dy := float64(y) + 0.5 - cy
 				r := math.Hypot(dx, dy)
-				if r < 13.5 {
+				if r < outerCheckR {
 					continue
 				}
 				c := img.RGBAAt(x, y)

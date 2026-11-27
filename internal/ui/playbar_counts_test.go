@@ -612,6 +612,8 @@ func TestTheCountShowsUpAndTheKeyStillWorks(t *testing.T) {
 	waitFrames(t, tt, "评论数问回来了", func() bool {
 		return s.app.ArchiveCounts().Reply == 1286
 	})
+	// 收起右侧工作栏，确保下面 Find/Click("评论") 命中播放条上的评论键而非工作栏顶部的「评论」页签。
+	s.closeInspector()
 	tt.Frame()
 
 	if _, ok := tt.Find(list.CountText(1286)); !ok {
