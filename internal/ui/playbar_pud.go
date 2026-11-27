@@ -53,7 +53,8 @@ type pbDockBtnOpts struct {
 }
 
 // pbDockIconBtn 是底部播放坞 32×32 图标键（原型 `.icon-btn`：32×32、圆角 6、悬停 hover 底、激活 accent-soft + accent-text）。
-func pbDockIconBtn(c *ui.Context, key, iconName, label string, o pbDockBtnOpts) ui.Element {
+// key 声明为 any，调用方传入字符串字面量时由编译器静态装箱，避免每帧字符串转 any 的堆分配。
+func pbDockIconBtn(c *ui.Context, key any, iconName, label string, o pbDockBtnOpts) ui.Element {
 	p := tok.Of(c.Theme())
 	size := o.Size
 	if size == 0 {
@@ -327,6 +328,33 @@ func qualityShortLabel(q bili.AudioQuality) string {
 	return q.Label()
 }
 
+// audioPillLabels 返回音质·EQ 药丸的无障碍标签与悬停提示。
+// 已知音质档位全部返回编译期静态字符串，消除稳态逐帧拼接分配。
+func audioPillLabels(quality string) (a11yLabel, tip string) {
+	switch quality {
+	case "":
+		return "音质与均衡器", "切换音质与 10 段均衡器"
+	case "Hi-Res 无损":
+		return "音质：Hi-Res 无损", "音质：Hi-Res 无损 · 10 段均衡器"
+	case "无损 FLAC":
+		return "音质：无损 FLAC", "音质：无损 FLAC · 10 段均衡器"
+	case "杜比全景声":
+		return "音质：杜比全景声", "音质：杜比全景声 · 10 段均衡器"
+	case "320K":
+		return "音质：320K", "音质：320K · 10 段均衡器"
+	case "192K":
+		return "音质：192K", "音质：192K · 10 段均衡器"
+	case "128K":
+		return "音质：128K", "音质：128K · 10 段均衡器"
+	case "64K":
+		return "音质：64K", "音质：64K · 10 段均衡器"
+	case "未知音质":
+		return "音质：未知音质", "音质：未知音质 · 10 段均衡器"
+	default:
+		return "音质：" + quality, "音质：" + quality + " · 10 段均衡器"
+	}
+}
+
 // viewAudioEQPill 是声学音质 & EQ 药丸（原型 `.audio-pill`）及其统一弹层（复用 `s.qualityOpen`）。
 //
 // 药丸使用 `p.AccentSoft` 底 + `p.AccentBorder` 描边 + `p.AccentText` 字色；EQ 非平直时
@@ -335,13 +363,7 @@ func (s *Shell) viewAudioEQPill(c *ui.Context, st app.State) {
 	p := tok.Of(c.Theme())
 	qText := audioPillQualityText(st)
 	eqOn := !audio.EQFlat(s.app.SettingsSnapshot().EQGains())
-
-	a11yLabel := "音质与均衡器"
-	tip := "切换音质与 10 段均衡器"
-	if st.Quality != "" {
-		a11yLabel = "音质：" + st.Quality
-		tip = "音质：" + st.Quality + " · 10 段均衡器"
-	}
+	a11yLabel, tip := audioPillLabels(st.Quality)
 
 	b := ui.ButtonBase(c).Key("pb-quality").Label(a11yLabel).Height(27).PaddingX(space.Px8).
 		Radius(tok.R6).Background(p.AccentSoft).Border(1, p.AccentBorder).

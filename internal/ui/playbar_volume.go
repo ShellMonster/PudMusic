@@ -71,24 +71,32 @@ func dockVolumeSlider(c *ui.Context, value *float64) ui.Element {
 	}
 	heat := sl.Animate("vol-heat", hotTarget, 140*time.Millisecond)
 	focus := sl.FocusVisible()
+	trackCol := p.LineStrong
+	fillCol := p.Text.Mix(p.Accent, heat)
+	showKnob := heat > 0.01 || focus
+	var knobFill, knobStroke ui.Color
+	if showKnob {
+		alpha := max(heat, boolAlpha(focus))
+		knobFill = p.PrimaryBg.Alpha(alpha)
+		knobStroke = p.BgElevated.Alpha(alpha)
+	}
 
 	sl.Draw(func(pp *ui.Painter, r ui.Rect) {
 		const railH float32 = 3.5
 		const thumbD float32 = 10
 		cy := r.Y + r.H/2
 		track := ui.Rect{X: r.X, Y: cy - railH/2, W: r.W, H: railH}
-		pp.Fill(track, p.LineStrong, railH/2)
+		pp.Fill(track, trackCol, railH/2)
 
 		fillW := r.W * frac
 		if fillW > 0 {
-			fillCol := p.Text.Mix(p.Accent, heat)
 			pp.Fill(ui.Rect{X: track.X, Y: track.Y, W: fillW, H: railH}, fillCol, railH/2)
 		}
-		if heat > 0.01 || focus {
+		if showKnob {
 			cx := min(max(r.X+fillW, r.X+thumbD/2), r.X+r.W-thumbD/2)
 			knob := ui.Rect{X: cx - thumbD/2, Y: cy - thumbD/2, W: thumbD, H: thumbD}
-			pp.Fill(knob, p.PrimaryBg.Alpha(max(heat, boolAlpha(focus))), thumbD/2)
-			pp.Stroke(knob, p.BgElevated.Alpha(max(heat, boolAlpha(focus))), thumbD/2, 1.5)
+			pp.Fill(knob, knobFill, thumbD/2)
+			pp.Stroke(knob, knobStroke, thumbD/2, 1.5)
 			if focus {
 				pp.FocusRing(knob, [4]float32{thumbD / 2, thumbD / 2, thumbD / 2, thumbD / 2})
 			}

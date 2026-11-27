@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/ShellMonster/PudMusic/internal/app"
@@ -363,12 +364,14 @@ func (s *Shell) viewNextButtonOn(c *ui.Context, base flat.Base) {
 
 // viewPlayMode 是播放模式切换键（32×32，非顺序档亮起），左键循环切换、右键弹出四档菜单。
 func (s *Shell) viewPlayMode(c *ui.Context, st app.State) {
-	name := map[app.PlayMode]string{
-		app.PlayModeSequence: "order", app.PlayModeLoop: "repeat",
-		app.PlayModeSingle: "repeat1", app.PlayModeRandom: "shuffle",
-	}[st.PlayMode]
-	if name == "" {
-		name = "order"
+	name := "order"
+	switch st.PlayMode {
+	case app.PlayModeLoop:
+		name = "repeat"
+	case app.PlayModeSingle:
+		name = "repeat1"
+	case app.PlayModeRandom:
+		name = "shuffle"
 	}
 	btn := s.withTip(c, pbDockIconBtn(c, "pb-mode", name, "播放模式",
 		pbDockBtnOpts{On: st.PlayMode != app.PlayModeSequence}), st.PlayMode.Desc())
@@ -476,9 +479,15 @@ func (s *Shell) viewTopScrubber(c *ui.Context, st app.State) {
 		bufFrac = min(max(float32(float64(st.Buffered)/float64(st.Duration)), 0), 1)
 	}
 	livePlaying := known && st.Playing
-	durFloat := float64(st.Duration)
+	dur := st.Duration
+	durFloat := float64(dur)
+	railCol := p.Line
 	bufCol := scrubberBufferedColor(p)
+	accentFrom := p.Accent
+	accentTo := p.Accent2
 	tickCol := p.BgElevated.Alpha(0.85)
+	knobFill := p.PrimaryBg
+	knobStroke := p.BgElevated
 
 	sl.Draw(func(pp *ui.Painter, r ui.Rect) {
 		curFrac := frac
@@ -497,7 +506,7 @@ func (s *Shell) viewTopScrubber(c *ui.Context, st app.State) {
 		cy := r.Y + r.H/2
 		railY := cy - railH/2
 		rail := ui.Rect{X: r.X, Y: railY, W: r.W, H: railH}
-		pp.Fill(rail, p.Line, 0)
+		pp.Fill(rail, railCol, 0)
 
 		// 已缓冲进度段
 		if bufFrac > 0 && !sl.IsDisabled() {
@@ -508,13 +517,13 @@ func (s *Shell) viewTopScrubber(c *ui.Context, st app.State) {
 		fillW := r.W * curFrac
 		if fillW > 0 && !sl.IsDisabled() {
 			pp.FillGradient(ui.Rect{X: r.X, Y: railY, W: fillW, H: railH},
-				ui.LinearGradient{From: p.Accent, To: p.Accent2, Angle: 90}, 0)
+				ui.LinearGradient{From: accentFrom, To: accentTo, Angle: 90}, 0)
 		}
 
 		// 章节刻度竖线（无额外切片分配）
 		if known && len(chs) >= 2 {
 			for _, ch := range chs {
-				if ch.At <= 0 || ch.At >= st.Duration {
+				if ch.At <= 0 || ch.At >= dur {
 					continue
 				}
 				tx := r.X + r.W*float32(float64(ch.At)/durFloat)
@@ -529,8 +538,8 @@ func (s *Shell) viewTopScrubber(c *ui.Context, st app.State) {
 			cx := min(max(r.X+fillW, r.X+rad), r.X+r.W-rad)
 			knob := ui.Rect{X: cx - rad, Y: cy - rad, W: scrubberThumb, H: scrubberThumb}
 			pp.Shadow(knob, rad, 0, 1, 4, 0, ui.RGBA(0, 0, 0, 0.30*alpha))
-			pp.Fill(knob, p.PrimaryBg.Alpha(alpha), rad)
-			pp.Stroke(knob, p.BgElevated.Alpha(alpha), rad, 2)
+			pp.Fill(knob, knobFill.Alpha(alpha), rad)
+			pp.Stroke(knob, knobStroke.Alpha(alpha), rad, 2)
 			if focus {
 				pp.FocusRing(knob, [4]float32{rad, rad, rad, rad})
 			}
@@ -655,13 +664,66 @@ func scrubberTimeText(d time.Duration) string {
 	return fmt.Sprintf("%02d:%02d", s/60, s%60)
 }
 
+type dockTimeCacheEntry struct {
+	posSec int64
+	durSec int64
+	text   string
+}
+
+var dockTimeCache atomic.Pointer[dockTimeCacheEntry]
+
+// appendTwoDigits 将 0..99 格式化为两位十进制数字追加到 dst。
+func appendTwoDigits(dst []byte, n int64) []byte {
+	return append(dst, byte('0'+n/10), byte('0'+n%10))
+}
+
+// appendClockSec 按整秒格式化时长：>= 1 小时写 hh:mm:ss，否则按 padMin 写 mm:ss 或 m:ss。
+func appendClockSec(dst []byte, sec int64, padMin bool) []byte {
+	if sec < 0 {
+		sec = 0
+	}
+	if sec >= 3600 {
+		h := sec / 3600
+		if h < 100 {
+			dst = appendTwoDigits(dst, h)
+		} else {
+			dst = strconv.AppendInt(dst, h, 10)
+		}
+		dst = append(dst, ':')
+		dst = appendTwoDigits(dst, (sec%3600)/60)
+		dst = append(dst, ':')
+		return appendTwoDigits(dst, sec%60)
+	}
+	m := sec / 60
+	if padMin && m < 10 {
+		dst = appendTwoDigits(dst, m)
+	} else {
+		dst = strconv.AppendInt(dst, m, 10)
+	}
+	dst = append(dst, ':')
+	return appendTwoDigits(dst, sec%60)
+}
+
 // dockTimeText 格式化底部播放坞左列等宽时间读数（原型 `01:29 / 05:12`）。
+// 按整秒缓存最近一次结果，同一秒内逐帧重绘零分配。
 func dockTimeText(pos, dur time.Duration) string {
 	if dur <= 0 {
 		return "-:-- / -:--"
 	}
-	if dur >= time.Hour || pos >= time.Hour {
-		return clock(pos) + " / " + clock(dur)
+	posSec := int64(pos / time.Second)
+	if posSec < 0 {
+		posSec = 0
 	}
-	return scrubberTimeText(pos) + " / " + scrubberTimeText(dur)
+	durSec := int64(dur / time.Second)
+	if e := dockTimeCache.Load(); e != nil && e.posSec == posSec && e.durSec == durSec {
+		return e.text
+	}
+	padMin := durSec < 3600 && posSec < 3600
+	var buf [32]byte
+	b := appendClockSec(buf[:0], posSec, padMin)
+	b = append(b, " / "...)
+	b = appendClockSec(b, durSec, padMin)
+	text := string(b)
+	dockTimeCache.Store(&dockTimeCacheEntry{posSec: posSec, durSec: durSec, text: text})
+	return text
 }

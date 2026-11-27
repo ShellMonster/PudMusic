@@ -298,3 +298,74 @@ func TestPlayBarUnifiedRateAndSleepPopover(t *testing.T) {
 		t.Errorf("900 宽下合并弹层应提供「下载当前歌曲」入口，文字 %q", b.tt.Texts())
 	}
 }
+
+// TestDockTimeTextFormattingAndZeroAllocRepeat 锁定底部播放坞时间读数格式与同秒零分配缓存：
+// 回归背景：dockTimeText 此前每帧调用两次 fmt.Sprintf 并拼接字符串，导致播放条稳态逐帧分配超预算。
+func TestDockTimeTextFormattingAndZeroAllocRepeat(t *testing.T) {
+	cases := []struct {
+		pos, dur time.Duration
+		want     string
+	}{
+		{0, 0, "-:-- / -:--"},
+		{10 * time.Second, -time.Second, "-:-- / -:--"},
+		{-5 * time.Second, 10 * time.Second, "00:00 / 00:10"},
+		{0, 500 * time.Millisecond, "00:00 / 00:00"},
+		{89 * time.Second, 312 * time.Second, "01:29 / 05:12"},
+		{89*time.Second + 750*time.Millisecond, 312 * time.Second, "01:29 / 05:12"},
+		{5 * time.Second, time.Hour, "0:05 / 01:00:00"},
+		{3661 * time.Second, 3700 * time.Second, "01:01:01 / 01:01:40"},
+		{time.Hour, 10 * time.Second, "01:00:00 / 0:10"},
+	}
+	for _, tc := range cases {
+		if got := dockTimeText(tc.pos, tc.dur); got != tc.want {
+			t.Errorf("dockTimeText(%v, %v) = %q，want %q", tc.pos, tc.dur, got, tc.want)
+		}
+	}
+
+	// 同秒稳态重绘应命中缓存零分配。
+	pos, dur := 89*time.Second+100*time.Millisecond, 312*time.Second
+	_ = dockTimeText(pos, dur)
+	if allocs := testing.AllocsPerRun(20, func() {
+		if got := dockTimeText(pos+400*time.Millisecond, dur); got != "01:29 / 05:12" {
+			t.Fatalf("意外读数 %q", got)
+		}
+	}); allocs != 0 {
+		t.Errorf("同秒重复调用 dockTimeText 分配了 %.1f 次，want 0", allocs)
+	}
+}
+
+// TestAudioPillLabelsZeroAllocForKnownQualities 锁定音质·EQ 药丸标签与提示对所有已知档位零分配：
+// 回归背景：viewAudioEQPill 此前每帧拼接「音质：」与「 · 10 段均衡器」，造成稳态逐帧堆分配。
+func TestAudioPillLabelsZeroAllocForKnownQualities(t *testing.T) {
+	known := []struct {
+		quality   string
+		wantLabel string
+		wantTip   string
+	}{
+		{"", "音质与均衡器", "切换音质与 10 段均衡器"},
+		{"Hi-Res 无损", "音质：Hi-Res 无损", "音质：Hi-Res 无损 · 10 段均衡器"},
+		{"无损 FLAC", "音质：无损 FLAC", "音质：无损 FLAC · 10 段均衡器"},
+		{"杜比全景声", "音质：杜比全景声", "音质：杜比全景声 · 10 段均衡器"},
+		{"320K", "音质：320K", "音质：320K · 10 段均衡器"},
+		{"192K", "音质：192K", "音质：192K · 10 段均衡器"},
+		{"128K", "音质：128K", "音质：128K · 10 段均衡器"},
+		{"64K", "音质：64K", "音质：64K · 10 段均衡器"},
+		{"未知音质", "音质：未知音质", "音质：未知音质 · 10 段均衡器"},
+	}
+	for _, tc := range known {
+		label, tip := audioPillLabels(tc.quality)
+		if label != tc.wantLabel || tip != tc.wantTip {
+			t.Errorf("audioPillLabels(%q) = (%q, %q)，want (%q, %q)", tc.quality, label, tip, tc.wantLabel, tc.wantTip)
+		}
+		if allocs := testing.AllocsPerRun(20, func() {
+			_, _ = audioPillLabels(tc.quality)
+		}); allocs != 0 {
+			t.Errorf("audioPillLabels(%q) 分配了 %.1f 次，want 0", tc.quality, allocs)
+		}
+	}
+
+	// 未知自定义码率仍有正确回退文案。
+	if label, tip := audioPillLabels("256K"); label != "音质：256K" || tip != "音质：256K · 10 段均衡器" {
+		t.Errorf("audioPillLabels(256K) = (%q, %q)，want fallback 文案", label, tip)
+	}
+}
