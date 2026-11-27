@@ -24,8 +24,7 @@ func brightest(img *image.RGBA, r mygoui.Rect) uint8 {
 }
 
 // TestTheFullColumnsCloseUpBelow1180 锁住：窗口 ≤ 1180 时两栏缝 40、留白 40
-// （原型 index.html:916）。1100 宽：栏宽 (1100 − 80 − 40) / 2 = 490，右栏从 40 + 490 + 40 = 570 起。
-// 曾经出错的行为：缝恒为 64，右栏从 582 起。
+// （宽窗左栏 400 + 缝 40 → 1100 宽下右栏左沿 x=480）。
 func TestTheFullColumnsCloseUpBelow1180(t *testing.T) {
 	s, tt, _ := fullLyricsTester(t)
 	tt.SetSize(1100, 800)
@@ -34,8 +33,8 @@ func TestTheFullColumnsCloseUpBelow1180(t *testing.T) {
 	if !ok {
 		t.Fatalf("没有歌词旋钮：%q", tt.Texts())
 	}
-	if !within(r.X, 570, 1) {
-		t.Errorf("右栏左沿 x=%.1f，want 570（两栏缝 40）", r.X)
+	if !within(r.X, 480, 1) {
+		t.Errorf("右栏左沿 x=%.1f，want 480（留白 40 + 左栏 400 + 缝 40）", r.X)
 	}
 }
 

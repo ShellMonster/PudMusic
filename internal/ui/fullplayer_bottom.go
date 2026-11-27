@@ -1,10 +1,10 @@
-// 全屏播放器的底栏：频谱、章节名、进度、控制区（原型 `.full-bottom` / `.full-ctrl`，
-// CSS 697–705 行、855–858 行）。
+// 全屏播放器的底栏：章节名、居中进度条、居中主控与左右声学快捷入口（原型 `.full-bottom`）。
 //
-//	频谱     64 根柱子，22% 透明度，高 40（关掉时这一行照样占着）
-//	章节名   12 号等宽 500，字距 0.08em，text-3，最小高 17
-//	进度     左右各 52 的读数（11 号等宽 text-3），中间轨道 4；章节点是 12 的空心圆
-//	控制区   左：音质 / 倍速 / 弹幕　中：模式 · 上一首 · 64 播放键 · 下一首 · 睡眠　右：EQ / 偏好 / 迷你
+//	章节名   12 号等宽 500，居中，最小高 16
+//	进度     左右各 48 的 mm:ss 等宽读数，中间轨道 4.5 + 章节空心圆点
+//	控制区   左：音质 / 倍速 / 播放模式 / 睡眠定时
+//	         中（绝对居中）：喜欢心形 · 上一首 · 52×52 白色圆形播放/暂停键 · 下一首 · 桌面悬浮歌词「词」
+//	         右：弹幕开关 / 均衡器弹层 / 偏好弹层 / 迷你播放器
 package ui
 
 import (
@@ -24,29 +24,44 @@ import (
 )
 
 const (
-	// fullSpectrumBars 是频谱柱数（原型 `Array.from({length: 64})`）。
+	// fullSpectrumBars 是极简底栏频谱柱数。
 	fullSpectrumBars = 64
-	// fullSeekReadW 是进度两头读数的宽（`grid-template-columns: 52px 1fr 52px`）。
-	fullSeekReadW = 52
-	// fullChapDot 是章节点直径（`.full .chap { width: 12px; height: 12px; border: 2px }`）。
-	fullChapDot = 12
-	// fullCtrlCenterW 是控制区中间那一组的宽：4 个 36 的键 + 64 的播放键 + 4 道 24 的缝。
-	fullCtrlCenterW = 4*tok.IconHit + fullPlayHit + 4*24
+	// fullSeekReadW 是进度两头 mm:ss 读数的宽。
+	fullSeekReadW = 48
+	// fullChapDot 是章节点直径。
+	fullChapDot = 10
+	// fullBottomMaxW 是底栏进度与控制容器最大宽（居中对齐原型 `.full-bottom`）。
+	fullBottomMaxW = 880
 )
 
-// viewFullBottom 是整条底栏。**位置按底边算**（`Absolute().Bottom(0)`），内边距 8/padX/28。
-func (s *Shell) viewFullBottom(c *ui.Context, st app.State, g fullGeo) {
-	ui.Column(c).Key("full-bottom").Absolute().Left(0).Right(0).Bottom(0).
-		Padding(fullBottomPadTop, g.padX, fullBottomPadBottom, g.padX).Gap(fullBottomGap).
-		Children(func() {
-			s.viewFullSpectrum(c, st)
-			s.viewFullChapter(c, st)
-			s.viewFullProgress(c, st)
-			s.viewFullControls(c, st, g)
-		})
+func fullCtrlGap(winW float32) float32 {
+	if winW <= 760 {
+		return 12
+	}
+	return 20
 }
 
-// ---- 频谱 ----
+func fullCtrlCenterW(winW float32) float32 {
+	return 4*tok.IconHit + fullPlayHit + 4*fullCtrlGap(winW)
+}
+
+// viewFullBottom 是整条底栏。**位置按底边算**（`Absolute().Bottom(0)`），内容水平居中。
+func (s *Shell) viewFullBottom(c *ui.Context, st app.State, g fullGeo) {
+	innerW := min(float32(fullBottomMaxW), max(g.winW-2*g.padX, 300))
+	ui.Column(c).Key("full-bottom").Absolute().Left(0).Right(0).Bottom(0).
+		Padding(fullBottomPadTop, g.padX, fullBottomPadBottom, g.padX).
+		AlignItems(ui.Center).
+		Children(func() {
+			ui.Column(c).Width(innerW).Gap(fullBottomGap).Children(func() {
+				if !s.full.wall.open && s.full.mode == fullModeLyrics {
+					s.viewFullMiniSpectrum(c, st)
+				}
+				s.viewFullChapter(c, st)
+				s.viewFullProgress(c, st)
+				s.viewFullControls(c, st, g, innerW)
+			})
+		})
+}
 
 // fullSpectrumColor 是频谱柱的颜色：偏好里挑了就用，没挑是 `tok.Full.Spectrum`（22%）。
 func (s *Shell) fullSpectrumColor() ui.Color {
@@ -58,23 +73,20 @@ func (s *Shell) fullSpectrumColor() ui.Color {
 	return tok.Full.Spectrum
 }
 
-// viewFullSpectrum 画频谱。没开时这一行照样占 40（原型 `visibility: hidden`），只是不画。
-func (s *Shell) viewFullSpectrum(c *ui.Context, st app.State) {
-	area := ui.Box(c).Key("full-spectrum").FillWidth().Height(fullSpectrumH).Shrink(0).
+// viewFullMiniSpectrum 是歌词舞台底栏上的极简氛围频谱条（18px，尊重 ShowSpectrum 与窗口可见性）。
+func (s *Shell) viewFullMiniSpectrum(c *ui.Context, st app.State) {
+	area := ui.Box(c).Key("full-spectrum").FillWidth().Height(fullMiniSpecH).Shrink(0).
 		Role(ui.RoleImage).Label("频谱")
-	if !s.pagePrefs().ShowSpectrum {
-		// 没人看频谱：告诉 App 把 FFT 停掉。
+	if !s.pagePrefs().ShowSpectrum || s.fullClosing() {
 		s.app.SetSpectrumWantedFor(app.SpectrumFull, false)
 		return
 	}
-	bars := s.app.SpectrumBars(fullSpectrumBars, fullSpectrumH)
+	bars := s.app.SpectrumBars(fullSpectrumBars, fullMiniSpecH)
 	color := s.fullSpectrumColor()
-	// 这一帧画出来了：报一声「真的有人在看」。FFT 跟着这一声走。
 	seen := s.presence.seen()
 	s.app.SetSpectrumWantedFor(app.SpectrumFull, st.Playing && seen)
 	area.Draw(func(p *ui.Painter, r ui.Rect) {
 		paintSpectrum(p, r, bars, color)
-		// 只在真的在放、而且用户看得到这一扇窗的时候要下一帧（票 #156）。
 		if st.Playing && seen {
 			p.AnimationFrame()
 		}
@@ -94,48 +106,47 @@ func chapterTitleAt(chs []app.Chapter, pos time.Duration) string {
 	return title
 }
 
-// viewFullChapter 是章节名那一行：居中、等宽 12、最小高 17（没有章节也占着）。
+// viewFullChapter 是章节名那一行：居中、等宽 11、最小高 16（没有章节也占着）。
 func (s *Shell) viewFullChapter(c *ui.Context, st app.State) {
 	ui.Row(c).Key("full-chap").FillWidth().Height(fullChapH).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).
 		Children(func() {
 			if t := chapterTitleAt(st.Chapters, st.Position); t != "" {
-				fullMono(c, t, scale.Size12, 500, 12*0.08, tok.Full.Text3).Ellipsis("…")
+				fullMono(c, t, scale.Size11, 500, 11*0.08, tok.Full.Text3).Ellipsis("…")
 			}
 		})
 }
 
 // ---- 进度 ----
 
-// fullRangeLook 是满屏进度条的样子（原型 `.range`）：轨道 4，没走的 `line-strong`，已走的
-// 平时是正文色、悬停换主色；旋钮 12，只在悬停 / 按下时画。
+// fullRangeLook 是满屏进度条的样子：轨道 4.5（白 16% 底），已走段纯白、悬停换主色，旋钮 12 仅悬停/按下出现。
 func fullRangeLook() sliderLook {
 	return sliderLook{
-		trackW: 4,
+		trackW: 4.5,
 		knobW:  12,
 		knobH:  12,
-		face:   func(*ui.Theme) ui.Color { return tok.Full.Text },
+		face:   func(*ui.Theme) ui.Color { return ui.Hex("#FFFFFF") },
 		fill: func(t *ui.Theme) (ui.Color, ui.Color, ui.Color) {
 			p := tok.OfFull(t)
-			return p.Text, p.Accent, p.LineStrong
+			return ui.Hex("#FFFFFF"), p.Accent, ui.RGBA(255, 255, 255, 0.16)
 		},
 	}
 }
 
-// viewFullProgress 是那一行进度：当前时间 | 轨道 | 总时长。
+// viewFullProgress 是那一行进度：当前时间 | 轨道（含章节点） | 总时长。
 //
 // ⚠️ 用的还是 `Pressed()` 而不是 `Dragging()`（理由见 playbar.go 的 viewProgress）。这一条另有
 // 一份自己的进度句柄（`fullScrub`），不能和播放条上那条共用。滑块不是 `ui.Slider`，是
 // `knobSlider`（见 knobslider.go）。
 func (s *Shell) viewFullProgress(c *ui.Context, st app.State) {
-	p := tok.OfFull(c.Theme())
 	known := st.Duration > 0
 	chs := st.Chapters
-	read := func(text string) {
-		typo.Num(typo.Mono(ui.Text(c, text))).FontSize(scale.Font(c, scale.Size11)).TextColor(p.Text3).
-			Width(fullSeekReadW).TextAlign(ui.Center).SingleLine().Shrink(0)
+	read := func(text string, align ui.Align) {
+		typo.Num(typo.Mono(ui.Text(c, text))).FontSize(scale.Font(c, scale.Size11)).
+			TextColor(ui.RGBA(255, 255, 255, 0.65)).
+			Width(fullSeekReadW).TextAlign(align).SingleLine().Shrink(0)
 	}
 	ui.Row(c).Key("full-seek").FillWidth().Height(fullSeekH).Shrink(0).Gap(space.Px12).AlignItems(ui.Center).Children(func() {
-		read(clockOrDash(st.Position))
+		read(clockOrDash(st.Position), ui.Start)
 		// 那一根线靠 `live` 自己走（见 `selfSliderLive`）：整棵树只在读数变了时重建。
 		// ⚠️ 只在「在放」时给：暂停时位置不动，每帧重画是纯浪费。
 		var live sliderLive
@@ -162,11 +173,11 @@ func (s *Shell) viewFullProgress(c *ui.Context, st app.State) {
 		case !s.fullHeld && known:
 			s.fullScrub = float64(st.Position) / float64(st.Duration)
 		}
-		read(clockOrDash(st.Duration))
+		read(clockOrDash(st.Duration), ui.End)
 	})
 }
 
-// withFullChapterDots 在进度条上画章节点：12 的空心圆（`#0B0B0C` 底、2 宽的 60% 纸白描边）。
+// withFullChapterDots 在进度条上画章节点：10 的空心圆（`#0A0B0E` 底、2 宽的 65% 白描边）。
 func (s *Shell) withFullChapterDots(sl ui.Element, chs []app.Chapter, dur time.Duration) ui.Element {
 	fracs := chapterDots(chs, dur)
 	if fracs == nil {
@@ -175,7 +186,7 @@ func (s *Shell) withFullChapterDots(sl ui.Element, chs []app.Chapter, dur time.D
 	const pad = fullChapDot / 2
 	return sl.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		cy := r.Y + r.H/2
-		ring := tok.Full.Text.Alpha(0.6)
+		ring := tok.Full.Text.Alpha(0.65)
 		for _, f := range fracs {
 			x := r.X + pad + (r.W-2*pad)*f
 			p.Fill(ui.Rect{X: x - fullChapDot/2, Y: cy - fullChapDot/2, W: fullChapDot, H: fullChapDot}, ring, fullChapDot/2)
@@ -187,24 +198,27 @@ func (s *Shell) withFullChapterDots(sl ui.Element, chs []app.Chapter, dur time.D
 
 // ---- 控制区 ----
 
-// fullCtrlColor 是控制区图标键的图形色（原型 `.full-ctrl .icon-btn { color: #d8d7d4 }`）。
+// fullCtrlColor 是控制区图标键的图形色。
 var fullCtrlColor = ui.Hex("#D8D7D4")
 
-// viewFullControls 是控制区：三组，两侧各占 (整宽 − 中间) / 2，中间那一组因此正好居中。
-func (s *Shell) viewFullControls(c *ui.Context, st app.State, g fullGeo) {
-	side := max((g.winW-2*g.padX-fullCtrlCenterW)/2, 0)
+// viewFullControls 是控制区：两侧等宽，中间 5 枚主控因此严格位于窗口正中。
+func (s *Shell) viewFullControls(c *ui.Context, st app.State, g fullGeo, innerW float32) {
+	centerW := fullCtrlCenterW(g.winW)
+	side := max((innerW-centerW)/2, 0)
 	ui.Row(c).Key("full-ctrl").FillWidth().Height(fullPlayHit).Shrink(0).AlignItems(ui.Center).Children(func() {
 		ui.Row(c).Key("full-ctrl-left").Width(side).Shrink(0).Gap(space.Px4).AlignItems(ui.Center).Children(func() {
 			s.viewFullQuality(c, st)
 			s.viewFullRate(c, st)
-			s.viewFullDanmakuToggle(c)
+			s.viewFullModeBtn(c, st)
+			s.viewFullSleep(c, st)
 		})
-		ui.Row(c).Key("full-ctrl-mid").Width(fullCtrlCenterW).Shrink(0).Gap(space.Px24).AlignItems(ui.Center).Justify(ui.Center).
+		ui.Row(c).Key("full-ctrl-mid").Width(centerW).Shrink(0).Gap(fullCtrlGap(g.winW)).AlignItems(ui.Center).Justify(ui.Center).
 			Children(func() {
 				s.viewFullTransport(c, st)
 			})
 		ui.Row(c).Key("full-ctrl-right").Width(side).Shrink(0).Gap(space.Px4).AlignItems(ui.Center).Justify(ui.End).
 			Children(func() {
+				s.viewFullDanmakuToggle(c)
 				s.viewFullEQ(c)
 				s.viewFullPrefs(c)
 				if s.withTip(c, pud.IconBtn(c, "full:mini", "mini", "切换到迷你播放器",
@@ -215,30 +229,64 @@ func (s *Shell) viewFullControls(c *ui.Context, st app.State, g fullGeo) {
 	})
 }
 
-// viewFullTransport 是中间那一组：模式、上一首、播放键、下一首、睡眠。
-func (s *Shell) viewFullTransport(c *ui.Context, st app.State) {
+// viewFullModeBtn 是循环播放模式键。
+func (s *Shell) viewFullModeBtn(c *ui.Context, st app.State) {
 	mode := pudIconName(playModeIcon(st.PlayMode))
 	if s.withTip(c, pud.IconBtn(c, "full:mode", mode, s.full.txt.modeLabel(st.PlayMode),
 		pud.IconOpts{Color: fullCtrlColor, HoverColor: tok.Full.Text}), st.PlayMode.Desc()).Clicked() {
 		s.app.CyclePlayMode()
 		s.refreshMenuChecked(s.app.Snapshot())
 	}
-	prev := pud.IconBtn(c, "full:prev", "prev", "上一首", pud.IconOpts{Color: fullCtrlColor, HoverColor: tok.Full.Text, Size: 26,
+}
+
+// viewFullTransport 是居中 5 枚主控（原型 `full-bottom`）：喜欢心形 · 上一首 · 52×52 白色播放键 · 下一首 · 桌面悬浮歌词「词」。
+func (s *Shell) viewFullTransport(c *ui.Context, st app.State) {
+	if s.app.Likeable() {
+		s.viewFullHeart(c)
+	} else {
+		// 保持 52×52 播放键严格水平居中。
+		ui.Box(c).Size(tok.IconHit, tok.IconHit).Shrink(0)
+	}
+	prev := pud.IconBtn(c, "full:prev", "prev", "上一首", pud.IconOpts{Color: ui.Hex("#FFFFFF"), HoverColor: ui.Hex("#FFFFFF"), Size: 22,
 		Disabled: !s.app.CanPrev()})
 	if prev.Clicked() {
 		s.app.Prev()
 	}
 	s.viewFullPlay(c, st)
-	next := pud.IconBtn(c, "full:next", "next", "下一首", pud.IconOpts{Color: fullCtrlColor, HoverColor: tok.Full.Text, Size: 26,
+	next := pud.IconBtn(c, "full:next", "next", "下一首", pud.IconOpts{Color: ui.Hex("#FFFFFF"), HoverColor: ui.Hex("#FFFFFF"), Size: 22,
 		Disabled: !s.app.CanNext()})
 	if next.Clicked() {
 		s.app.Next()
 	}
-	s.viewFullSleep(c, st)
+	s.viewFullDesktopLyricsToggle(c)
 }
 
-// viewFullPlay 是 64 的大播放键（原型 `.full-ctrl .play-btn`：纸白底、深色图形 26；悬停 1.05、
-// 按下 0.94）。
+// viewFullDesktopLyricsToggle 是居中主控区右侧的桌面悬浮歌词快捷切换键（「词」）。
+func (s *Shell) viewFullDesktopLyricsToggle(c *ui.Context) {
+	p := tok.OfFull(c.Theme())
+	on := s.app.SettingsSnapshot().DesktopLyricsOpen
+	b := ui.ButtonBase(c).Key("full:dlyrics").Label("桌面悬浮歌词").
+		Size(tok.IconHit, tok.IconHit).Radius(tok.R8).Shrink(0).
+		AlignItems(ui.Center).Justify(ui.Center)
+	fg := ui.RGBA(255, 255, 255, 0.75)
+	if on {
+		fg = p.AccentText
+		b = b.Background(p.AccentSoft)
+	} else if b.Hovered() {
+		fg = p.Text
+		b = b.Background(p.Hover)
+	}
+	b.Children(func() {
+		ui.Text(c, "词").FontSize(scale.Font(c, scale.Size13)).FontWeight(700).TextColor(fg).SingleLine()
+	})
+	if s.withTip(c, b, "桌面悬浮歌词").Clicked() {
+		s.applySetting("桌面悬浮歌词", func(cur *app.Settings) {
+			cur.DesktopLyricsOpen = !on
+		})
+	}
+}
+
+// viewFullPlay 是 52×52 的白色圆形主播放键（原型 `width:52px;height:52px;background:#FFF;color:#09090B`）。
 func (s *Shell) viewFullPlay(c *ui.Context, st app.State) {
 	disabled := !st.Playing && !st.HasTrack
 	name := "play"
@@ -271,11 +319,7 @@ func pudIconName(path string) string {
 	return strings.TrimSuffix(strings.TrimPrefix(path, "Pud/"), ".svg")
 }
 
-// viewFullDanmakuToggle 是弹幕开关（原型 `fp-danmaku`，`aria-pressed`）。
-//
-// ⚠️ 原型里 `.icon-btn[aria-pressed="true"]` 的 accent-text 被后面同权重的 `.full-ctrl .icon-btn
-// { color: #d8d7d4 }` 盖掉了，满屏里开 / 关**看不出区别**（参考截图里弹幕键是浅色）——照原型不画
-// 开着的颜色；睡眠键同理。
+// viewFullDanmakuToggle 是弹幕开关。
 func (s *Shell) viewFullDanmakuToggle(c *ui.Context) {
 	on := s.pagePrefs().ShowDanmaku
 	label := "显示弹幕"
@@ -301,7 +345,7 @@ func (s *Shell) viewFullQuality(c *ui.Context, st app.State) {
 		return
 	}
 	p := tok.OfFull(c.Theme())
-	label, hires := fullQualityLabel(st.Quality)
+	label, hires, _ := s.full.txt.qualityMeta(st.Quality)
 	b := ui.ButtonBase(c).Key("full:quality").Label("音质：" + st.Quality).Height(28).PaddingX(space.Px10).
 		Radius(tok.R4).AlignItems(ui.Center).Shrink(0)
 	border, fg := p.LineStrong, p.Text2
@@ -328,10 +372,7 @@ func (s *Shell) viewFullQuality(c *ui.Context, st app.State) {
 	})
 }
 
-// qualityNote 是音质选项名字下面那行小字（原型 `opt(..., sub)`：`FLAC 16bit` / `AAC 320k`）。
-//
-// ⚠️ 原型里的编码和位深是假数据；这里只写 B 站音质档本身的说法（`bili.Quality.Label` 里那几个码率：
-// 192K / 128K / 64K，以及无损 / 杜比的名字），不编没有出处的编码参数。
+// qualityNote 是音质选项名字下面那行小字（只写 B 站音质档本身的说法，不编没有出处的编码参数）。
 func qualityNote(q bili.AudioQuality) string {
 	switch q {
 	case bili.AudioLossless:
@@ -353,13 +394,11 @@ func fullRateText(r float64) string {
 	return strconv.FormatFloat(r, 'f', -1, 64) + "×"
 }
 
-// viewFullRate 是倍速键（宽 48 的等宽 12 号字）+「倍速」弹层。
+// viewFullRate 是倍速键（宽 44 的等宽 12 号字）+「倍速」弹层。
 func (s *Shell) viewFullRate(c *ui.Context, st app.State) {
 	p := tok.OfFull(c.Theme())
-	b := ui.ButtonBase(c).Key("full:rate").Label("倍速").Size(48, tok.IconHit).Radius(tok.R8).Shrink(0).
+	b := ui.ButtonBase(c).Key("full:rate").Label("倍速").Size(44, tok.IconHit).Radius(tok.R8).Shrink(0).
 		AlignItems(ui.Center).Justify(ui.Center)
-	// 悬停 hover 底 + 字色提到正文色（原型 index.html:226
-	// `.icon-btn:hover { background: var(--hover); color: var(--text) }`），平时 #d8d7d4。
 	ink := fullCtrlColor
 	if b.Hovered() {
 		b = b.Background(p.Hover)
@@ -381,7 +420,7 @@ func (s *Shell) viewFullRate(c *ui.Context, st app.State) {
 	})
 }
 
-// viewFullSleep 是睡眠键（月亮，定了之后图形是 accent-text）+「睡眠定时」弹层。
+// viewFullSleep 是睡眠键（月亮）+「睡眠定时」弹层。
 func (s *Shell) viewFullSleep(c *ui.Context, st app.State) {
 	active := sleepActive(st)
 	b := pud.IconBtn(c, "full:sleep", "moon", "睡眠定时", pud.IconOpts{Color: fullCtrlColor, HoverColor: tok.Full.Text})
@@ -434,14 +473,7 @@ func (s *Shell) fullPopFlag(which int) *bool {
 	return [...]*bool{&f.popQuality, &f.popRate, &f.popSleep, &f.popEQ, &f.popPrefs}[which]
 }
 
-// fullPop 把一个弹层挂在 anchor 上（原型 `openPop`：`.pop` 在按钮**上方 12**，左或右对齐）。
-//
-// which 是弹层序号（见上面的常量）；wide 是宽的那一档（最小宽 300，EQ / 偏好）；alignEnd 是
-// 右对齐（右边那一组按钮的弹层向左展开，原型 `rect.right > winRect.right - 320 → right: 0`）。
-//
-// ⚠️ **「再按一下收起」要自己记**：弹层是「按在外面就关」的，按在它自己的按钮上也算外面，
-// 按下那一帧它就被关掉了——松手那一下 `Clicked` 如果照 `!*flag` 翻，会把刚关掉的又开开。
-// 所以按下那一帧记下「那时开着没有」，松手时取反的是它。
+// fullPop 把一个弹层挂在 anchor 上（弹层在按钮上方 12，左或右对齐）。
 func (s *Shell) fullPop(c *ui.Context, which int, anchor ui.Element, key string, wide, alignEnd bool, content func()) {
 	flag := s.fullPopFlag(which)
 	f := &s.full

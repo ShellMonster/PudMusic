@@ -24,15 +24,15 @@ import (
 	mygoui "github.com/egoist/mygo/ui"
 )
 
-// 满屏播放器封面那一块在 1200×800 的窗里的位置（「深夜唱片行」§0′.T4：440 见方，x=128，y=104）。
+// 满屏播放器封面那一块在 1200×800 的窗里的位置（三态歌词舞台宽窗：400 见方，x=80，y=92）。
 //
 // ⚠️ **这些数是写死的字面量**，不去用 `fullplayer.go` 里的同名常量——
 // 布局和期望都用它的话，常量一改两边一起跟着变，测试就发现不了了。
 const (
-	danmakuCoverX = 128
-	danmakuCoverY = 104
-	danmakuCoverW = 440
-	danmakuCoverH = 440
+	danmakuCoverX = 80
+	danmakuCoverY = 92
+	danmakuCoverW = 400
+	danmakuCoverH = 400
 )
 
 // danmakuRed 是测试里弹幕用的颜色：纯红。
