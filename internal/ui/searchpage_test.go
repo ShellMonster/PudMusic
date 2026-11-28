@@ -930,3 +930,45 @@ func TestFirstSearchTabVisitKeepsViewport(t *testing.T) {
 		t.Fatal("切换后第一条结果回到了视口中")
 	}
 }
+
+// TestSearchBestMatchOwnerIsLeftAlignedWithTitle 锁定综合搜索「最佳匹配」卡内
+// 可点击的艺人名与上方歌名严格左对齐，不因 ButtonBase 默认居中而飘向中间，且点击仍可跳转空间。
+func TestSearchBestMatchOwnerIsLeftAlignedWithTitle(t *testing.T) {
+	s, tt := newShell(t, at(1200, 800))
+	s.search.fetch = func(tab int, _ context.Context, page int) (list.Page, error) {
+		if tab != searchTabSong || page != 1 {
+			return list.Page{}, nil
+		}
+		rows := searchVideoMusics([]bili.VideoHit{
+			{Bvid: "BV1best001", Title: "浮夸", Owner: "一只耳朵", Mid: 424242, Duration: 280},
+		})
+		tb := &s.search.lists[tab]
+		tb.mu.Lock()
+		tb.loaded = append([]list.Music(nil), rows...)
+		tb.total = len(rows)
+		tb.mu.Unlock()
+		return list.Page{Songs: rows, HasMore: false}, nil
+	}
+	s.navigate(searchPath + "?" + searchQuery + "=" + url.QueryEscape("浮夸"))
+	settleText(t, tt, "浮夸")
+
+	titleRect, ok := tt.Find("浮夸")
+	if !ok {
+		t.Fatalf("找不到最佳匹配歌名「浮夸」：%q", tt.Texts())
+	}
+	ownerRect, ok := tt.Find("一只耳朵")
+	if !ok {
+		t.Fatalf("找不到最佳匹配艺人名「一只耳朵」：%q", tt.Texts())
+	}
+	if !within(ownerRect.X, titleRect.X, 1) {
+		t.Errorf("最佳匹配艺人名左缘 x=%.1f 与歌名左缘 x=%.1f 未对齐（差 %.1f）",
+			ownerRect.X, titleRect.X, ownerRect.X-titleRect.X)
+	}
+	if err := tt.Click("一只耳朵"); err != nil {
+		t.Fatalf("点击最佳匹配艺人名失败：%v", err)
+	}
+	tt.Frame()
+	if got := s.router.Path(); got != userPathPrefix+"424242" {
+		t.Errorf("点击最佳匹配艺人名后路由 = %q，want %q", got, userPathPrefix+"424242")
+	}
+}

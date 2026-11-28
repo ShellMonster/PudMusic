@@ -547,7 +547,8 @@ func (s *Shell) viewSearchBestMatchCard(c *ui.Context, w float32, best list.Musi
 						LineHeight(leading.Compact).TextColor(p.Text).SingleLine().Ellipsis("…")
 					if best.Owner != "" {
 						if best.Item.ArtistMid > 0 {
-							ob := ui.ButtonBase(c).Key("search:best:owner").Label(best.Owner).
+							ob := ui.ButtonBase(c).Key("search:best:owner").
+								Justify(ui.Start).
 								Margin(space.Px4, space.None, space.None, space.None)
 							fg := p.Text2
 							if ob.Hovered() {
