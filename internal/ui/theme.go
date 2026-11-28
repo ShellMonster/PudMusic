@@ -204,13 +204,13 @@ func (s *Shell) applyFrameThemeMode(c *ui.Context, force app.ThemeMode) {
 	scale.SetUser(st.FontScale.Factor())
 	wasValid := s.theme.valid
 	prevDark := s.theme.key.dark
-	prevAccent := s.theme.key.accent
 	prevContrast := s.theme.key.contrast
 	t := s.theme.of(st, systemDark, c.Preferences())
-	if wasValid && (s.theme.key.dark != prevDark || s.theme.key.accent != prevAccent || s.theme.key.contrast != prevContrast) {
-		// 深浅、强调色或高对比度切换的这一帧直接落到目标色：子元素 `ui.Text` 的字色当帧即变，
+	if wasValid && (s.theme.key.dark != prevDark || s.theme.key.contrast != prevContrast) {
+		// 深浅或高对比度切换的这一帧直接落到目标色：子元素 `ui.Text` 的字色当帧即变，
 		// 若带 `.Transition(motion.Fade)` 的容器底色/描边仍按 160ms 从旧主题色过渡，会产生
 		// 黑底黑字 / 白底白字闪烁（在冻结测试时钟的无头深色截图中则永久定格为旧浅色底）。
+		// 不包含强调色/封面取色切换，避免拨动「封面取色」开关时把开关旋钮的弹簧动画一并跳过。
 		// `DisableAnimations` 只作用于当前帧，后续帧的悬停 / 按下过渡照常运行。
 		c.DisableAnimations()
 	}
