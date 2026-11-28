@@ -209,7 +209,10 @@ func (s *Shell) viewFullCoverBox(c *ui.Context, st app.State, r ui.Rect, radius 
 		// ⚠️ 名字不能叫「当前封面」：里面那张图已经有一个了。
 		Focusable().Label(copyCoverActionsLabel)
 	if animateScale {
-		box = box.AnimatePose(ui.Pose{Scale: scaleTo}, fullCoverAnim)
+		// 锚定到封面左下角缩放：暂停与播放时封面左缘始终与下方标题严格齐平，底边到标题的间距保持恒定。
+		dx := -(r.W * (1 - scaleTo) / 2)
+		dy := r.H * (1 - scaleTo) / 2
+		box = box.AnimatePose(ui.Pose{X: dx, Y: dy, Scale: scaleTo}, fullCoverAnim)
 	}
 	box.Children(func() {
 		if st.CoverURL == "" || !s.pageImages().GetSized(st.CoverURL, r.W, r.H).Ready() {

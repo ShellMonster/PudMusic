@@ -207,12 +207,10 @@ func (s *Shell) fullGeometry(c *ui.Context, showCover, showLyrics bool) fullGeo 
 		top := max(g.mainTop+12, g.mainTop+(stageH-hc)/2)
 		if showCover {
 			g.cover = ui.Rect{X: g.leftX + (g.leftW-side)/2, Y: top, W: side, H: side}
+			g.info = ui.Rect{X: g.cover.X, Y: top + side + fullLeftGap, W: g.cover.W, H: fullInfoH}
+		} else {
+			g.info = ui.Rect{X: g.leftX, Y: top, W: g.leftW, H: fullInfoH}
 		}
-		infoY := top
-		if showCover {
-			infoY = top + side + fullLeftGap
-		}
-		g.info = ui.Rect{X: g.leftX, Y: infoY, W: g.leftW, H: fullInfoH}
 	} else {
 		// 宽窗（>1024）：原型 `.full-lyrics-grid`（max-width 1080，左栏 280~400 + 缝 + 右栏 1fr）。
 		gridW := min(float32(fullLyricsGridMaxW), avail)
@@ -231,12 +229,10 @@ func (s *Shell) fullGeometry(c *ui.Context, showCover, showLyrics bool) fullGeo 
 		top := max(g.mainTop+12, g.mainTop+(stageH-hc)/2)
 		if showCover {
 			g.cover = ui.Rect{X: g.leftX + (g.leftW-side)/2, Y: top, W: side, H: side}
+			g.info = ui.Rect{X: g.cover.X, Y: top + side + fullLeftGap, W: g.cover.W, H: fullInfoH}
+		} else {
+			g.info = ui.Rect{X: g.leftX, Y: top, W: g.leftW, H: fullInfoH}
 		}
-		infoY := top
-		if showCover {
-			infoY = top + side + fullLeftGap
-		}
-		g.info = ui.Rect{X: g.leftX, Y: infoY, W: g.leftW, H: fullInfoH}
 
 		// 右栏歌词区：上下留 12px 呼吸，整体落在 [mainTop, mainBottom] 内不与底栏重叠。
 		maxLyH := stageH - 24 - fullLyHeadH - fullRightGap - fullRightGap - fullKnobH

@@ -123,6 +123,25 @@ func TestRenderFullPlayerShots(t *testing.T) {
 			b.s.drawerOpen = false
 			b.tt.Frame()
 			settleFull(t, b.tt)
+
+			if dark {
+				if err := b.tt.Click("频谱与 EQ"); err != nil {
+					t.Fatalf("点不了频谱与 EQ：%v", err)
+				}
+				b.tt.Frame()
+				settleFull(t, b.tt)
+				save(t, dir, "dark-full-studio.png", b.tt)
+
+				if err := b.tt.Click("歌词舞台"); err != nil {
+					t.Fatalf("切回歌词舞台失败：%v", err)
+				}
+				b.a.Play()
+				b.a.SeekTo(6 * time.Second)
+				b.tt.Frame()
+				settleFull(t, b.tt)
+				save(t, dir, "dark-full-playing.png", b.tt)
+				b.a.Pause()
+			}
 		})
 	}
 }
