@@ -20,6 +20,7 @@ package ui
 import (
 	"testing"
 
+	"github.com/ShellMonster/PudMusic/internal/app"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
 )
 
@@ -35,9 +36,14 @@ func capsuleLeft(fieldX float32) float32 {
 func TestSuggestPanelAlignsWithTheSearchCapsule(t *testing.T) {
 	f := newBiliFixture(t, 1)
 	f.setSuggestTerms("周杰", "周杰伦")
-	s, tt := newSuggestShell(t, f, at(1440, 800))
+	st := app.DefaultSettings("")
+	st.InspectorOpen = true
+	s, tt := newSuggestShell(t, f, at(1440, 800), withSettings(st))
 	s.hist.add("林俊杰")
 	tt.Frame()
+	if !s.inspectorOpen || s.inspectorDrawnW <= 0 {
+		t.Fatalf("1440×800 显式展开工作栏用例要求工作栏停靠：open=%v drawnW=%.1f", s.inspectorOpen, s.inspectorDrawnW)
+	}
 
 	typeInSearch(t, tt, "周杰")
 	settleSuggestDebounce(s, tt)

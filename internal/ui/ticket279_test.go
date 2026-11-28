@@ -78,8 +78,8 @@ func TestTheHistoryPageDoesNotMarkASongThatIsNotPlaying(t *testing.T) {
 	if markedPlaying(tt, libTitles[0]) {
 		t.Errorf("历史记录第一行被标成「正在播放」，而此刻没有声音在出：%q", tt.Texts())
 	}
-	// 序号还在（没被波形换掉）：那是「这一行没有那个标记」的样子。
-	if _, ok := tt.Find("1"); !ok {
+	// 序号还在（没被波形换掉）：那是「这一行没有那个标记」的样子（表格序号按两位零填充为 "01"）。
+	if _, ok := tt.Find("01"); !ok {
 		t.Errorf("第一行的序号不见了（它被换成波形了？）：%q", tt.Texts())
 	}
 }

@@ -19,6 +19,7 @@ import (
 	"image/color"
 	"testing"
 
+	"github.com/ShellMonster/PudMusic/internal/app"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
 	"github.com/egoist/mygo/ui"
 )
@@ -81,6 +82,7 @@ func TestTheChromeSharesOneBackground(t *testing.T) {
 
 			th := BuildTheme(s.app.SettingsSnapshot(), dark)
 
+			// 默认收起态：右侧工作栏不占宽，(1160,400) 属于全宽主内容区底色。
 			probes := []struct {
 				what string
 				x, y int
@@ -88,7 +90,7 @@ func TestTheChromeSharesOneBackground(t *testing.T) {
 			}{
 				{"侧栏", sideProbeX, sideProbeY, rgbaOf(s.sidebarBackground(th))},
 				{"内容区", contentProbeX, contentProbeY, rgbaOf(th.Background)},
-				{"右侧工作栏", inspectorProbeX, inspectorProbeY, rgbaOf(tok.Of(th).Inspector)},
+				{"全宽内容区右缘", inspectorProbeX, inspectorProbeY, rgbaOf(th.Background)},
 				{"播放条", playbarProbeX, playbarY, rgbaOf(tok.Of(th).BgElevated)}, // 原型 .player-dock 底是 --bg-elevated
 			}
 			for _, p := range probes {
@@ -96,6 +98,14 @@ func TestTheChromeSharesOneBackground(t *testing.T) {
 					t.Errorf("%s那一块 (%d,%d) 是 %v，want %v——底色和它的 token 不是"+
 						"同一个来源，深色下界面会裂成三条带", p.what, p.x, p.y, got, p.want)
 				}
+			}
+
+			// 展开停靠态右侧工作栏后，(1160,400) 落回 tok.Inspector 底色。
+			s.setInspectorTab(app.InspectorTabLyrics)
+			tt.Frame()
+			if got, want := probeColor(tt, inspectorProbeX, inspectorProbeY), rgbaOf(tok.Of(th).Inspector); got != want {
+				t.Errorf("展开右侧工作栏后 (%d,%d) 是 %v，want %v——工作栏底色和它的 token 不是同一个来源",
+					inspectorProbeX, inspectorProbeY, got, want)
 			}
 		})
 	}

@@ -15,9 +15,15 @@ import (
 // 曾经因顶栏头像列缺 Shrink(0) 且搜索输入框写成 Shrink(0)，1200px 下「扫码登录」被挤成「扫…」，
 // 占位字撞上「⌘K」。
 func TestTopBarLoginPillNeverTruncatesAndSearchAvoidsKbdAt1200(t *testing.T) {
-	_, tt := newShell(t)
+	st := app.DefaultSettings("")
+	st.InspectorOpen = true
+	b := newTestShell(t, withSettings(st))
+	s, tt := b.s, b.tt
 	tt.SetFocused(true)
 	tt.Frame()
+	if !s.inspectorOpen || s.inspectorDrawnW <= 0 {
+		t.Fatalf("1200px 宽带停靠右侧工作栏用例要求工作栏已停靠展开：open=%v drawnW=%.1f", s.inspectorOpen, s.inspectorDrawnW)
+	}
 
 	loginBtn, ok := tt.Find("登录")
 	if !ok {
@@ -52,7 +58,9 @@ func TestStatsKPISingleLineAndArtistBarReadableAt1200(t *testing.T) {
 	fiveH57m := int64((5*time.Hour + 57*time.Minute) / time.Millisecond)
 	m179 := int64(179 * time.Minute / time.Millisecond)
 
-	tt := statsShotShell(t, true, func(a *app.App) {
+	st := app.DefaultSettings("")
+	st.InspectorOpen = true
+	s, tt := statsShotShellOpts(t, true, func(a *app.App) {
 		a.SeedListeningStatsForTest(app.ListeningStats{
 			Days: map[string]*app.StatsDayStat{
 				today: {
@@ -72,7 +80,10 @@ func TestStatsKPISingleLineAndArtistBarReadableAt1200(t *testing.T) {
 				102: {Name: "周杰伦精选", Ms: fiveH57m - m179, Plays: 22},
 			},
 		})
-	})
+	}, withSettings(st))
+	if !s.inspectorOpen || s.inspectorDrawnW <= 0 {
+		t.Fatalf("1200px 带停靠右侧工作栏用例要求工作栏已停靠展开：open=%v drawnW=%.1f", s.inspectorOpen, s.inspectorDrawnW)
+	}
 
 	// 定位「累计收听时长」卡片里的「5」「小时」「57」「分」，确认同一行不折行。
 	kpiHead, ok := tt.Find("累计收听时长")

@@ -259,7 +259,7 @@ func TestEveryPageHasTheSameHorizontalMargin(t *testing.T) {
 	// 那一排「播放全部」都在左缘上。
 	t.Run("收藏夹", func(t *testing.T) {
 		_, s, tt := collectionShellOpts(t, nil, "", "12345", mediaOf(1, "歌 一"))
-		// 声学工作台歌单页使用 `studioStagePadX(stageW)`（1200 宽含停靠右侧工作栏时为 26px）。
+		// 声学工作台歌单页使用 `studioStagePadX(stageW)`（1200 宽下为 26px）。
 		// 量曲目表头那一行（「#」），彻底避开上方 Hero 封面 `shadow.LargeCover` 向下左扩散的柔影。
 		headRow, ok := tt.Find("#")
 		if !ok {
@@ -1479,7 +1479,7 @@ func TestTheCollectionHeaderStaysInsideTheCoverOnOneLine(t *testing.T) {
 
 // TestThePrototypePagesShareTheWindowBasedMargin 钉住列表页的左右页边距与标题字号一致性：
 //   - 声学工作台标准列表页（稍后再看 / 历史记录 / 本地音乐 / 下载记录）统一使用 `studioStagePadX(stageW)`
-//     （默认 1200 宽含停靠右侧工作栏时为 26px），且顶部标题墨迹高度一致；
+//     （默认 1200 宽下为 26px），且顶部标题墨迹高度一致；
 //   - 搜索页使用 `pudPage` 窗口级页边距（1200 → 40px）。
 func TestThePrototypePagesShareTheWindowBasedMargin(t *testing.T) {
 	sideW := float64(tok.SideW)

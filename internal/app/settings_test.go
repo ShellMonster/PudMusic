@@ -61,7 +61,7 @@ func TestSettingsSurviveARestart(t *testing.T) {
 		s.ThemeMode = app.ThemeModeDark
 		s.BorderRadius = 16
 		s.Accent = app.AccentCobalt
-		s.InspectorOpen = false
+		s.InspectorOpen = true
 		s.InspectorTab = app.InspectorTabQueue
 		s.DesktopLyricsOpen = true
 		s.DesktopLyricsLocked = true
@@ -85,7 +85,7 @@ func TestSettingsSurviveARestart(t *testing.T) {
 	if got.ThemeMode != app.ThemeModeDark || got.BorderRadius != 16 || got.Accent != app.AccentCobalt {
 		t.Errorf("重启后拿到的是 %+v", got)
 	}
-	if got.InspectorOpen || got.InspectorTab != app.InspectorTabQueue {
+	if !got.InspectorOpen || got.InspectorTab != app.InspectorTabQueue {
 		t.Errorf("工作栏状态没存住：open=%v tab=%q", got.InspectorOpen, got.InspectorTab)
 	}
 	if !got.DesktopLyricsOpen || !got.DesktopLyricsLocked || got.DesktopLyricsLines != 1 {

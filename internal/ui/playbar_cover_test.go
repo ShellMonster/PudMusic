@@ -221,6 +221,8 @@ func TestPlayBarCoverWakeRedrawsTheWindow(t *testing.T) {
 	a := app.New()
 	// ← 生产接线就在这里：封面缓存的唤醒是在 `New` 里装的（见它的注释）。
 	s := newTestShell(t, onApp(a)).s
+	// 切到不画当前曲目封面的页面（首页快捷续播卡也会画同一张封面），确保整窗像素扫描唯一命中播放条封面。
+	s.navigate(localMusicPath)
 
 	url := g.url()
 	// 走真实的那条路：一个能放的文件 + 一个有地址的封面。

@@ -69,7 +69,7 @@ const (
 
 // 右侧上下文工作栏与桌面悬浮歌词的默认值与合法范围。
 const (
-	DefaultInspectorOpen = true
+	DefaultInspectorOpen = false
 	InspectorTabQueue    = "queue"
 	InspectorTabLyrics   = "lyrics"
 	InspectorTabComments = "comments"
@@ -384,7 +384,7 @@ type Settings struct {
 	SideMenuCollectionFolded SideMenuCollectionFolded `json:"sideMenuCollectionFolded"`
 	SideMenuCollectionOrder  SideMenuCollectionOrder  `json:"sideMenuCollectionOrder"`
 	// InspectorOpen / InspectorTab 是右侧上下文工作栏的展开态与当前页签
-	// （queue / lyrics / comments / parts）。默认展开、落到 lyrics。
+	// （queue / lyrics / comments / parts）。默认收起、页签落到 lyrics，由用户点击展开并持久化。
 	InspectorOpen bool   `json:"inspectorOpen"`
 	InspectorTab  string `json:"inspectorTab"`
 	// DesktopLyricsOpen / DesktopLyricsLocked / DesktopLyricsLines 是桌面悬浮歌词窗的
@@ -794,8 +794,8 @@ func LoadSettings(path string) (Settings, error) {
 		return DefaultSettings(""), fmt.Errorf("app: 读设置 %s: %w", path, err)
 	}
 
-	// InspectorOpen 默认开：旧版 settings.json 缺少该键时保留默认开启，
-	// 显式写了 false 的文件会被 json.Unmarshal 覆盖成 false。
+	// InspectorOpen 默认收起：旧版 settings.json 缺少该键时保留默认收起（false），
+	// 显式写了 true 的文件会被 json.Unmarshal 覆盖成 true。
 	f := settingsFile{
 		AppSettings: Settings{
 			InspectorOpen: DefaultInspectorOpen,
