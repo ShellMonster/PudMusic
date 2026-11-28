@@ -4,6 +4,7 @@ import (
 	"image/color"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/ShellMonster/PudMusic/internal/app"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
@@ -583,7 +584,16 @@ func TestThemeSwitchImmediatelySnapsButtonBackgroundsWithoutFadeLag(t *testing.T
 		t.Errorf("扫码登录切回浅色首帧底色 = %v，want 浅色 %v", got, rgbaOf(lightPal.PrimaryBg))
 	}
 
-	// 后续普通帧：悬停按钮依然触发平滑 motion.Fade（FramePending 为 true）。
+	// 后续普通帧：先暂停播放并落定其他过渡，确认基线 FramePending 为 false，
+	// 再悬停按钮确认依然触发平滑 motion.Fade（FramePending 变为 true）。
+	s.app.Pause()
+	tt.Move(600, 400)
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	tt.Frame()
+	if tt.FramePending() {
+		t.Fatal("悬停前基线 FramePending=true，无法隔离确认悬停触发了 motion.Fade")
+	}
 	roamRect, ok := findBtn("漫游连播全部", 0)
 	if !ok {
 		t.Fatal("找不到「漫游连播全部」")

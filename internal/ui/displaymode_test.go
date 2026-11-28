@@ -104,6 +104,22 @@ func rowPitch(tt *mygoui.Tester, a, b string) float32 {
 	return d
 }
 
+// findTextSpot 找画面上实际渲染出的歌名文字节点（RoleText）。
+//
+// `ui.ListState` 给每一行挂一个行级无障碍标签（值是该行第一首的歌名），`tt.Find(title)`
+// 会命中整行容器盒子而非卡片里的歌名文字；在两列网格下（例如 1200px 带停靠检查器的
+// UP 空间投稿 `[甲曲, 乙曲]` / `[丙曲, 丁曲]`），第 0 行的 `甲曲` 会命中行容器、
+// `乙曲` 命中 `RoleText`、第 1 行的 `丙曲` 又命中行容器，导致 `beside` 看不到同一行的
+// 两个文字节点。直接扫 `RoleText` 节点可精确比较歌名文字的渲染坐标，兼容 2/3/4 列网格。
+func findTextSpot(tt *mygoui.Tester, title string) spot {
+	for _, a := range tt.AccessAll() {
+		if a.Role == mygoui.RoleText && a.Name == title && a.Bounds.W > 0 && a.Bounds.H > 0 {
+			return spot{title: title, x: a.Bounds.X, y: a.Bounds.Y, ok: true}
+		}
+	}
+	return spot{title: title}
+}
+
 // sameRowTol 是「同一个网格行」判据的容差（像素）。
 //
 // ⚠️ **不许用 `==`**：同一行里相邻两格的那几个字，y 量出来是 243.31055 和
@@ -111,31 +127,29 @@ func rowPitch(tt *mygoui.Tester, a, b string) float32 {
 // 同一行**，于是这条测试会随机红。
 const sameRowTol = 2
 
+// minColGap 是同一网格行内相邻两列歌名的最小水平间距（像素）。
+const minColGap = 20
+
 // beside 报这几首里**有没有两首并排**（网格那一档：同一个网格行里左右挨着）。
 //
-// 判据是 **y 一样**而不是「x 不一样」：x 不一样的话，列表里两行首尾相接也是
-// 「x 不一样」，而判据必须是「换了视图」这件事本身。
-//
-// ⚠️ **为什么是「有没有两首」而不是「固定量第 2、3 首」**。`ui.ListState` 给每一行
-// 挂一个无障碍标签（`List.View` / `Grid.View` 里的 `state.Label`，值是这一行
-// **第一首**的歌名），而无头 Tester 的 `Find` 认的正是这些标签——于是网格里第一
-// 首歌命中的是**整行**的盒子（y 是行顶、宽是整页），另外几首命中的才是格子里的
-// 那几个字（y 是行顶往下 148 像素）。**哪一首在第一格取决于这一页的排序**（本地
-// 音乐那一页把歌名按路径排，结果是倒着的），所以问「第 2、3 首」在有的页面上量到
-// 的一个是行、一个是格子，判据会永远为假。改成「三首里有两首同 y」就与哪一首
-// 排在第一无关了。
+// 判据直接比较实际渲染的歌名 `RoleText` 坐标：纵向对齐（`|sa.y - sb.y| < sameRowTol`）
+// 且水平落在不同列（`|sa.x - sb.x| > minColGap`），同时兼容 2 列、3 列、4 列网格。
 func beside(tt *mygoui.Tester, titles [3]string) bool {
 	for i := range titles {
 		for j := i + 1; j < len(titles); j++ {
-			sa, sb := findSpot(tt, titles[i]), findSpot(tt, titles[j])
+			sa, sb := findTextSpot(tt, titles[i]), findTextSpot(tt, titles[j])
 			if !sa.ok || !sb.ok {
 				continue
 			}
-			d := sa.y - sb.y
-			if d < 0 {
-				d = -d
+			dy := sa.y - sb.y
+			if dy < 0 {
+				dy = -dy
 			}
-			if d < sameRowTol {
+			dx := sa.x - sb.x
+			if dx < 0 {
+				dx = -dx
+			}
+			if dy < sameRowTol && dx > minColGap {
 				return true
 			}
 		}
@@ -250,7 +264,7 @@ func haveBoth(tt *mygoui.Tester, a, b string) bool {
 func spotted(tt *mygoui.Tester, titles [3]string) string {
 	var b strings.Builder
 	for _, n := range titles {
-		s := findSpot(tt, n)
+		s := findTextSpot(tt, n)
 		note := ""
 		if !s.ok {
 			note = "（不在画面上）"
