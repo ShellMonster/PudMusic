@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -378,4 +379,36 @@ func TestMiniPlayerDualFormSwitchesBetweenCardAndCompactStrip(t *testing.T) {
 	if !tt.HasText("上一首") || !tt.HasText("下一首") || !tt.HasText("歌词") {
 		t.Fatalf("切回卡片态后缺少完整控制行，文字有 %q", tt.Texts())
 	}
+}
+
+// TestRenderDesktopLyricsShots 输出桌面悬浮歌词解锁态与锁定态两张验收截图（560×104，双行同步歌词）。
+//
+//	BIU_SHOT_DIR=/some/dir go test ./internal/ui/ -run TestRenderDesktopLyricsShots
+func TestRenderDesktopLyricsShots(t *testing.T) {
+	dir := os.Getenv("BIU_SHOT_DIR")
+	if dir == "" {
+		t.Skip("设 BIU_SHOT_DIR 才会存图")
+	}
+	main, _, _, tt := newDesktopLyricsTestRig(t, app.Settings{
+		DesktopLyricsOpen:   true,
+		DesktopLyricsLocked: false,
+		DesktopLyricsLines:  2,
+		ThemeMode:           app.ThemeModeDark,
+	})
+	if err := enqueueTwo(main.app, t); err != nil {
+		t.Fatal(err)
+	}
+	main.app.Toggle()
+	main.app.PutLyricsFrom("",
+		"[00:00.00]路灯把影子拉得很长\n[00:05.00]我把没说完的话留在站台\n",
+		"[00:00.00]The streetlights stretch the shadows long\n[00:05.00]I left my unfinished words at the platform\n",
+	)
+	tt.Frame()
+	save(t, dir, "desktop-lyrics-unlocked.png", tt)
+
+	if err := tt.Click("锁定穿透"); err != nil {
+		t.Fatalf("点不到「锁定穿透」：%v", err)
+	}
+	tt.Frame()
+	save(t, dir, "desktop-lyrics-locked.png", tt)
 }

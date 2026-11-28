@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/ShellMonster/PudMusic/internal/app"
 	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
 	mygoui "github.com/egoist/mygo/ui"
 )
@@ -278,5 +279,68 @@ func TestTheHeaderShowsTheBadgeOnlyWhenThereIsOne(t *testing.T) {
 	// 昵称还在（这一条只是断徽章）。
 	if _, ok := tt.Find("没有认证的 UP"); !ok {
 		t.Errorf("画面上找不到昵称，文字有 %q", tt.Texts())
+	}
+}
+
+// TestUpSpaceVideoCardBadgesNeverOverlapWithDockedInspectorAt1200 锁定 1200×800 带停靠右侧工作栏时，
+// UP 空间投稿视频卡自动降列保证足够卡宽，左下角播放量徽章与右下角时长徽章零水平重叠。
+// 曾经出错的行为：1200px 按窗口宽硬排 4 列，右侧工作栏把容器压到 ~590px、每卡 ~130px，
+// 导致「191.5万」与「4:12」在封面底栏重叠。
+func TestUpSpaceVideoCardBadgesNeverOverlapWithDockedInspectorAt1200(t *testing.T) {
+	st := app.DefaultSettings("")
+	st.DisplayMode = app.DisplayModeCard
+	st.InspectorOpen = true
+
+	b := newUIExplore(t)
+	uiSpaceData(b, "夜航电台", 0, 124000)
+	b.on("/x/space/wbi/arc/search", func(w http.ResponseWriter, r *http.Request) {
+		uiExploreJSON(w, 0, map[string]any{
+			"list": map[string]any{
+				"vlist": []any{
+					map[string]any{
+						"bvid": "BV1badgeA", "title": "说到爱 · 蔡健雅", "length": "4:12", "cid": "9",
+						"pic": "https://f/c.jpg", "play": 1915000, "created": 1700000000,
+					},
+					map[string]any{
+						"bvid": "BV1badgeB", "title": "渺小 · 田馥甄", "length": "4:45", "cid": "10",
+						"pic": "https://f/c.jpg", "play": 2843000, "created": 1700000000,
+					},
+					map[string]any{
+						"bvid": "BV1badgeC", "title": "寓言 · 王菲", "length": "4:29", "cid": "11",
+						"pic": "https://f/c.jpg", "play": 1250000, "created": 1700000000,
+					},
+					map[string]any{
+						"bvid": "BV1badgeD", "title": "新房客 · 王菲", "length": "5:10", "cid": "12",
+						"pic": "https://f/c.jpg", "play": 980000, "created": 1700000000,
+					},
+				},
+			},
+			"page": map[string]any{"count": 4},
+		})
+	})
+
+	s, tt, _ := newSpaceShell(t, b, true, "77", withSettings(st))
+	openSpace(t, s, tt, 42)
+	sp := s.upSpaces[42]
+	sp.tab = upTabVideo
+	waitFrames(t, tt, "投稿加载完", func() bool { return sp.videos.Paged().Loaded > 0 })
+	// 多刷两帧让网格量到带右侧停靠栏后的真实容器宽度并重算列数。
+	tt.Frame()
+	tt.Frame()
+
+	if !s.inspectorOpen || s.inspectorDrawnW <= 0 {
+		t.Fatalf("1200×800 下右侧停靠工作栏应当展开：open=%v drawnW=%.1f", s.inspectorOpen, s.inspectorDrawnW)
+	}
+	play, ok := tt.Find("191.5万")
+	if !ok {
+		t.Fatalf("找不到第一张视频卡的播放量徽章「191.5万」，文字有 %q", tt.Texts())
+	}
+	dur, ok := tt.Find("4:12")
+	if !ok {
+		t.Fatalf("找不到第一张视频卡的时长徽章「4:12」，文字有 %q", tt.Texts())
+	}
+	if play.X+play.W >= dur.X {
+		t.Errorf("1200×800 带停靠工作栏时播放量徽章 (%+v) 与时长徽章 (%+v) 水平重叠：play.Right=%.1f >= dur.Left=%.1f",
+			play, dur, play.X+play.W, dur.X)
 	}
 }

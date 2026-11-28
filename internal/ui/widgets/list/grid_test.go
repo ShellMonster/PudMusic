@@ -667,3 +667,21 @@ func TestTheGridCardTextIs16And14(t *testing.T) {
 			owner.H, clock.H)
 	}
 }
+
+// TestVideoGridReducesColumnsWhenContainerIsNarrow 锁定视频卡网格在窗口宽 ≥1200 但容器被右侧工作栏
+// 收窄（如 w≈590）时自动降列，确保单卡宽度不低于 videoCardMinW，宽舞台仍维持 4 列。
+// 曾经出错的行为：仅按 winW 取 4 列，容器 590px 时每卡仅 ~130px 宽导致播放量与时长徽章重叠。
+func TestVideoGridReducesColumnsWhenContainerIsNarrow(t *testing.T) {
+	g := NewGrid(newCache(t), Actions{})
+	g.SetVideoCards(true)
+
+	if got := g.gridColsAt(590, 1200); got != 3 {
+		t.Errorf("视频卡容器 590px / 窗口 1200px 排 %d 列，want 3 列（避免徽章重叠）", got)
+	}
+	if got := g.gridColsAt(900, 1200); got != 4 {
+		t.Errorf("视频卡容器 900px / 窗口 1200px 排 %d 列，want 4 列", got)
+	}
+	if got := g.gridColsAt(360, 1200); got != 1 {
+		t.Errorf("视频卡容器 360px / 窗口 1200px 排 %d 列，want 1 列", got)
+	}
+}

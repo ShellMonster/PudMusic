@@ -395,10 +395,21 @@ func (g *Grid) SetInsetX(x float32) { g.insetX = x }
 // 分 4 / 3 / 1 列（`pud.VideoGridCols`，原型 `.vgrid`），格间距 24。传 false 退回歌卡网格。
 func (g *Grid) SetVideoCards(on bool) { g.video = on }
 
-// gridColsAt 是容器宽 w、窗口宽 winW 时排几列：视频卡按窗口宽，歌卡按容器宽。
+// videoCardMinW 是视频卡在收窄容器（如 1200px 带停靠右侧工作栏）下的最小列宽，
+// 保证左下角播放量徽章与右下角时长徽章不重叠。
+const videoCardMinW = 180
+
+// gridColsAt 是容器宽 w、窗口宽 winW 时排几列：视频卡以窗口宽断点为上限，
+// 容器偏窄时按最小卡片宽降列，避免徽章重叠；歌卡按容器宽。
 func (g *Grid) gridColsAt(w, winW float32) int {
 	if g.video {
-		return pud.VideoGridCols(winW)
+		cols := pud.VideoGridCols(winW)
+		if w > 0 {
+			for cols > 1 && g.cellW(w, cols) < videoCardMinW {
+				cols--
+			}
+		}
+		return cols
 	}
 	return columnsFor(w)
 }

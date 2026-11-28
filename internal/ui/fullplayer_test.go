@@ -49,8 +49,10 @@ func TestTheFullPlayerHasEveryControlOfThePrototype(t *testing.T) {
 
 // TestTheFullPlayerLaysOutLikeThePrototype：1200×800 下各块的位置（对齐 PC 声学工作台三态原型）。
 //
-//	收起键 x=20 / y=16；封面 400 见方（暂停缩 0.93 → 372），x=94 y=106；
+//	收起键 x=20 / y=16；封面 400 见方（暂停左下锚定缩 0.93 → 372），x=80 y=120；
+//	播放与暂停态、以及高度收窄（1200×640，side < leftW）时封面左缘与下方歌名严格左对齐；
 //	播放键 52 见方、中心在窗口正中 x=600；右栏旋钮行在 y=600。
+//	曾经出错的行为：暂停时中心缩放导致封面左缘比标题偏右 14px；窗口较矮时封面居中而信息块留在 leftX。
 func TestTheFullPlayerLaysOutLikeThePrototype(t *testing.T) {
 	s, tt, _ := fullLyricsTester(t)
 	openFullDirect(t, s, tt)
@@ -72,14 +74,73 @@ func TestTheFullPlayerLaysOutLikeThePrototype(t *testing.T) {
 	if !ok {
 		t.Fatalf("没有封面：%q", tt.Texts())
 	}
-	// 暂停时封面缩到 0.93（原型 `.full-art.paused`），中心不动：400×0.93 = 372，x = 80 + 14，y = 92 + 14。
-	if !within(cover.W, 372, 1) || !within(cover.H, 372, 1) || !within(cover.X, 94, 1) || !within(cover.Y, 106, 1) {
-		t.Errorf("封面 = %+v，want 372 见方（400 缩 0.93）x=94 y=106", cover)
+	// 暂停时封面锚定左下角缩到 0.93：400×0.93 = 372，x = 80（与信息块左缘齐平），y = 92 + 28 = 120（底边仍在 492）。
+	if !within(cover.W, 372, 1) || !within(cover.H, 372, 1) || !within(cover.X, 80, 1) || !within(cover.Y, 120, 1) {
+		t.Errorf("封面 = %+v，want 372 见方（左下锚定缩 0.93）x=80 y=120", cover)
+	}
+	titleRect, ok := tt.Find(flacBaseName)
+	if !ok {
+		t.Fatalf("没有歌名 %q：%q", flacBaseName, tt.Texts())
+	}
+	if !within(cover.X, titleRect.X, 1) {
+		t.Errorf("暂停态封面左缘 x=%.1f 与歌名左缘 x=%.1f 未对齐", cover.X, titleRect.X)
 	}
 	off, _ := tt.Find("歌词提前 0.5 秒")
 	if !within(off.Y, 600, 1) || !within(off.W, 32, 1) {
 		t.Errorf("歌词旋钮 = %+v，want y=600、32 见方", off)
 	}
+
+	// 播放态：封面回到 400×400，左缘与歌名左缘仍严格对齐，且封面底边到歌名顶边间距不变。
+	pausedGap := titleRect.Y - (cover.Y + cover.H)
+	s.app.Play()
+	tt.Frame()
+	settleFull(t, tt)
+	playCover, ok := tt.Find("当前封面")
+	if !ok {
+		t.Fatalf("播放态没有封面：%q", tt.Texts())
+	}
+	playTitle, ok := tt.Find(flacBaseName)
+	if !ok {
+		t.Fatalf("播放态没有歌名 %q：%q", flacBaseName, tt.Texts())
+	}
+	if !within(playCover.W, 400, 1) || !within(playCover.X, 80, 1) || !within(playCover.Y, 92, 1) {
+		t.Errorf("播放态封面 = %+v，want 400×400 x=80 y=92", playCover)
+	}
+	if !within(playCover.X, playTitle.X, 1) {
+		t.Errorf("播放态封面左缘 x=%.1f 与歌名左缘 x=%.1f 未对齐", playCover.X, playTitle.X)
+	}
+	if playGap := playTitle.Y - (playCover.Y + playCover.H); !within(playGap, pausedGap, 1) {
+		t.Errorf("播放态封面底到歌名间距 %.1f 与暂停态 %.1f 不一致", playGap, pausedGap)
+	}
+
+	// 高度收窄（1200×640，side < leftW）：暂停态与播放态封面与歌名均严格左对齐。
+	s.app.Pause()
+	tt.SetSize(1200, 640)
+	tt.Frame()
+	settleFull(t, tt)
+	shortCover, ok := tt.Find("当前封面")
+	if !ok {
+		t.Fatalf("1200×640 暂停态没有封面：%q", tt.Texts())
+	}
+	shortTitle, ok := tt.Find(flacBaseName)
+	if !ok {
+		t.Fatalf("1200×640 暂停态没有歌名 %q：%q", flacBaseName, tt.Texts())
+	}
+	if shortCover.X <= 80+1 {
+		t.Fatalf("1200×640 应当由高度限制收窄封面（side < leftW），实测 cover=%+v", shortCover)
+	}
+	if !within(shortCover.X, shortTitle.X, 1) {
+		t.Errorf("1200×640 暂停态封面左缘 x=%.1f 与歌名左缘 x=%.1f 未对齐", shortCover.X, shortTitle.X)
+	}
+	s.app.Play()
+	tt.Frame()
+	settleFull(t, tt)
+	shortPlayCover, _ := tt.Find("当前封面")
+	shortPlayTitle, _ := tt.Find(flacBaseName)
+	if !within(shortPlayCover.X, shortPlayTitle.X, 1) {
+		t.Errorf("1200×640 播放态封面左缘 x=%.1f 与歌名左缘 x=%.1f 未对齐", shortPlayCover.X, shortPlayTitle.X)
+	}
+	s.app.Pause()
 }
 
 // TestEscapeClosesTheFullPlayer：Esc 关满屏；弹层开着时先关弹层（框架浮层自己管）。
