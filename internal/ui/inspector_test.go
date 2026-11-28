@@ -11,14 +11,32 @@ import (
 )
 
 // TestInspectorDocksInlineWithoutScrimOnWideWindow 锁定宽窗（>= 1060）下右侧 Context Rail
-// 直接作为第三列内联停靠、不盖模态遮罩，点击侧栏与主舞台照常生效。
+// 启动默认收起（主内容铺满整宽），点击播放坞入口展开后直接作为第三列内联停靠、不盖模态遮罩，
+// 点击侧栏与主舞台照常生效；同时验证持久化为开启的设置会在宽窗启动时恢复内联停靠。
 func TestInspectorDocksInlineWithoutScrimOnWideWindow(t *testing.T) {
 	b := newTestShell(t, at(1280, 800), withSettings(app.DefaultSettings("")))
 	s, tt := b.s, b.tt
 	tt.Frame()
 
-	if !s.inspectorOpen {
-		t.Fatal("宽窗默认应展开右侧工作栏")
+	// 默认设置启动时右侧工作栏收起，主内容享受全宽。
+	if s.inspectorOpen {
+		t.Fatal("宽窗默认启动时右侧工作栏应为收起态")
+	}
+	if s.inspectorDrawnW != 0 {
+		t.Fatalf("默认收起时 inspectorDrawnW = %.0f，want 0", s.inspectorDrawnW)
+	}
+	if _, ok := tt.Find(inspectorPanelLabel); ok {
+		t.Fatal("默认收起时画面上不应出现右侧工作栏")
+	}
+
+	// 点击底部播放坞「歌词」（「词」）键后立即展开并内联停靠。
+	if err := tt.Click("歌词"); err != nil {
+		t.Fatalf("点不到播放坞「歌词」键：%v（文字：%q）", err, tt.Texts())
+	}
+	tt.Frame()
+
+	if !s.inspectorOpen || s.inspectorTab != app.InspectorTabLyrics {
+		t.Fatalf("点「歌词」后右侧工作栏未展开到歌词页签：open=%v tab=%q", s.inspectorOpen, s.inspectorTab)
 	}
 	if s.inspectorDrawnW != tok.InspectorW {
 		t.Fatalf("宽窗停靠时 inspectorDrawnW = %.0f，want %.0f", s.inspectorDrawnW, tok.InspectorW)
@@ -44,12 +62,25 @@ func TestInspectorDocksInlineWithoutScrimOnWideWindow(t *testing.T) {
 	if got := s.router.Path(); got != localMusicPath {
 		t.Fatalf("点侧栏「本地音乐」后停在 %q，want %q", got, localMusicPath)
 	}
+
+	// 持久化了 InspectorOpen=true 的设置在宽窗启动时应直接恢复内联停靠。
+	persisted := app.DefaultSettings("")
+	persisted.InspectorOpen = true
+	persisted.InspectorTab = app.InspectorTabQueue
+	b2 := newTestShell(t, at(1280, 800), withSettings(persisted))
+	b2.tt.Frame()
+	if !b2.s.inspectorOpen || b2.s.inspectorTab != app.InspectorTabQueue || b2.s.inspectorDrawnW != tok.InspectorW {
+		t.Fatalf("持久化 InspectorOpen=true 宽窗启动未恢复停靠：open=%v tab=%q drawnW=%.0f",
+			b2.s.inspectorOpen, b2.s.inspectorTab, b2.s.inspectorDrawnW)
+	}
 }
 
 // TestInspectorFallsBackToOverlayOnNarrowWindow 锁定窄窗（< 1060）下 Context Rail
-// 启动时不自动弹模态浮层挡住页面；主动打开时退回为播放条上方的右侧浮层，点外部或 Esc 收起。
+// 即便持久化为开启，启动时也不自动弹模态浮层挡住页面；主动打开时退回为播放条上方的右侧浮层，点外部或 Esc 收起。
 func TestInspectorFallsBackToOverlayOnNarrowWindow(t *testing.T) {
-	b := newTestShell(t, at(960, 800), withSettings(app.DefaultSettings("")))
+	st := app.DefaultSettings("")
+	st.InspectorOpen = true
+	b := newTestShell(t, at(960, 800), withSettings(st))
 	s, tt := b.s, b.tt
 	tt.Frame()
 
@@ -99,8 +130,8 @@ func TestInspectorFallsBackToOverlayOnNarrowWindow(t *testing.T) {
 	}
 }
 
-// TestInspectorTabSwitchingUpdatesStateAndPersists 锁定队列/歌词/评论/分集四页签切换
-// 会同步更新当前状态、兼容标志与持久化设置（InspectorTab / InspectorOpen）。
+// TestInspectorTabSwitchingUpdatesStateAndPersists 锁定默认收起状态下通过播放坞入口展开、
+// 队列/歌词/评论/分集四页签切换以及点 × 收起会同步更新当前状态、兼容标志与持久化设置（InspectorTab / InspectorOpen）。
 func TestInspectorTabSwitchingUpdatesStateAndPersists(t *testing.T) {
 	s, tt := onlineTester(t, multiPages(), false)
 	if err := s.app.MountSettings(filepath.Join(t.TempDir(), "settings.json")); err != nil {
@@ -108,16 +139,52 @@ func TestInspectorTabSwitchingUpdatesStateAndPersists(t *testing.T) {
 	}
 	partsReady(t, s, tt, 3)
 
-	// 依次切换到队列、评论、分集 3P、歌词。
+	if s.inspectorOpen || s.inspectorDrawnW != 0 {
+		t.Fatalf("默认启动右侧工作栏应为收起态：open=%v drawnW=%.0f", s.inspectorOpen, s.inspectorDrawnW)
+	}
+
+	// 1. 收起态下点播放坞「评论」键 → 直接展开并切到评论页签且持久化，点 × 收起并持久化 false。
+	if err := tt.Click("评论"); err != nil {
+		t.Fatalf("收起态点不到播放坞「评论」键：%v（文字：%q）", err, tt.Texts())
+	}
+	tt.Frame()
+	if !s.inspectorOpen || s.inspectorTab != app.InspectorTabComments || !s.commentsOpen {
+		t.Fatalf("点播放坞「评论」后状态不对：open=%v tab=%q commentsOpen=%v", s.inspectorOpen, s.inspectorTab, s.commentsOpen)
+	}
+	if got := s.app.SettingsSnapshot(); !got.InspectorOpen || got.InspectorTab != app.InspectorTabComments {
+		t.Fatalf("点播放坞「评论」后设置未落盘：open=%v tab=%q", got.InspectorOpen, got.InspectorTab)
+	}
+	if err := tt.Click("关闭评论"); err != nil {
+		t.Fatalf("点不到「关闭评论」：%v（文字：%q）", err, tt.Texts())
+	}
+	tt.Frame()
+	if s.inspectorOpen || s.inspectorDrawnW != 0 || s.app.SettingsSnapshot().InspectorOpen {
+		t.Fatalf("点「关闭评论」后工作栏未收起/落盘：open=%v drawnW=%.0f persisted=%v",
+			s.inspectorOpen, s.inspectorDrawnW, s.app.SettingsSnapshot().InspectorOpen)
+	}
+
+	// 2. 收起态下点播放坞「播放列表」键 → 展开到队列页签且持久化。
+	if err := tt.Click("播放列表"); err != nil {
+		t.Fatalf("收起态点不到播放坞「播放列表」键：%v（文字：%q）", err, tt.Texts())
+	}
+	tt.Frame()
+	if !s.inspectorOpen || s.inspectorTab != app.InspectorTabQueue || !s.drawerOpen {
+		t.Fatalf("点播放坞「播放列表」后状态不对：open=%v tab=%q drawerOpen=%v", s.inspectorOpen, s.inspectorTab, s.drawerOpen)
+	}
+	if got := s.app.SettingsSnapshot(); !got.InspectorOpen || got.InspectorTab != app.InspectorTabQueue {
+		t.Fatalf("点播放坞「播放列表」后设置未落盘：open=%v tab=%q", got.InspectorOpen, got.InspectorTab)
+	}
+
+	// 3. 在工作栏顶部依次切换到评论、分集 3P、队列、歌词。
 	cases := []struct {
 		click        string
 		wantTab      string
 		wantDrawer   bool
 		wantComments bool
 	}{
-		{click: "队列", wantTab: app.InspectorTabQueue, wantDrawer: true, wantComments: false},
 		{click: "评论", wantTab: app.InspectorTabComments, wantDrawer: false, wantComments: true},
 		{click: "分集 3P", wantTab: app.InspectorTabParts, wantDrawer: false, wantComments: false},
+		{click: "队列", wantTab: app.InspectorTabQueue, wantDrawer: true, wantComments: false},
 		{click: "歌词", wantTab: app.InspectorTabLyrics, wantDrawer: false, wantComments: false},
 	}
 	for _, tc := range cases {

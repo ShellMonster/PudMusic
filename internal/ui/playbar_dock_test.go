@@ -375,8 +375,10 @@ func TestAudioPillLabelsZeroAllocForKnownQualities(t *testing.T) {
 func TestPlayBarLyricsButtonTogglesInspectorLyricsTab(t *testing.T) {
 	b := newTestShell(t, at(1280, 800), withSettings(app.DefaultSettings("")))
 	s, tt := b.s, b.tt
-	s.closeInspector()
 	tt.Frame()
+	if s.inspectorOpen || s.inspectorDrawnW != 0 {
+		t.Fatalf("默认启动右侧工作栏应收起：open=%v drawnW=%.0f", s.inspectorOpen, s.inspectorDrawnW)
+	}
 
 	// 收起状态下点播放坞「歌词」→ 展开右侧工作栏并切到 lyrics 页签（不进全屏）。
 	lyricsBtn, ok := tt.Find("歌词")

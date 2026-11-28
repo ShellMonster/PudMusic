@@ -57,17 +57,25 @@ func TestRenderStatsShots(t *testing.T) {
 // statsShotShell 造一个停在统计页的外壳。
 func statsShotShell(t *testing.T, dark bool, seed func(*app.App)) *mygoui.Tester {
 	t.Helper()
-	b := newTestShell(t, systemIsDark(dark), mounted(func(_ *testing.T, a *app.App) {
+	_, tt := statsShotShellOpts(t, dark, seed)
+	return tt
+}
+
+// statsShotShellOpts 造一个停在统计页的外壳，支持追加 shellOpt（如显式开启停靠右侧工作栏）。
+func statsShotShellOpts(t *testing.T, dark bool, seed func(*app.App), opts ...shellOpt) (*Shell, *mygoui.Tester) {
+	t.Helper()
+	base := []shellOpt{systemIsDark(dark), mounted(func(_ *testing.T, a *app.App) {
 		if err := a.MountListeningStats(app.StatsPath(t.TempDir())); err != nil {
 			t.Fatal(err)
 		}
 		if seed != nil {
 			seed(a)
 		}
-	}))
+	})}
+	b := newTestShell(t, append(base, opts...)...)
 	b.s.navigate(statsPath)
 	b.tt.Frame()
-	return b.tt
+	return b.s, b.tt
 }
 
 // seedShotStats 造一份有样子的统计。

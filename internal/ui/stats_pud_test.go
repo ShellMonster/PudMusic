@@ -98,7 +98,9 @@ func TestStatsBarValueLabelsSitStrictlyAboveBarTops(t *testing.T) {
 	now := time.Now()
 	// 7 天覆盖常规值（30/37/44/51/58/65）与近满高柱（179，避免与纵轴刻度「180」重名），数字各不相同便于按文本精确定位。
 	dayMins := []int{179, 65, 58, 51, 44, 37, 30}
-	tt := statsShotShell(t, false, func(a *app.App) {
+	st := app.DefaultSettings("")
+	st.InspectorOpen = true
+	s, tt := statsShotShellOpts(t, false, func(a *app.App) {
 		days := map[string]*app.StatsDayStat{}
 		for i, m := range dayMins {
 			// dayMins[0] 是 6 天前，dayMins[6] 是今天。
@@ -120,7 +122,10 @@ func TestStatsBarValueLabelsSitStrictlyAboveBarTops(t *testing.T) {
 				1001: {Name: "林俊杰", Ms: 3_600_000, Plays: 35},
 			},
 		})
-	})
+	}, withSettings(st))
+	if !s.inspectorOpen || s.inspectorDrawnW <= 0 {
+		t.Fatalf("1200×800 停靠右侧工作栏用例要求工作栏已停靠展开：open=%v drawnW=%.1f", s.inspectorOpen, s.inspectorDrawnW)
+	}
 
 	chartBox, ok := tt.Find("近 7 天收听分钟数")
 	if !ok {

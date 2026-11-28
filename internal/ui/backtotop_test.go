@@ -184,13 +184,15 @@ func TestTheCollectionHasABackToTop(t *testing.T) {
 func TestTheHomePageHasABackToTop(t *testing.T) {
 	b := newUIExplore(t)
 	homeArchives(b)
-	_, tt, _ := newHomeShell(t, b)
+	// 右侧工作栏默认收起后首页双栏并排且更紧凑，使用 560 视口高保证滚动区超过 400px 阈值。
+	const tallTestH = 560
+	_, tt, _ := newHomeShell(t, b, at(homeW, tallTestH))
 	waitFrames(t, tt, "每日推荐拉回来了", func() bool { return showsText(tt, "每日推荐 1") })
 
 	if tt.HasText(backTopLabel) {
 		t.Fatalf("还没滚就出现回顶按钮了")
 	}
-	tt.Scroll(homeW/2, homeH/2, 0, 2000)
+	tt.Scroll(homeW/2, tallTestH/2, 0, 2000)
 	waitFrames(t, tt, "首页滚下去之后回顶按钮出现", func() bool {
 		return tt.HasText(backTopLabel)
 	})

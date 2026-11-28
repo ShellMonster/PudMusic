@@ -15,7 +15,7 @@ func TestAccentDefaultsToNeutral(t *testing.T) {
 	if got := st.Accent; got != app.AccentNeutral {
 		t.Fatalf("默认强调色是 %q，想要 neutral", got)
 	}
-	if !st.InspectorOpen || st.InspectorTab != app.InspectorTabLyrics {
+	if st.InspectorOpen || st.InspectorTab != app.InspectorTabLyrics {
 		t.Fatalf("默认右侧工作栏状态错误：open=%v tab=%q", st.InspectorOpen, st.InspectorTab)
 	}
 	if st.DesktopLyricsOpen || st.DesktopLyricsLocked || st.DesktopLyricsLines != app.DefaultDesktopLyricsLines {
@@ -69,10 +69,10 @@ func TestAccentLoad(t *testing.T) {
 
 // TestWorkspaceSettingsNormalize：右侧工作栏与桌面歌词字段的默认值、合法枚举与边界钳制。
 func TestWorkspaceSettingsNormalize(t *testing.T) {
-	// 旧文件没有这些键时：InspectorOpen 默认 true，InspectorTab 默认 lyrics，DesktopLyricsLines 默认 2。
+	// 旧文件没有这些键时：InspectorOpen 默认 false，InspectorTab 默认 lyrics，DesktopLyricsLines 默认 2。
 	legacy := loadAppSettings(t, `"themeMode": "light"`)
-	if !legacy.InspectorOpen {
-		t.Errorf("缺少 inspectorOpen 时应默认 true")
+	if legacy.InspectorOpen {
+		t.Errorf("缺少 inspectorOpen 时应默认 false")
 	}
 	if legacy.InspectorTab != app.InspectorTabLyrics {
 		t.Errorf("缺少 inspectorTab 时是 %q，want lyrics", legacy.InspectorTab)
@@ -82,10 +82,16 @@ func TestWorkspaceSettingsNormalize(t *testing.T) {
 			legacy.DesktopLyricsOpen, legacy.DesktopLyricsLocked, legacy.DesktopLyricsLines)
 	}
 
+	// 显式开启 inspectorOpen 必须保持 true。
+	opened := loadAppSettings(t, `"inspectorOpen": true, "inspectorTab": "parts", "desktopLyricsLines": 1`)
+	if !opened.InspectorOpen || opened.InspectorTab != app.InspectorTabParts || opened.DesktopLyricsLines != 1 {
+		t.Errorf("显式开启值被覆盖：open=%v tab=%q lines=%d", opened.InspectorOpen, opened.InspectorTab, opened.DesktopLyricsLines)
+	}
+
 	// 显式关闭 inspectorOpen 必须保持 false。
-	closed := loadAppSettings(t, `"inspectorOpen": false, "inspectorTab": "parts", "desktopLyricsLines": 1`)
-	if closed.InspectorOpen || closed.InspectorTab != app.InspectorTabParts || closed.DesktopLyricsLines != 1 {
-		t.Errorf("显式值被覆盖：open=%v tab=%q lines=%d", closed.InspectorOpen, closed.InspectorTab, closed.DesktopLyricsLines)
+	closed := loadAppSettings(t, `"inspectorOpen": false, "inspectorTab": "queue", "desktopLyricsLines": 1`)
+	if closed.InspectorOpen || closed.InspectorTab != app.InspectorTabQueue || closed.DesktopLyricsLines != 1 {
+		t.Errorf("显式关闭值被覆盖：open=%v tab=%q lines=%d", closed.InspectorOpen, closed.InspectorTab, closed.DesktopLyricsLines)
 	}
 
 	// 非法 tab 回落 lyrics；超出 1..2 的行数钳制到 2。
