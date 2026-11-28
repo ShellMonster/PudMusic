@@ -135,8 +135,14 @@ func TestTheFullPlayerLaysOutLikeThePrototype(t *testing.T) {
 	s.app.Play()
 	tt.Frame()
 	settleFull(t, tt)
-	shortPlayCover, _ := tt.Find("当前封面")
-	shortPlayTitle, _ := tt.Find(flacBaseName)
+	shortPlayCover, ok := tt.Find("当前封面")
+	if !ok {
+		t.Fatalf("1200×640 播放态没有封面：%q", tt.Texts())
+	}
+	shortPlayTitle, ok := tt.Find(flacBaseName)
+	if !ok {
+		t.Fatalf("1200×640 播放态没有歌名 %q：%q", flacBaseName, tt.Texts())
+	}
 	if !within(shortPlayCover.X, shortPlayTitle.X, 1) {
 		t.Errorf("1200×640 播放态封面左缘 x=%.1f 与歌名左缘 x=%.1f 未对齐", shortPlayCover.X, shortPlayTitle.X)
 	}

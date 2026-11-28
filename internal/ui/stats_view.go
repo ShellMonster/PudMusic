@@ -372,37 +372,46 @@ func (s *Shell) viewStatsBars(c *ui.Context, rng statsRange, w float32) {
 		gap = (plotW - barW*float32(n)) / float32(n-1)
 	}
 	fs := scale.Font(c, max(10, 11*scaleX))
+	// 顶/底留白按实际屏幕像素预留：数值文字行高约 1.35*fs（字号下限 10），
+	// 若用虚拟坐标的 8px × scaleX，在 1200px 停靠工作栏（scaleX ≈ 0.40）下会被压成 ~5px，
+	// 导致柱顶数值直接压进柱体。这里把柱顶位置与数值标签全部换算到屏幕像素，并给满高柱留出顶部净空。
+	const barValueGap = float32(3)
+	topHeadroom := max(16*scaleX, fs*1.5+barValueGap+4)
+	botHeadroom := max(24*scaleX, fs*1.5+6)
+	plotTop := max(offY+16*scaleX, topHeadroom)
+	plotBottom := min(offY+(statsChartH-24)*scaleX, statsChartBox-botHeadroom)
+	plotH := max(plotBottom-plotTop, 1)
+	barTopOf := func(m float64) (barTop, barH float32) {
+		barH = float32(m/top) * plotH
+		if m > 0 {
+			minH := max(4*scaleX, 2)
+			if barH < minH {
+				barH = minH
+			}
+		}
+		return plotBottom - barH, barH
+	}
 	box := ui.Box(c).Key("stats-bars").Width(w).Height(statsChartBox).Label(rng.Label + "收听分钟数")
 	box = box.Draw(func(pp *ui.Painter, r ui.Rect) {
 		for v := 0.0; v <= top+0.01; v += step {
-			y := r.Y + offY + (statsChartH-24-float32(v/top)*(statsChartH-40))*scaleX
+			y := r.Y + plotBottom - float32(v/top)*plotH
 			pp.Fill(ui.Rect{X: r.X + offX + statsAxisW*scaleX, Y: y, W: plotW * scaleX, H: 1}, p.LineSoft, 0)
 		}
 		for i := range mins {
-			h := float32(mins[i]/top) * (statsChartH - 40)
-			if mins[i] > 0 && h < 4 {
-				h = 4
-			}
+			barTop, barH := barTopOf(mins[i])
 			x := statsAxisW + float32(i)*(barW+gap)
 			col := p.LineStrong
 			if i == n-1 {
 				col = p.Accent
 			}
-			pp.Fill(ui.Rect{X: r.X + offX + x*scaleX, Y: r.Y + offY + (statsChartH-24-h)*scaleX, W: barW * scaleX, H: h * scaleX}, col, min(statsBarR*scaleX, barW*scaleX/2))
+			pp.Fill(ui.Rect{X: r.X + offX + x*scaleX, Y: r.Y + barTop, W: barW * scaleX, H: barH}, col, min(statsBarR*scaleX, barW*scaleX/2))
 		}
 	})
 	box.Children(func() {
-		label := func(txt string, cx, cy float32, col ui.Color, alignRight bool) {
-			t := typo.Mono(ui.Text(c, txt)).FontSize(fs).TextColor(col).SingleLine().Absolute()
-			if alignRight {
-				t.Right(w - (offX + cx*scaleX)).Top(offY + (cy-6)*scaleX)
-				return
-			}
-			t.Left(offX + cx*scaleX - 24).Width(48).TextAlign(ui.Center).Top(offY + (cy-6)*scaleX)
-		}
 		for v := 0.0; v <= top+0.01; v += step {
-			y := statsChartH - 24 - float32(v/top)*(statsChartH-40)
-			label(strconv.Itoa(int(v)), statsAxisW-8, y, p.Text3, true)
+			y := plotBottom - float32(v/top)*plotH
+			typo.Mono(ui.Text(c, strconv.Itoa(int(v)))).FontSize(fs).TextColor(p.Text3).SingleLine().Absolute().
+				Right(w - (offX + (statsAxisW-8)*scaleX)).Top(max(0, y-fs*0.65))
 		}
 		for i, d := range rng.Days {
 			x := statsAxisW + float32(i)*(barW+gap) + barW/2
@@ -411,10 +420,12 @@ func (s *Shell) viewStatsBars(c *ui.Context, rng statsRange, w float32) {
 				t, _ := time.ParseInLocation("2006-01-02", d.Key, time.Local)
 				lbl = statsWeekdayLabel(t, i == n-1)
 			}
-			label(lbl, x, statsChartH-6, p.Text3, false)
+			typo.Mono(ui.Text(c, lbl)).FontSize(fs).TextColor(p.Text3).SingleLine().Absolute().
+				Left(offX + x*scaleX - 24).Width(48).TextAlign(ui.Center).Top(plotBottom + 6)
 			if mins[i] > 0 {
-				h := float32(mins[i]/top) * (statsChartH - 40)
-				label(strconv.Itoa(int(mins[i]+0.5)), x, statsChartH-32-h, p.Text2, false)
+				barTop, _ := barTopOf(mins[i])
+				typo.Mono(ui.Text(c, strconv.Itoa(int(mins[i]+0.5)))).FontSize(fs).TextColor(p.Text2).SingleLine().Absolute().
+					Left(offX + x*scaleX - 24).Width(48).TextAlign(ui.Center).Bottom(statsChartBox - barTop + barValueGap)
 			}
 		}
 	})

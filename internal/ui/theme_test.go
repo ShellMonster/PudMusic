@@ -1,10 +1,12 @@
 package ui
 
 import (
+	"image/color"
 	"path/filepath"
 	"testing"
 
 	"github.com/ShellMonster/PudMusic/internal/app"
+	"github.com/ShellMonster/PudMusic/internal/ui/widgets/tok"
 	mygoui "github.com/egoist/mygo/ui"
 )
 
@@ -487,5 +489,108 @@ func TestTheCoverHueOnlyTurnsTheAccentWhenTheSwitchIsOn(t *testing.T) {
 	dyn.CoverHue, dyn.CoverSat = 200, 0.8
 	if got := BuildTheme(dyn, false).Accent; got == BuildTheme(app.DefaultSettings(""), false).Accent {
 		t.Errorf("AccentDynamic 开启后主色未随封面色相变化：%v", got)
+	}
+}
+
+// TestThemeSwitchImmediatelySnapsButtonBackgroundsWithoutFadeLag 锁定浅色→深色与深色→浅色
+// 切换当帧（不推进动画时钟）所有带 motion.Fade 的按钮底色立即落到目标主题色且保持高对比度，
+// 同时后续普通帧的悬停颜色过渡仍然正常工作。
+// 回归说明：此前 `ui.Text` 字色当帧翻转，而按钮容器底色沿用 160ms 的 `motion.Fade`，
+// 导致切换当帧（及无头深色截图）出现「扫码登录」黑底黑字、「漫游连播全部」/「搜索歌词」白底白字，
+// 以及「EQ」/「词」浅蓝底浅蓝字。
+func TestThemeSwitchImmediatelySnapsButtonBackgroundsWithoutFadeLag(t *testing.T) {
+	b := newTestShell(t, withSettings(app.DefaultSettings("")), at(1200, 800))
+	s, tt := b.s, b.tt
+	openATrack(t, s)
+	s.inspectorOpen = true
+	s.inspectorTab = app.InspectorTabLyrics
+	s.navigate("/")
+	tt.Move(600, 400)
+	waitFrames(t, tt, "首页与歌词栏就绪", func() bool {
+		return tt.HasText("漫游连播全部") && tt.HasText("搜索歌词")
+	})
+
+	lightPal := tok.Of(BuildTheme(s.app.SettingsSnapshot(), false))
+	darkPal := tok.Of(BuildTheme(s.app.SettingsSnapshot(), true))
+
+	// 浅色 → 深色（不调用 tt.Advance 推进时钟）：首帧即刻落到深色底色且对比度清晰。
+	tt.SetDark(true)
+	tt.Frame()
+
+	findBtn := func(label string, minY float32) (mygoui.Rect, bool) {
+		for _, a := range tt.AccessAll() {
+			if a.Role == mygoui.RoleButton && a.Name == label && a.Bounds.Y >= minY {
+				return a.Bounds, true
+			}
+		}
+		return mygoui.Rect{}, false
+	}
+
+	img := tt.Image()
+	probeBtnBg := func(r mygoui.Rect) color.RGBA {
+		// 避开圆角描边与居中文字/图标：胶囊按钮取垂直中线左侧内边距 (X+6, Y+H/2)；
+		// 32×32 方形小键（如「词」）取左上圆角内侧 (X+4, Y+4)。
+		x := int(r.X) + 6
+		y := int(r.Y + r.H/2)
+		if r.W < 40 {
+			x = int(r.X) + 4
+			y = int(r.Y) + 4
+		}
+		return img.RGBAAt(x, y)
+	}
+
+	checks := []struct {
+		name      string
+		label     string
+		minY      float32
+		wantBg    color.RGBA
+		notLight  color.RGBA
+		minContra float64
+	}{
+		{"扫码登录", "登录", 0, rgbaOf(darkPal.PrimaryBg), rgbaOf(lightPal.PrimaryBg), 10.0},
+		{"漫游连播全部", "漫游连播全部", 0, rgbaOf(darkPal.Surface), rgbaOf(lightPal.Surface), 10.0},
+		{"搜索歌词", "搜索歌词", 0, rgbaOf(darkPal.Surface), rgbaOf(lightPal.Surface), 10.0},
+		{"EQ", "音质与均衡器", 700, rgbaOf(darkPal.AccentSoft), rgbaOf(lightPal.AccentSoft), 4.5},
+		{"词", "歌词", 700, rgbaOf(darkPal.AccentSoft), rgbaOf(lightPal.AccentSoft), 4.5},
+	}
+
+	for _, tc := range checks {
+		r, ok := findBtn(tc.label, tc.minY)
+		if !ok {
+			t.Fatalf("切到深色后找不到按钮 %s（label=%q, minY=%.0f），文字有 %q", tc.name, tc.label, tc.minY, tt.Texts())
+		}
+		gotBg := probeBtnBg(r)
+		if colorDist(gotBg, tc.wantBg) > 12 {
+			t.Errorf("%s 切深色首帧底色 = %v，want 深色 %v（旧浅色 %v）——存在 motion.Fade 滞后",
+				tc.name, gotBg, tc.wantBg, tc.notLight)
+		}
+		inkPx := deepestIn(img, mygoui.Rect{X: r.X + 2, Y: r.Y + 2, W: r.W - 4, H: r.H - 4}, gotBg)
+		if ratio := contrastOf(inkPx, gotBg); ratio < tc.minContra {
+			t.Errorf("%s 切深色首帧对比度 = %.2f（字 %v / 底 %v），want ≥ %.1f",
+				tc.name, ratio, inkPx, gotBg, tc.minContra)
+		}
+	}
+
+	// 反向验证：深色 → 浅色（点击顶栏切换键，不推进时钟）同样当帧落到浅色底色。
+	if err := tt.Click("切换到浅色"); err != nil {
+		t.Fatalf("点不到顶栏「切换到浅色」：%v", err)
+	}
+	tt.Frame()
+	img = tt.Image()
+	if loginRect, ok := findBtn("登录", 0); !ok {
+		t.Fatal("切回浅色后找不到「登录」")
+	} else if got := probeBtnBg(loginRect); colorDist(got, rgbaOf(lightPal.PrimaryBg)) > 12 {
+		t.Errorf("扫码登录切回浅色首帧底色 = %v，want 浅色 %v", got, rgbaOf(lightPal.PrimaryBg))
+	}
+
+	// 后续普通帧：悬停按钮依然触发平滑 motion.Fade（FramePending 为 true）。
+	roamRect, ok := findBtn("漫游连播全部", 0)
+	if !ok {
+		t.Fatal("找不到「漫游连播全部」")
+	}
+	tt.Move(roamRect.X+roamRect.W/2, roamRect.Y+roamRect.H/2)
+	tt.Frame()
+	if !tt.FramePending() {
+		t.Error("普通帧悬停「漫游连播全部」未触发 motion.Fade 颜色过渡（FramePending=false）")
 	}
 }
