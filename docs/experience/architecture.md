@@ -46,31 +46,30 @@ internal/platform/cmd/, internal/licensing/cmd/   → 生成用的命令行，�
 
 ---
 
-## 两扇窗
+## 多扇窗（原「两扇窗」）
 
-**出处**：`README.md`《代码怎么分层》（+ `AGENTS.md` §4 §「界面层」第 3 条的背景）
+**出处**：`README.md`《代码怎么分层》（+ `AGENTS.md` §4 §「界面层」第 3 条的背景），以及 PC 声学工作台多伴生窗扩展。
 
-窗口有**两扇**：
+应用共有**四类窗口**（macOS 含刘海窗，其余平台为前三类）：
 
-| 窗口 | 尺寸 | 位置 |
+| 窗口 | 尺寸与形态 | 位置 |
 |---|---|---|
-| 主窗口 | 1200×800（最小 900×560） | `internal/ui/shell_window.go` 的 `WindowOptions` |
-| 迷你播放器 | 380×190 的透明置顶小窗 | `internal/ui/miniplayer.go` 的 `MiniWindowOptions` |
+| 主窗口 | 1200×800（最小 900×560）；4+1 工作区（可调宽/折叠分组侧栏 + 极简顶栏 + 主舞台 + 默认收起的可停靠右侧 Context Rail + 底部播放坞），全屏时叠画三态舞台 | `internal/ui/shell_window.go` 的 `WindowOptions`、`internal/ui/inspector.go` |
+| 迷你播放器 | 380 宽透明置顶 `Panel` 窗，支持卡片态（380×194，可展开 220 歌词卷帘）与极简条（380×101）双形态切换 | `internal/ui/miniplayer.go` 的 `MiniWindowOptions` |
+| 桌面悬浮歌词 | 560×104（最小 360×84）独立透明置顶 `Panel` 窗，支持单/双行与锁定点击穿透（`SetIgnoreMouseEvents`），位置按 `StateKey: "desktop-lyrics"` 持久化 | `internal/ui/desktop_lyrics.go` 的 `DesktopLyricsWindowOptions` |
+| macOS 刘海播放器 | macOS 专属固定尺寸透明 `Panel` 窗（钉在屏顶正中并压过菜单栏），收起态点击穿透仅画刘海两翼，展开态为 468 宽播放卡 | `internal/ui/notch.go` |
 
-- 它们各有各的 `Shell`（一个外壳对一个窗口），但**播放状态是同一份 `app.App`**——所以
-  界面上不会显示不同，**前提是改完状态之后挨着两扇窗都唤醒**（见
+- 它们各有各的 `Shell`（一个外壳对一个窗口），但**播放状态与封面缓存共用同一份 `app.App`**——所以
+  界面上不会显示不同，**前提是改完状态之后挨着每一扇窗都唤醒**（见
   [interface-pitfalls.md](interface-pitfalls.md)《唤醒》）。
-- 迷你播放器开着的时候**主窗口是收起来的**，两个窗口**互斥**（Biu 也是这么干的）。
-- 迷你窗是 `Panel` 语义：显示 / 聚焦给键盘，但**不激活应用**（票 #162）；`Transparent`
+- 迷你播放器开着的时候**主窗口是收起来的**，两个窗口**互斥**（Biu 也是这么干的）；**桌面悬浮歌词和 macOS 刘海播放器不与主窗口/迷你窗互斥**，可独立开关。
+- 伴生小窗均采用 `Panel` 语义：显示 / 聚焦给键盘，但**不激活应用**（票 #162）；`Transparent`
   必须配着自己画的背景，否则窗口在桌面上是隐形的。
+- 伴生窗关闭时**只能调用 `closePerWindow()`** 释放逐窗口资源，绝不能调 `Shell.Close()`（否则会停掉播放并关闭全局资源）。
 
-⚠️ **以代码为准**：迷你窗是 `miniWidth = 380`、`miniHeight` 由若干固定段加出来
-（`internal/ui/miniplayer.go`，当前 190）。旧版 README 的「代码怎么分层」那一节写过
-320×100，是更早的过时数字；再往后 320×84 也已经被现在这版取代——BMG-290 瘦身 README
-时那一节整节删掉了，所以**现在 README 里不再有这个尺寸**。代码里那些提到旧尺寸的注释
-是另一回事（那些是本票范围外的历史留痕）。
+⚠️ **以代码为准**：迷你窗为 `miniWidth = 380`、卡片态 `miniHeight = 194` / 极简条 `miniCompactHeight = 101`（`internal/ui/miniplayer.go`）；桌面悬浮歌词默认 `560×104`（`internal/ui/desktop_lyrics.go`）。旧版文档或注释中残留的 320×100 / 320×84 / 380×190 等数字均已被取代。
 
-**什么时候用得上**：你在加第三扇窗、或者在改「迷你窗显示的内容不对」。
+**什么时候用得上**：你在新增或修改伴生窗口、排查点击穿透/窗口关闭误停播放、或在改「迷你窗 / 桌面歌词 / 刘海显示的内容不对」。
 
 ---
 

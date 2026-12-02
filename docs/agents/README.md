@@ -15,7 +15,7 @@
 | [issue-tracker.md](issue-tracker.md) | 票在 GitHub Issues 上，`gh` CLI 怎么用；PR 当不做请求面；标签怎么贴 | 你要开票、改票、查票、贴标签 |
 | [ticket-template.md](ticket-template.md) | 开票的骨架；UI 票的验收里**必须有**「视觉审查」那一条 | 你在写一张新票的正文 |
 | [triage-labels.md](triage-labels.md) | 五个 triage 角色（`needs-triage` / `needs-info` / `ready-for-agent` / `ready-for-human` / `wontfix`）与标签字符串的对应表 | 你在做 triage |
-| [domain.md](domain.md) | 领域文档（`GLOSSARY.md` / `docs/adr/`）怎么被消费；**它们现在不存在**，别因为找不到就停下来 | 你在造新的领域概念，或者你在找「术语表」 |
+| [domain.md](domain.md) | 领域文档（`GLOSSARY.md` / `docs/adr/`）怎么被消费（当前尚不存在），以及桌面 UI 与工作区的标准术语表 | 你在造新的领域概念，或者你在找「术语表」 |
 | [testing.md](testing.md) | 验收命令为什么是那一条、`-trimpath` 的三个硬条件、测试的几条口径、**已知会飘的那几条** | 你要跑测试、判一条红是真的回归还是机器忙 |
 | [visual-review.md](visual-review.md) | 视觉审查：跟什么比、比哪五项、间距怎么量、留下什么 | 你在一张 UI 票上要交出图并做审查 |
 

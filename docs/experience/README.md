@@ -23,7 +23,7 @@
 | [startup-and-artifacts.md](startup-and-artifacts.md) | 启动顺序、单实例、生成物（图标 / 许可清单）、图标素材的规矩 | 你要动 `main.go`、`internal/platform/`、打包或换图标 |
 | [audio-stack.md](audio-stack.md) | 解码器各自负责什么、在线音质怎么换档、哪些格式解不了、哪些还没在真机验过 | 你要动 `internal/service/audio/`、`internal/service/bili/` 的音质或容器 |
 | [data-and-credentials.md](data-and-credentials.md) | 四个名字互不相干、用户数据目录为什么钉死、登录态为什么不放钥匙串、什么时候不许写兼容逻辑 | 你要动设置、登录态、用户数据目录、迁移 |
-| [architecture.md](architecture.md) | 分层与依赖方向、两扇窗怎么共用一份状态、封面缓存的内存预算 | 你要加一个子系统，或者不清楚某段代码该放哪一层 |
+| [architecture.md](architecture.md) | 分层与依赖方向、多扇窗怎么共用一份状态、封面缓存的内存预算 | 你要加一个子系统，或者不清楚某段代码该放哪一层 |
 | [upstream-biu.md](upstream-biu.md) | 上游 Biu 的源码和截图怎么取、哪些数值以上游为准、我们和上游刻意不同的地方 | 你在实现或对齐一个上游页面（UI 票尤其） |
 | [release-and-versioning.md](release-and-versioning.md) | 版本号与两份说明、标签对上，本地两步 + CI 发版，更新签名私钥，MyGo 版本基线 | 你要发版、升版本、升 MyGo |
 | [git-and-workflow.md](git-and-workflow.md) | 提交信息、文件怎么拆、注释为什么不许写「还没做」、分支与 worktree 怎么配合、开工基点怎么定 | 你要提交、拆文件、开一张新票、或第一次在这个仓库里干活 |
